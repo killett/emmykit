@@ -12,9 +12,10 @@ Read this first in every session (see `AGENTS.md`).
 - Inputs: `src/emmykit/llm.py`; `model_registry/` and `old_conversation/`
   (both untracked, the owner's material — read, do not commit or edit
   without being asked).
-- **Next action:** the owner answers which endpoints their programs call
-  (open question 1 below); then lay out two or three approaches for them to
-  pick from, then write the design doc.
+- **Next action:** the owner picks one of the approaches laid out on
+  2026-12-23 (replace the table only; hand reliability to LiteLLM's Router;
+  or a small core with clear seams and LiteLLM optional — the last is the
+  recommendation). Then write the design doc.
 
 ## Deferred items
 
@@ -31,7 +32,10 @@ Read this first in every session (see `AGENTS.md`).
 
 ## Cross-cutting decisions
 
-None yet.
+- **Endpoints in scope (owner, 2026-12-23):** OpenAI, Anthropic and Mistral
+  called directly; a local llama.cpp server or vLLM later. Ollama is out
+  (the owner no longer wants it). No cloud platforms, aggregators or
+  institutional gateways are planned.
 
 ## Gotchas
 
@@ -45,15 +49,16 @@ None yet.
   map from GitHub; set `LITELLM_LOCAL_MODEL_COST_MAP=True` to stay offline.
 - `model_registry/model_registry.py` cannot refresh: the Artificial Analysis
   endpoint it calls was retired on 2026-11-04 and returns HTTP 410.
+- models.dev has benchmark scores for only about a third of the rows for
+  OpenAI, Anthropic and Mistral (29 of 86 on 2026-12-23), about 40% of those
+  rows have no `canonical_model_id`, and models released in the last few
+  days have no scores yet. Unknown skill is the normal case, not an edge.
 - `python3` in the container is a wrapper that runs pixi; use
   `/usr/bin/python3` for scratch scripts that must not touch the project
   environment.
 
 ## Open questions
 
-1. Which endpoints do the programs actually call, at home and on the NASA
-   machines: only OpenAI / Anthropic / Mistral direct plus local Ollama or
-   vLLM, or also cloud platforms, aggregators or an institutional gateway?
-2. Is `cleared` about the originating lab, the host, or both?
-3. How much may the public API (`LLMs`, `LLMConfig`, `send_prompt`) change?
-4. Must LiteLLM stay the transport, or may it become optional?
+1. Is `cleared` about the originating lab, the host, or both?
+2. How much may the public API (`LLMs`, `LLMConfig`, `send_prompt`) change?
+3. Must LiteLLM stay the transport, or may it become optional?
