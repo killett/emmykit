@@ -12,10 +12,11 @@ Read this first in every session (see `AGENTS.md`).
 - Inputs: `src/emmykit/llm.py`; `model_registry/` and `old_conversation/`
   (both untracked, the owner's material — read, do not commit or edit
   without being asked).
-- **Next action:** the owner picks one of the approaches laid out on
-  2026-12-23 (replace the table only; hand reliability to LiteLLM's Router;
-  or a small core with clear seams and LiteLLM optional — the last is the
-  recommendation). Then write the design doc.
+- **Next action:** the owner picks an approach. The recommendation, revised
+  after they said they hope to add endpoints soon: a small core with clear
+  seams in which LiteLLM stays the default transport and a native
+  OpenAI-style adapter is a second path; `model_registry.py` is reworked
+  into the catalogue builder, not discarded. Then write the design doc.
 
 ## Deferred items
 
@@ -35,7 +36,8 @@ Read this first in every session (see `AGENTS.md`).
 - **Endpoints in scope (owner, 2026-12-23):** OpenAI, Anthropic and Mistral
   called directly; a local llama.cpp server or vLLM later. Ollama is out
   (the owner no longer wants it). No cloud platforms, aggregators or
-  institutional gateways are planned.
+  institutional gateways are planned, but the owner hopes to add more
+  endpoints soon, so reach must not shrink.
 
 ## Gotchas
 
@@ -61,4 +63,4 @@ Read this first in every session (see `AGENTS.md`).
 
 1. Is `cleared` about the originating lab, the host, or both?
 2. How much may the public API (`LLMs`, `LLMConfig`, `send_prompt`) change?
-3. Must LiteLLM stay the transport, or may it become optional?
+3. Which approach (see Current work)?

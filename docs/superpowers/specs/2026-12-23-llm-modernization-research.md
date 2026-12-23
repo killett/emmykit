@@ -163,11 +163,40 @@ uncleared models out; the originating lab has to be checked as well.
    looks worse now than it did then (compiled core, two compromises, no
    cross-process limits, lagging conda-forge builds on aarch64).
 
-## 6. Open questions for the owner
+## 6. Follow-up checks after the owner's first answers [V]
 
-1. Which endpoints do the programs actually call, at home and on the NASA
-   machines: only OpenAI / Anthropic / Mistral direct plus local Ollama or
-   vLLM, or also cloud platforms, aggregators or an institutional gateway?
+The owner calls OpenAI, Anthropic and Mistral directly, wants a local
+llama.cpp server or vLLM later, no longer wants Ollama, and hopes to add
+more endpoints soon.
+
+- **Joining models.dev to LiteLLM is exact for the three providers.** Matching
+  models.dev text-model ids against the current LiteLLM cost map by provider
+  and id: OpenAI 37 of 37, Anthropic 18 of 18, Mistral 24 of 25 (the miss is
+  an audio model). Models released two days earlier were already in both.
+  No fuzzy matching is needed, unlike the AA-slug matching in
+  `model_registry.py`.
+- **Most hosts are OpenAI-compatible.** models.dev declares 289 of its 330
+  hosts as OpenAI-compatible with a base URL (`npm` =
+  `@ai-sdk/openai-compatible`, `api` set).
+- **Host names differ between the two sources.** Only 41 of 330 models.dev
+  host ids equal a LiteLLM provider name, so calling through LiteLLM needs a
+  small host-to-prefix mapping beyond the direct providers.
+- **Benchmark coverage in models.dev is partial**: 29 of the 86 rows for the
+  three providers carry scores, about 40% of rows have no
+  `canonical_model_id`, and week-old models have none.
+- **Selection is narrower than transport today.** Any LiteLLM model string
+  can be *sent*, but only the 32 hand-written models can be *selected*, and
+  adding a provider means writing table entries and an env-var line.
+
+Consequence for the approaches: keeping LiteLLM as a transport behind a seam
+loses no reach, while a catalogue-driven candidate list widens what can be
+selected. A native OpenAI-style adapter is then a second path, not a
+replacement.
+
+## 7. Open questions for the owner
+
+1. Answered 2026-12-23: see section 6.
 2. Is `cleared` about the originating lab, the host, or both?
 3. How much may the public API (`LLMs`, `LLMConfig`, `send_prompt`) change?
-4. Must LiteLLM stay the transport, or may it become optional?
+4. Which approach: replace the table only, or a small core with seams that
+   keeps LiteLLM as the default transport?
