@@ -1,0 +1,188 @@
+# Project pixi manifest.
+#
+# This file is the TEMPLATE that sandboxed-claude.sh runs through
+# hooks/generate-pixi-toml.py to produce each new project's pixi.toml.
+# Nine placeholder strings (each starts and ends with a double-
+# underscore) are substituted at scaffold time:
+#
+#   PROJECT_NAME placeholder    → project directory's basename (or --name)
+#   GROUPS_CONDA_DEPS placeholder → one `name = "*"` line per
+#                                   pixi_packages entry across selected
+#                                   groups (conda-forge)
+#   GROUPS_CONDA_DEPS_LINUX_ONLY placeholder
+#                                 → one `name = "*"` line per
+#                                   pixi_packages_linux entry; lives in
+#                                   [target.linux.dependencies] for
+#                                   packages with no osx build
+#   GROUPS_TARGET_TABLES placeholder
+#                                 → every other per-platform table, one per
+#                                   pixi_packages_<selector> or
+#                                   pixi_pypi_packages_<selector> key
+#                                   (selector: linux, osx or a platform)
+#   GROUPS_PYPI_DEPS placeholder  → one `name = "*"` line per
+#                                   pixi_pypi_packages entry (PyPI)
+#   GROUPS_EXTRA_CHANNELS placeholder → comma-separated quoted channel
+#                                   names (e.g. "robostack-jazzy") from
+#                                   pixi_channels entries in selected
+#                                   groups, appended after "conda-forge"
+#   SCAFFOLD_BASELINE_CONDA / _CONDA_LINUX_ONLY / _PYPI placeholders →
+#                                   one `name = "<spec>"` line per package
+#                                   declared in templates/scaffold-baseline.toml.
+#                                   That file is the single source of truth for
+#                                   packages every scaffolded project installs
+#                                   regardless of group selection — edit it,
+#                                   not this template, to change the baseline.
+#
+# (The literal placeholder strings are deliberately not written out in
+# this comment, because the generator does plain text replacement and
+# would substitute them here too.)
+#
+# Anything outside the placeholders passes through verbatim. Adjust
+# channels / platforms / tasks / features / activation as you like —
+# they'll appear in every scaffolded project. Edit the dependency
+# *contents* in groups.toml or templates/scaffold-baseline.toml, not here.
+
+[workspace]
+name = "emmykit"
+channels = ["conda-forge"]
+platforms = ["linux-64", "linux-aarch64", "osx-arm64", "osx-64"]
+exclude-newer = "7d"
+
+# To urgently bypass the cooldown for a CVE fix, add:
+# [exclude-newer]
+# affected-package = "0d"
+
+[dependencies]
+python = ">=3.12,<3.14"
+ruff = "*"
+mypy = "*"
+pytest = "*"
+pytest-cov = "*"
+pre-commit = "*"
+# Group-derived conda packages are inserted on the line below.
+python-dotenv = "*"
+httpx = "*"
+pydantic = "*"
+typer = "*"
+rich = "*"
+stamina = "*"
+openjdk = "=25"
+ipython = "*"
+ipdb = "*"
+py-spy = "*"
+shellcheck = "*"
+go-shfmt = "*"
+taplo = "*"
+git-delta = "*"
+difftastic = "*"
+hyperfine = "*"
+go-yq = "*"
+vermin = "*"
+# emmykit's own optional runtime dependencies, mirroring the `all` extra in
+# pyproject.toml, so the test suite exercises them instead of skipping.
+# conda-forge names that differ from PyPI: matplotlib-base (matplotlib),
+# py-opencv (opencv-python), unidecode (Unidecode), pillow (Pillow).
+# pulsectl has no osx build, so it is under [target.linux.dependencies].
+numpy = "*"
+pandas = "*"
+matplotlib-base = "*"
+astropy = "*"
+python-dateutil = "*"
+ftfy = "*"
+unidecode = "*"
+flake8 = "*"
+autopep8 = "*"
+flake8-bugbear = "*"
+litellm = "*"
+tenacity = "*"
+tiktoken = "*"
+py-opencv = "*"
+pillow = "*"
+imageio-ffmpeg = "*"
+filelock = "*"
+requests = "*"
+inflect = "*"
+beautifulsoup4 = "*"
+
+[pypi-dependencies]
+
+# Group-derived PyPI-only packages.
+
+
+# Conda deps for both Linux platforms (linux-64 and linux-aarch64) only.
+# Use this section when a package or one of its conda-forge dependencies
+# has no osx build, so the cross-platform solve fails on macOS. Symptom
+# of belonging here: `pixi add <pkg>` fails with "No candidates were
+# found" on osx-arm64. A package with no linux-aarch64 build belongs in
+# `[target.linux-64.dependencies]` instead (key pixi_packages_linux-64).
+# Known offenders today:
+#   - pngquant (no osx-arm64) → drags ocrmypdf with it
+# Empty section is valid TOML and pixi accepts it as "no extras".
+[target.linux.dependencies]
+# emmykit's `media` extra; conda-forge builds pulsectl for Linux only.
+pulsectl = "*"
+
+
+
+# Other per-platform tables (pixi_packages_<selector> and
+# pixi_pypi_packages_<selector> in groups.toml) are written below, only
+# when a selected group has entries.
+
+
+
+# Make `python -m <package>` work inside `pixi run` and `pixi shell` without an editable install. Avoids dragging uv + a build backend into the loop, which is fragile if any parent directory has a pyproject.toml that isn't PEP 621-valid.
+[activation.env]
+PYTHONPATH = "src"
+
+# Linux only: start every process with this environment's own libstdc++, so
+# a PyPI wheel imported before a conda-forge C++ package cannot make the
+# process load the container's older one ("GLIBCXX_... not found").
+[target.linux.activation.env]
+LD_PRELOAD = "$CONDA_PREFIX/lib/libstdc++.so.6"
+
+[tasks]
+# On macOS, pixi-installed tools (pytest, ruff, mypy) can fail due to shebang path resolution issues. Using python -m <tool> bypasses this reliably.
+test = "python -m pytest"
+test-cov = "python -m pytest --cov"  # Later on, consider adding --cov-fail-under=80
+# ruff is called directly, not as `python -m ruff`: conda-forge's ruff package
+# ships only the standalone binary (no `ruff` Python module), so `python -m
+# ruff` fails with "No module named ruff". The binary has no shebang, so the
+# macOS problem above does not apply to it.
+lint = "ruff check ."
+format = "ruff format ."
+typecheck = "python -m mypy ."
+# pre-commit lives in the pixi env (see [dependencies] above) so its tools
+# stay pinned and exclude-newer-governed like everything else. Same `python -m`
+# shebang dodge as the tasks above. -install is what `docker-entrypoint.sh`
+# runs on first launch to wire .git/hooks/pre-commit; idempotent on rerun.
+#
+# `pre-commit` is a pure pass-through: `pixi run pre-commit <args>` is
+# identical to invoking the upstream `pre-commit <args>` CLI, since pixi
+# forwards trailing argv to the task command. Examples:
+#   pixi run pre-commit run                         # staged files
+#   pixi run pre-commit run --files path/to/file    # scope to one file
+#   pixi run pre-commit run --all-files             # whole repo
+#   pixi run pre-commit install                     # wire .git/hooks
+#   pixi run pre-commit autoupdate                  # bump hook revs
+# The `-all` and `-install` aliases below are short-hands for the two
+# most common one-shot workflows — they exist for muscle memory, not
+# because the pass-through can't reach them.
+pre-commit = "python -m pre_commit"
+pre-commit-all = "python -m pre_commit run --all-files"
+pre-commit-install = "python -m pre_commit install --install-hooks"
+
+# Memory-safe dependency management inside the sandbox container.
+# A bare `pixi install` / `pixi add` re-solves ALL declared platforms at
+# once, which OOM-kills in the memory-limited container (~1.9 GiB, no
+# swap). `pixi-relock` (present in the container image) narrows the solve
+# to the container's own platform and restores the 4-platform list after.
+# On your macOS host the helper is absent and memory is ample, so these
+# tasks fall back to the plain pixi command. See PROJECT_AGENTS.md.
+#
+# The text goes to bash because pixi runs tasks in its own shell, which
+# has no `command` builtin and does not expand "$@". pixi puts the words
+# typed after the task name at the end of the line, so with the trailing
+# `--` they become bash's "$@". if/else, not `a && b || c`: a pixi-relock
+# that fails must fail the task, not be followed by a plain install.
+relock = "bash -c 'if command -v pixi-relock >/dev/null; then exec pixi-relock; else exec pixi install; fi'"
+add = "bash -c 'if command -v pixi-relock >/dev/null; then exec pixi-relock add \"$@\"; else exec pixi add \"$@\"; fi' --"
