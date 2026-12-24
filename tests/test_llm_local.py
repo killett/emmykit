@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import io
 import logging
-from collections.abc import Callable, Mapping
+import urllib.request
+from collections.abc import Mapping
+from email.message import Message
 from http.client import IncompleteRead
 from typing import Any
-from unittest.mock import patch
 from urllib.error import HTTPError, URLError
-from urllib.request import HTTPRedirectHandler
+from urllib.request import Request
+from urllib.response import addinfourl
 
 import pytest
 
@@ -33,13 +35,15 @@ LLAMACPP: dict[str, Any] = {
 class _Get:
     """A fake fetcher that records what it was asked."""
 
-    def __init__(self, answer: Any) -> None:
-        """Store the answer to give.
+    def __init__(self, answer: Any, props: Any = None) -> None:
+        """Store the answers to give.
 
         Args:
-            answer: Returned by every call.
+            answer: Returned for the model list.
+            props: Returned for ``/props``.
         """
         self.answer = answer
+        self.props = props
         self.seen: list[str] = []
         self.timeouts: list[float] = []
         self.headers: list[Mapping[str, str] | None] = []
@@ -55,12 +59,71 @@ class _Get:
             headers: Requested extra headers.
 
         Returns:
-            The stored answer.
+            The answer stored for this kind of URL.
         """
         self.seen.append(url)
         self.timeouts.append(timeout)
         self.headers.append(headers)
-        return self.answer
+        return self.props if url.endswith("/props") else self.answer
+
+
+class _Transport:
+    """Stands in for the network below urllib's opener and handlers."""
+
+    def __init__(self) -> None:
+        """Start with an empty JSON object as every response."""
+        self.requests: list[Request] = []
+        self.bodies: dict[str, bytes] = {}
+        self.redirects: dict[str, str] = {}
+        self.error: Exception | None = None
+
+    def open(self, request: Request) -> addinfourl:
+        """Record a request at the point where it would leave the machine.
+
+        Args:
+            request: The request after all handlers have prepared it.
+
+        Returns:
+            The configured response.
+        """
+        self.requests.append(request)
+        if self.error is not None:
+            raise self.error
+        url = request.full_url
+        headers = Message()
+        code = 200
+        if url in self.redirects:
+            headers["Location"] = self.redirects[url]
+            code = 302
+        body = io.BytesIO(self.bodies.get(url, b"{}"))
+        response = addinfourl(body, headers, url, code)
+        response.msg = "stub"  # type: ignore[attr-defined]
+        return response
+
+
+@pytest.fixture
+def transport(monkeypatch: pytest.MonkeyPatch) -> _Transport:
+    """Replace the HTTP and HTTPS transports, with no proxy settings.
+
+    Args:
+        monkeypatch: Pytest's patching fixture.
+
+    Returns:
+        The recording transport.
+    """
+    fake = _Transport()
+    for name in ("http_proxy", "https_proxy", "no_proxy", "all_proxy"):
+        monkeypatch.delenv(name, raising=False)
+        monkeypatch.delenv(name.upper(), raising=False)
+    # urlopen caches its opener, and with it the proxies of an earlier test.
+    monkeypatch.setattr(urllib.request, "_opener", None)
+    monkeypatch.setattr(
+        urllib.request.HTTPHandler, "http_open", lambda _, r: fake.open(r)
+    )
+    monkeypatch.setattr(
+        urllib.request.HTTPSHandler, "https_open", lambda _, r: fake.open(r)
+    )
+    return fake
 
 
 def test_served_models_become_local_rows() -> None:
@@ -91,7 +154,7 @@ def test_served_models_become_local_rows() -> None:
         qwen.lab,
         qwen.price_input,
         qwen.is_local,
-    ) == (32768, 7615616512.0, None, 0.0, True)
+    ) == (None, 7615616512.0, None, 0.0, True)
     assert qwen.price_output == 0.0
     assert (qwen.host, qwen.display_name) == ("local:llamacpp", "qwen-local")
     assert (granite.context, granite.parameters, granite.lab, granite.lab_source) == (
@@ -157,22 +220,113 @@ def test_unusable_numbers_are_unknown(value: Any) -> None:
     assert (rows[0].context, rows[0].parameters) == (None, None)
 
 
-@pytest.mark.parametrize(
-    ("item", "context"),
-    [
-        ({"max_model_len": 100, "meta": {"n_ctx_train": 200}}, 100),
-        ({"max_model_len": 0, "meta": {"n_ctx_train": 200}}, 200),
-        ({"meta": "junk"}, None),
-        ({"max_model_len": 0.5}, None),
-    ],
-)
-def test_context_source_order(item: dict[str, Any], context: int | None) -> None:
-    """Fails if the served limit loses, the fallback is lost, or 0 is stored."""
+def _props(n_ctx: Any) -> dict[str, Any]:
+    """Build a llama.cpp ``/props`` answer.
+
+    Args:
+        n_ctx: The served context to report.
+
+    Returns:
+        The answer.
+    """
+    return {"default_generation_settings": {"n_ctx": n_ctx}}
+
+
+def _trained(model_id: str) -> dict[str, Any]:
+    """Build a llama.cpp model item with a large training context.
+
+    Args:
+        model_id: The served id.
+
+    Returns:
+        The item.
+    """
+    return {"id": model_id, "meta": {"n_ctx_train": 131072}}
+
+
+@pytest.mark.parametrize(("props", "context"), [(_props(4096), 4096), (None, None)])
+def test_a_single_llamacpp_model_takes_the_served_context(
+    props: Any, context: int | None
+) -> None:
+    """Fails if the training context is reported as what the server accepts."""
+    get = _Get({"data": [_trained("m")]}, props)
     _, rows = discover_local(
-        LocalEndpoint(name="x", base_url="http://x"),
-        get_json=_Get({"data": [{"id": "m", **item}]}),
+        LocalEndpoint(name="x", base_url="http://x/v1", api_key="k"),
+        get_json=get,
+        timeout=3.0,
     )
     assert rows[0].context == context
+    assert get.seen == ["http://x/v1/models", "http://x/props"]
+    assert get.headers == [{"Authorization": "Bearer k"}] * 2
+    assert get.timeouts == [3.0, 3.0]
+
+
+@pytest.mark.parametrize(
+    "props",
+    [
+        _props(True),
+        _props(0),
+        _props(-1),
+        _props(4096.0),
+        _props("4096"),
+        _props(10**400),
+        {"default_generation_settings": 5},
+        {},
+        [],
+        "junk",
+    ],
+)
+def test_an_odd_props_answer_gives_no_context(props: Any) -> None:
+    """Fails if a malformed ``/props`` raises or yields a context."""
+    _, rows = discover_local(
+        LocalEndpoint(name="x", base_url="http://x"),
+        get_json=_Get({"data": [_trained("m")]}, props),
+    )
+    assert rows[0].context is None
+
+
+@pytest.mark.parametrize(
+    ("items", "contexts"),
+    [
+        ([], []),
+        ([_trained("a"), _trained("b")], [None, None]),
+        ([{"id": "a", "max_model_len": 100}], [100]),
+        ([{"id": "a", "max_model_len": 100}, {"id": "b"}], [100, None]),
+    ],
+)
+def test_props_is_not_asked_when_it_cannot_help(
+    items: list[dict[str, Any]], contexts: list[int | None]
+) -> None:
+    """Fails if one server-wide limit is given to several models, or beats vLLM."""
+    get = _Get({"data": items}, _props(4096))
+    _, rows = discover_local(LocalEndpoint(name="x", base_url="http://x"), get_json=get)
+    assert [r.context for r in rows] == contexts
+    assert get.seen == ["http://x/v1/models"]
+
+
+@pytest.mark.parametrize("limit", [0, 0.5, True])
+def test_an_unusable_served_limit_falls_back_to_props(limit: Any) -> None:
+    """Fails if a junk ``max_model_len`` hides the limit ``/props`` states."""
+    _, rows = discover_local(
+        LocalEndpoint(name="x", base_url="http://x"),
+        get_json=_Get({"data": [{"id": "m", "max_model_len": limit}]}, _props(4096)),
+    )
+    assert rows[0].context == 4096
+
+
+def test_a_repeated_id_yields_the_first_row_only() -> None:
+    """Fails if a repeat adds a row, replaces the first, or blocks ``/props``."""
+    answer = {
+        "data": [
+            {"id": "m", "meta": {"n_params": 1}},
+            {"id": "m", "meta": {"n_params": 2}},
+        ]
+    }
+    _, rows = discover_local(
+        LocalEndpoint(name="x", base_url="http://x"),
+        get_json=_Get(answer, _props(4096)),
+    )
+    assert [(r.model_id, r.parameters, r.context) for r in rows] == [("m", 1.0, 4096)]
 
 
 def test_the_timeout_reaches_the_fetcher() -> None:
@@ -184,18 +338,37 @@ def test_the_timeout_reaches_the_fetcher() -> None:
     assert get.timeouts == [2.0, 7.5]
 
 
-def test_the_default_fetcher_reads_json_over_http() -> None:
+def test_the_default_fetcher_reads_json_over_http(transport: _Transport) -> None:
     """Fails if the default is not wired, or drops the header or timeout."""
-    with patch(
-        "urllib.request.urlopen",
-        return_value=io.BytesIO(b'{"data": [{"id": "served"}]}'),
-    ) as urlopen:
-        _, rows = discover_local(LocalEndpoint(name="x", base_url="http://x"))
-    assert [r.model_id for r in rows] == ["served"]
-    request = urlopen.call_args.args[0]
-    assert request.full_url == "http://x/v1/models"
-    assert request.get_header("Accept") == "application/json"
-    assert urlopen.call_args.kwargs == {"timeout": 2.0}
+    transport.bodies = {
+        "http://x/v1/models": b'{"data": [{"id": "served"}]}',
+        "http://x/props": b'{"default_generation_settings": {"n_ctx": 8}}',
+    }
+    _, rows = discover_local(LocalEndpoint(name="x", base_url="http://x"))
+    assert [(r.model_id, r.context) for r in rows] == [("served", 8)]
+    assert [r.full_url for r in transport.requests] == list(transport.bodies)
+    for request in transport.requests:
+        assert request.get_header("Accept") == "application/json"
+        assert request.timeout == 2.0
+
+
+@pytest.mark.parametrize("scheme", ["http", "https"])
+@pytest.mark.parametrize("headers", [None, {"Authorization": "Bearer k"}])
+def test_no_environment_proxy_is_used(
+    scheme: str,
+    headers: dict[str, str] | None,
+    transport: _Transport,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Fails if a proxy variable diverts the request, and the key, to a proxy."""
+    monkeypatch.setenv("http_proxy", "http://proxy.invalid:3128")
+    monkeypatch.setenv("https_proxy", "http://proxy.invalid:3128")
+    http_get_json(f"{scheme}://localhost:8080/v1/models", 1.0, headers)
+    [request] = transport.requests
+    assert request.host == "localhost:8080"
+    assert not request.has_proxy()
+    # A tunnelled https request keeps its host and records it here instead.
+    assert getattr(request, "_tunnel_host", None) is None
 
 
 @pytest.mark.parametrize(
@@ -208,18 +381,21 @@ def test_the_default_fetcher_reads_json_over_http() -> None:
         IncompleteRead(b""),
     ],
 )
-def test_a_network_failure_returns_none(error: Exception) -> None:
+def test_a_network_failure_returns_none(
+    error: Exception, transport: _Transport
+) -> None:
     """Fails if a network error escapes and crashes model discovery."""
-    with patch("urllib.request.urlopen", side_effect=error):
-        assert http_get_json("http://x", 1.0) is None
+    transport.error = error
+    assert http_get_json("http://x", 1.0) is None
+    assert len(transport.requests) == 1
 
 
 @pytest.mark.parametrize("body", [b"<html>", b"\xff\xfe\xff", b""])
-def test_an_unparseable_body_returns_none(body: bytes) -> None:
+def test_an_unparseable_body_returns_none(body: bytes, transport: _Transport) -> None:
     """Fails if a decode or JSON error escapes."""
-    opened: Callable[..., io.BytesIO] = lambda *args, **kwargs: io.BytesIO(body)
-    with patch("urllib.request.urlopen", opened):
-        assert http_get_json("http://x", 1.0) is None
+    transport.bodies["http://x"] = body
+    assert http_get_json("http://x", 1.0) is None
+    assert len(transport.requests) == 1
 
 
 def test_a_url_without_a_scheme_returns_none() -> None:
@@ -249,28 +425,21 @@ def test_discovery_authenticates_only_with_a_key(
     assert get.headers == [headers]
 
 
-def test_the_request_carries_the_given_headers() -> None:
+def test_the_request_carries_the_given_headers(transport: _Transport) -> None:
     """Fails if headers are accepted but never put on the request."""
-    with patch("urllib.request.urlopen", return_value=io.BytesIO(b"{}")) as urlopen:
-        assert http_get_json("http://x", 1.0, {"Authorization": "Bearer k"}) == {}
-    request = urlopen.call_args.args[0]
+    assert http_get_json("http://x", 1.0, {"Authorization": "Bearer k"}) == {}
+    [request] = transport.requests
     assert request.get_header("Authorization") == "Bearer k"
     assert request.get_header("Accept") == "application/json"
 
 
-def test_a_redirect_does_not_carry_the_key_elsewhere() -> None:
+def test_a_redirect_does_not_carry_the_key_elsewhere(transport: _Transport) -> None:
     """Fails if urllib would forward the Authorization header to another host."""
-    with patch("urllib.request.urlopen", return_value=io.BytesIO(b"{}")) as urlopen:
-        http_get_json("http://x", 1.0, {"Authorization": "Bearer k"})
-    followed = HTTPRedirectHandler().redirect_request(
-        urlopen.call_args.args[0],
-        None,  # type: ignore[arg-type]
-        302,
-        "Found",
-        {},  # type: ignore[arg-type]
-        "http://elsewhere/",
-    )
-    assert followed is not None
+    transport.redirects["http://x"] = "http://elsewhere/"
+    http_get_json("http://x", 1.0, {"Authorization": "Bearer k"})
+    first, followed = transport.requests
+    assert first.get_header("Authorization") == "Bearer k"
+    assert followed.full_url == "http://elsewhere/"
     assert followed.get_header("Authorization") is None
 
 

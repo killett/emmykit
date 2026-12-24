@@ -10,7 +10,7 @@ import json
 import logging
 import sys
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from http.client import HTTPException
 from typing import Any
 from urllib import request
@@ -60,6 +60,9 @@ def http_get_json(
 ) -> Any | None:
     """Fetch a URL and parse the body as JSON.
 
+    The server is always contacted directly: environment proxy variables are
+    ignored, so a key can only reach the configured host.
+
     Args:
         url: Address to GET.
         timeout: Seconds to wait for the server.
@@ -73,7 +76,9 @@ def http_get_json(
         for key, value in (headers or {}).items():
             # Unredirected, so a redirect cannot take a key to another host.
             req.add_unredirected_header(key, value)
-        with request.urlopen(req, timeout=timeout) as resp:
+        # An empty ProxyHandler replaces the one that reads the environment.
+        opener = request.build_opener(request.ProxyHandler({}))
+        with opener.open(req, timeout=timeout) as resp:
             return json.loads(resp.read().decode(DEFAULT_ENCODING))
     except (OSError, HTTPException, ValueError, RecursionError) as error:
         # The type only: an error message can quote a header, and so the key.
@@ -115,10 +120,8 @@ def _row(
     meta = item.get("meta")
     if not isinstance(meta, Mapping):
         meta = {}
-    # vLLM states the served limit; llama.cpp states the training context.
-    context = _positive(item.get("max_model_len"), 1) or _positive(
-        meta.get("n_ctx_train"), 1
-    )
+    # Only vLLM's served limit: llama.cpp's n_ctx_train is the training context.
+    context = _positive(item.get("max_model_len"), 1)
     parameters = _positive(meta.get("n_params"))
     lab = endpoint.models.get(model_id)
     return CatalogueEntry(
@@ -135,6 +138,27 @@ def _row(
     )
 
 
+def _served_context(answer: Any) -> int | None:
+    """Read the served context from a llama.cpp ``/props`` answer.
+
+    Args:
+        answer: Whatever the fetcher returned for ``/props``.
+
+    Returns:
+        ``default_generation_settings.n_ctx`` when it is a positive integer,
+        else ``None``.
+    """
+    if not isinstance(answer, Mapping):
+        return None
+    settings = answer.get("default_generation_settings")
+    if not isinstance(settings, Mapping):
+        return None
+    n_ctx = settings.get("n_ctx")
+    if not isinstance(n_ctx, int) or _positive(n_ctx) is None:
+        return None
+    return n_ctx
+
+
 def discover_local(
     endpoint: LocalEndpoint,
     *,
@@ -144,6 +168,11 @@ def discover_local(
     timeout: float = 2.0,
 ) -> tuple[HostInfo, list[CatalogueEntry]]:
     """Ask a local server what it serves.
+
+    A row's context is the item's ``max_model_len`` (vLLM). Failing that, and
+    only when exactly one model is served, it is ``n_ctx`` from llama.cpp's
+    ``/props``. The ``/props`` shape is taken from llama.cpp's documentation
+    and is unverified here.
 
     Args:
         endpoint: The server to ask.
@@ -170,11 +199,17 @@ def discover_local(
     data = answer.get("data") if isinstance(answer, Mapping) else None
     if not isinstance(data, list):
         return host, []
-    rows = []
+    rows: dict[str, CatalogueEntry] = {}
     for item in data:
         if not isinstance(item, Mapping):
             continue
         model_id = item.get("id")
-        if isinstance(model_id, str) and model_id:
-            rows.append(_row(endpoint, model_id, item))
-    return host, rows
+        if isinstance(model_id, str) and model_id and model_id not in rows:
+            rows[model_id] = _row(endpoint, model_id, item)
+    # /props describes the server, so it fits only a single served model.
+    if len(rows) == 1:
+        ((model_id, row),) = rows.items()
+        if row.context is None:
+            context = _served_context(get_json(f"{base}/props", timeout, headers))
+            rows[model_id] = replace(row, context=context)
+    return host, list(rows.values())
