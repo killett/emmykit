@@ -922,19 +922,20 @@ class LLMs:
             extras={"config": cfg},
         )
         eff, reasons_map = self._filter_candidates(raw_candidates, ctx)
-        # An unknown price is not a price of zero: leave the model out, or cost it at the pool's highest.
-        if not cfg.allow_unknown_price:
+        # An unknown price is not a price of zero: leave the model out, or cost it at the highest
+        # known prices. A local model's zero price says nothing about what a remote one costs.
+        priced = [m for m in eff if not m.is_local and not m.meta.get("price_unknown")]
+        if cfg.allow_unknown_price and priced:
+            max_in   = max(m.input_cost_per_token  for m in priced)
+            max_out  = max(m.output_cost_per_token for m in priced)
+            eff      = [replace(m, input_cost_per_token=max_in, output_cost_per_token=max_out, meta=dict(m.meta))
+                        if m.meta.get("price_unknown") else m
+                        for m in eff]
+        else:
             for m in raw_candidates:
                 if m.meta.get("price_unknown"):
                     reasons_map[m.name].append("unknown_price")
             eff = [m for m in eff if not m.meta.get("price_unknown")]
-        else:
-            priced   = [m for m in eff if not m.meta.get("price_unknown")]
-            max_in   = max((m.input_cost_per_token  for m in priced), default=0.0)
-            max_out  = max((m.output_cost_per_token for m in priced), default=0.0)
-            eff      = [replace(m, input_cost_per_token=max_in, output_cost_per_token=max_out, meta=dict(m.meta))
-                        if m.meta.get("price_unknown") else m
-                        for m in eff]
         if cfg.max_estimated_cost is not None and eff:
             capped = [
                 m for m in eff
@@ -1032,6 +1033,9 @@ class LLMs:
             }
         considered = []
         for mi in self._candidates_after_filter:
+            meta: dict[str, Any] = {"filter_reasons": mi.meta.get("filter_reasons", [])}
+            if mi.meta.get("price_unknown"):
+                meta["price_unknown"] = True  # the prices shown were imputed
             considered.append({
                 "name"                  : mi.name,
                 "provider"              : mi.provider,
@@ -1047,7 +1051,7 @@ class LLMs:
                 "available"             : mi.available,
                 "local"                 : mi.is_local,
                 "runtime"               : mi.runtime,
-                "meta"                  : {"filter_reasons": mi.meta.get("filter_reasons", [])},
+                "meta"                  : meta,
             })
         return {
             "chosen_model"   : chosen.name,

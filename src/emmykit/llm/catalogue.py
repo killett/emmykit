@@ -161,11 +161,14 @@ class Catalogue:
         """Return a new catalogue limited to some hosts.
 
         Args:
-            host_ids: Identifiers of the hosts to keep.
+            host_ids: Identifiers of the hosts to keep. One string means that
+                one host.
 
         Returns:
             A catalogue with only those hosts and their rows.
         """
+        if isinstance(host_ids, str):
+            host_ids = (host_ids,)
         return replace(
             self,
             hosts={key: host for key, host in self.hosts.items() if key in host_ids},

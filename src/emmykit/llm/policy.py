@@ -13,7 +13,7 @@ import os
 import re
 import tomllib
 import unicodedata
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Final
@@ -336,6 +336,28 @@ def unmatched_overrides(catalogue: Catalogue, policy: ClearedPolicy) -> list[str
         key
         for key in policy.overrides
         if key not in names and key.partition("/")[0] in hosts
+    )
+
+
+def unknown_override_hosts(
+    policy: ClearedPolicy, known_hosts: Collection[str]
+) -> list[str]:
+    """List the overrides whose host is not known at all.
+
+    Such a key is most likely mistyped, which would silently disable a refusal.
+
+    Args:
+        policy: The policy in force.
+        known_hosts: Identifiers of every host that could be meant, active or
+            not. One string means that one host.
+
+    Returns:
+        The override keys, sorted.
+    """
+    if isinstance(known_hosts, str):
+        known_hosts = (known_hosts,)
+    return sorted(
+        key for key in policy.overrides if key.partition("/")[0] not in known_hosts
     )
 
 

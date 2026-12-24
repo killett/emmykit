@@ -20,6 +20,7 @@ def _mi(
     cost: float = 1.0,
     code: float | None = None,
     general: float | None = None,
+    local: bool = False,
     **meta: Any,
 ) -> ModelInfo:
     """Build a candidate priced at `cost` dollars per million tokens, in and out."""
@@ -30,7 +31,8 @@ def _mi(
         input_cost_per_token=cost / 1e6,
         output_cost_per_token=cost / 1e6,
         available=True,
-        is_local=False,
+        is_local=local,
+        runtime="openai-compatible" if local else None,
         cleared=True,
         code_skill=code,
         general_skill=general,
@@ -279,21 +281,68 @@ def test_unknown_price_is_costed_at_the_pool_maximum_on_request(
     assert mystery.meta == {"price_unknown": True}
 
 
-def test_unknown_price_costs_nothing_when_no_price_is_known(
+def test_a_local_price_is_never_the_reference_for_an_unknown_one(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """With nothing to take a maximum of, the cost is 0.0.
+    """With only local prices known, the unknown remote model stays out.
 
-    Fails if `max()` of an empty sequence raises, or a huge price is invented.
+    Fails if it is costed at the local model's price of zero, or left out
+    without a reason.
+    """
+    cands = [_mi("home", cost=0.0, local=True), _mi("mystery", price_unknown=True)]
+    models = _pool_models(monkeypatch, cands)
+    models.apply_config(_pool_config(cands, allow_unknown_price=True))
+
+    _, reasons = models.alternative_model(strategy="cheapest", return_reasons=True)
+
+    assert [mi.name for mi in models.list_candidates()] == ["home"]
+    assert reasons == {"home": [], "mystery": ["unknown_price"]}
+
+
+def test_opting_in_with_no_known_price_leaves_no_candidate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With nothing to take a maximum of, the pool is empty and says why.
+
+    Fails if the unknown price is imputed as 0.0, or `max()` of nothing raises.
     """
     cands = [_mi("mystery", cost=3.0, price_unknown=True)]
     models = _pool_models(monkeypatch, cands)
 
+    with pytest.raises(RuntimeError, match="No candidates available.*unknown_price"):
+        models.apply_config(_pool_config(cands, allow_unknown_price=True))
+
+
+def test_the_maximum_prices_come_from_remote_candidates_only(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Fails if a local model's price, here made absurdly high, is the maximum."""
+    cands = [
+        _mi("home", cost=500.0, local=True),
+        _mi("known", cost=2.0),
+        _mi("mystery", price_unknown=True),
+    ]
+    models = _pool_models(monkeypatch, cands)
     models.apply_config(_pool_config(cands, allow_unknown_price=True))
 
-    assert models.selected is not None
-    assert models.selected.input_cost_per_token == 0.0
-    assert models.selected.output_cost_per_token == 0.0
+    pool = {mi.name: mi for mi in models.list_candidates()}
+    assert pool["mystery"].input_cost_per_token == 2e-6
+    assert pool["mystery"].output_cost_per_token == 2e-6
+
+
+def test_describe_selection_flags_an_imputed_price(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Fails if an imputed price looks known, or a known one is flagged."""
+    cands = [_mi("known"), _mi("mystery", price_unknown=True)]
+    models = _pool_models(monkeypatch, cands)
+    models.apply_config(_pool_config(cands, allow_unknown_price=True))
+
+    considered = models.describe_selection()["considered"]
+    assert {row["name"]: row["meta"].get("price_unknown") for row in considered} == {
+        "known": None,
+        "mystery": True,
+    }
 
 
 def test_cost_cap_applies_to_the_imputed_price(monkeypatch: pytest.MonkeyPatch) -> None:

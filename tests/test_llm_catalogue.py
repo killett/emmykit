@@ -175,6 +175,14 @@ def test_restrict_keeps_only_the_named_hosts_without_mutating() -> None:
     assert set(original.hosts) == {"anthropic", "mirror"}
 
 
+def test_restrict_reads_one_string_as_one_host() -> None:
+    """Fails if a string is searched for host ids, so "mirror" also admits "mir"."""
+    inner = CatalogueEntry(host="mir", model_id="m", display_name="m")
+    narrowed = _cat(M, inner).restrict("mirror")
+    assert set(narrowed.hosts) == {"mirror"}
+    assert set(narrowed.entries) == {M.name}
+
+
 def test_extended_adds_rows_and_hosts_without_mutating() -> None:
     """Fails if additions are lost, metadata is reset or the original is changed."""
     original = _sourced_catalogue()

@@ -20,6 +20,7 @@ from emmykit.llm.policy import (
     judge,
     load_policy,
     unclassified_labs,
+    unknown_override_hosts,
     unmatched_overrides,
 )
 from tests._llm_samples import sample_catalogue
@@ -591,3 +592,27 @@ def test_a_blank_environment_variable_is_an_error(value: str) -> None:
     """Fails if an unexpanded shell variable silently selects the packaged file."""
     with pytest.raises(PolicyError, match="EMMYKIT_LLM_POLICY is set but empty"):
         load_policy(environ={POLICY_ENV: value})
+
+
+def test_overrides_for_unknown_hosts_are_listed_sorted() -> None:
+    """Fails if case is ignored, a known host is listed, or a value decides."""
+    policy = _policy(
+        overrides={
+            "openai/gpt-6-sol": False,
+            "opnai/gpt-6-sol": True,
+            "Openai/gpt-6-sol": False,
+            "local:llamacpp/org/model": True,
+            "local:other/org/model": False,
+        }
+    )
+    assert unknown_override_hosts(policy, ["openai", "local:llamacpp"]) == [
+        "Openai/gpt-6-sol",
+        "local:other/org/model",
+        "opnai/gpt-6-sol",
+    ]
+
+
+def test_a_single_known_host_string_is_one_host() -> None:
+    """Fails if a string is searched, so "openai" also makes a host "ai" known."""
+    policy = _policy(overrides={"ai/m": False, "openai/m": False})
+    assert unknown_override_hosts(policy, "openai") == ["ai/m"]

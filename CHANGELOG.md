@@ -16,7 +16,9 @@ All notable changes to `emmykit` are documented here. Format follows
   known penalties.
 - **Breaking:** a model whose price is unknown is left out, with the filter
   reason `unknown_price`, unless the new `LLMConfig.allow_unknown_price` is
-  set. It is then costed at the highest known prices among the candidates.
+  set. It is then costed at the highest known prices among the remote
+  candidates, and flagged in `describe_selection()`; with no such price it
+  is still left out.
 - `ModelInfo` has four new fields: `host`, `lab`, `max_output_tokens` and
   `release_date`.
 
