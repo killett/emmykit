@@ -1,6 +1,8 @@
 # LLM module modernization — design
 
-Date: 2026-12-23. Status: **draft, awaiting the owner's approval**.
+Date: 2026-12-23. Status: **draft, awaiting the owner's approval**. A
+reviewer has read it once as a builder would; what they found is folded in,
+and one question for the owner remains open (5.13).
 Background facts and measurements are in
 `2026-12-23-llm-modernization-research.md`; this document does not repeat
 them.
@@ -82,9 +84,17 @@ endpoint.
   data is CC BY 4.0 and may be bundled with attribution. Artificial Analysis
   data may only be fetched by each user with their own key, cached locally
   and attributed; it is never bundled or committed.
-- LiteLLM installations in use range from 1.73 to 1.115 and later. Only
-  long-stable public functions may be used: `completion`, the exception
-  classes, `token_counter`, `validate_environment`, `model_cost`.
+- LiteLLM installations in use range from 1.73 to 1.115 and later. The
+  adapter may use only: `completion`; the exception classes and their public
+  attributes (`status_code`, `response`); `token_counter`;
+  `validate_environment`; `model_cost`. **Call:** one exception is allowed.
+  LiteLLM exposes a successful response's provider headers only on
+  underscore-prefixed attributes; the adapter reads them defensively in one
+  place, under a contract test. If they are absent, learning from successful
+  responses is off and learning from 429 errors, which uses the public
+  `response` on the exception, still works. `Router` and `get_valid_models`
+  are not used: the latter cannot tell "the host says no" from "the request
+  failed".
 - `model_registry/` and `old_conversation/` are the owner's untracked
   material. They are read, never edited, deleted or committed without asking.
 - Repo rules apply: red/green TDD, type hints, Google docstrings, pixi,
@@ -167,11 +177,19 @@ further. No list of provider environment variables is kept in the code.
   LiteLLM needs to call the row, fills any limit or price models.dev lacks,
   and supplies `deprecation_date`. The join is by provider and model id,
   which is exact for the owner's three providers.
-- *The host's own model list*, fetched through the transport and cached for
-  `availability_probe_ttl_sec`, confirms the model is offered to this key.
-  This replaces today's probe, which checks no credentials.
-- *A local server's `/v1/models`* supplies its rows: ids, and context length
-  and parameter count where the server reports them. Price is zero.
+- *A local server's `/v1/models`*, fetched with the standard library,
+  supplies its rows: ids, and context length and parameter count where the
+  server reports them. Price is zero.
+
+**Call: a remote host's model list is not used to confirm rows.** A row is
+available when its host's credentials are present. Whether this key is
+actually offered a given model is found out on first use: the host answers
+"model unavailable" and failover drops that model for the session. Rows are
+never dropped for being absent from a host's list, because hosts list dated
+ids while the catalogue also carries aliases such as `-latest`. Today's free
+probe, which checks no credentials, becomes the credentials check. The paid
+one-token probe (`availability_probe_allow_costly`) stays as it is, sent
+through the transport.
 
 Each field's source is recorded in `ModelInfo.meta` and shown by
 `describe_selection()`.
@@ -242,11 +260,25 @@ gaps visible and cheap to fill.
   provenance. `check` exits non-zero when something needs attention (for
   example a current flagship with no score).
 
-**This stage starts with a spike** that measures, for the owner's three
-providers, how many chat models each candidate source covers and joins, and
-prints the resulting ranking. **The owner reviews that ranking before it is
-wired in.** The acceptance test on the snapshot is that within each family
-the larger model does not rank below the smaller one.
+**What counts as one metric.** A benchmark name together with its version
+and variant. Scores are never pooled across versions: the same name on two
+versions is two metrics. A metric is used only when it covers enough models
+to rank against (the spike proposes the minimum).
+
+**The scores work starts with a spike**, run on downloaded data with no
+product code. It delivers, for the owner's three hosts: how many chat models
+each candidate source covers and joins; a proposed rule for each skill that
+obeys the metric definition above; and the ranking that rule produces.
+**The owner reviews that ranking before it is wired in.** That review, not
+an automated ordering test, is what accepts the rule: no data says which
+tier of a lab's models ought to rank higher, and a hand-written ordering
+would be a table to maintain.
+
+Automated tests cover what needs no judgement: values lie in 0 to 1,
+provenance is always set, unknown stays unknown, inheritance picks the most
+recent earlier scored model of the same lab and family, and versions are not
+pooled. The reviewed ranking for the bundled snapshot is stored as a
+generated fixture, so a later code change that reorders it fails a test.
 
 ### 5.4 Policy: `cleared`
 
@@ -269,10 +301,25 @@ id, name or family. An override wins, except that an override of `true` on
 a row the tripwire matches is a conflict.
 
 **Finding the lab.** From `canonical_model_id` when present. Otherwise from
-the row's family, using a family-to-lab map built from the rows that do have
-a canonical id, when that map gives exactly one lab. Otherwise the lab is
-unknown and the row is not cleared. For a local model: from an `org/` prefix
-in the served id, or from the endpoint's configuration, else unknown.
+the row's family, using a family-to-lab map, when that map gives exactly one
+lab. Otherwise the lab is unknown and the row is not cleared.
+
+The family-to-lab map is built from **every** host in the full models.dev
+file, at refresh and at snapshot time, and stored beside the rows in both
+the cache and the bundled snapshot. The cleared set therefore does not
+depend on which keys happen to be set or which cache layer is in use. Built
+that way, all 60 current chat rows of the owner's three hosts resolve; built
+from those three hosts alone, 8 would not.
+
+**Call: a local model's lab comes only from an explicit declaration.** Each
+local endpoint's configuration maps served model ids to labs. A served id
+with no declaration has an unknown lab and is not cleared. The served id is
+not parsed for an organisation, because for local files that prefix is
+usually a repackager or absent. The tripwire still applies to a declared
+row: a declared, allowlisted lab on an id that matches a denied pattern is a
+conflict. So on a strict machine the offline fallback works for exactly the
+local models the owner has declared, and for nothing else the server
+happens to serve.
 
 **Strict mode** is `only_cleared_models=True`, which already defaults to
 `IS_NASA_COMPUTER` and can be forced on anywhere.
@@ -338,8 +385,8 @@ schema gains tables; an existing database keeps working.
 ### 5.7 Transport
 
 A transport sends one request to one host through one library. It reports
-whether it can handle a row and whether credentials are present, lists a
-host's models, counts tokens if it can, and completes a request.
+whether it can handle a row and whether credentials are present, counts
+tokens if it can, and completes a request.
 
 - **Result:** text, the host and model that answered, token usage,
   rate-limit headers, latency.
@@ -359,8 +406,8 @@ host's models, counts tokens if it can, and completes a request.
   called through LiteLLM's generic OpenAI-compatible route with the base URL
   from models.dev.
 - **Local servers** (llama.cpp server, vLLM) are OpenAI-compatible endpoints
-  listed in `LLMConfig.local_endpoints`, each a name, a base URL and
-  optionally the labs of its models.
+  listed in `LLMConfig.local_endpoints`, each a name, a base URL and a
+  mapping from served model ids to labs (5.4).
 - **Later:** a standard-library OpenAI-style adapter and an Anthropic
   adapter. `LLMConfig.transports` orders them; the default prefers LiteLLM
   and falls back to a native adapter when LiteLLM is missing or cannot
@@ -457,20 +504,29 @@ How the owner's notes in `model_registry/notes.txt` are answered:
 
 ### 5.12 Stages
 
-Each stage ends with a working, releasable module.
+Each stage ends with a working module and a green suite on `main`.
 
-0. **Move** `llm.py` into a package with no change in behaviour.
+0. **Move** `llm.py` into a package with no change in behaviour. The scores
+   spike (5.3) runs alongside, since it needs only downloaded data, so the
+   owner's review of the ranking happens early.
 1. **Catalogue and policy.** Candidates come from the catalogue; the hand
    table, its references and the Ollama code are deleted; local endpoints,
    canonical names, the cache, the bundled snapshot and the CLI arrive.
    *Owner reviews the policy file.*
-2. **Scores.** Spike, *owner reviews the ranking*, then implementation.
+2. **Scores.** Implementation of the rule the owner accepted.
 3. **Transport seam and client.** Typed errors, the LiteLLM adapter, the
    failover rewrite, `complete()`.
 4. **Limiter.** Learned limits, reconciliation, observed speed.
 5. **Optional, independent of each other:** the standard-library
    OpenAI-style adapter; the Anthropic adapter; the Artificial Analysis
    overlay.
+
+**Call: stages 1 and 2 are released together**, as 0.8.0. Between them every
+skill is unknown, so the skill-based strategies would fall back to price
+alone and pick the cheapest small model. The hand table's values cannot
+bridge the gap: of its 23 remote models, 19 are absent from models.dev and
+the other 4 are deprecated. Stages 3 and 4 can each be released on their
+own.
 
 ### 5.13 Testing
 
@@ -486,7 +542,17 @@ Each stage ends with a working, releasable module.
 - The LiteLLM adapter has contract tests that run against whichever LiteLLM
   is installed and skip without it.
 - A live smoke script, outside the suite, makes one tiny call per active
-  host and prints what was learned.
+  host and records what the suite cannot know offline: the rate-limit header
+  names and values, the shape of each error class, and whether LiteLLM's
+  retry switch and parameter dropping behave as assumed.
+
+**Open — the owner to confirm: who makes the live calls.** The build
+environment has no provider keys. The proposal is that keys never enter it:
+the owner runs the smoke script on their own machine at the start of stages
+3 and 4, and it writes a fixtures file with no keys and no prompt text
+beyond a fixed "ping", which they hand back. Tests are then written against
+those recorded fixtures. The alternative is to provide keys to the build
+environment, which removes the owner steps.
 
 ## 6. Left to the builder
 

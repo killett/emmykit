@@ -13,11 +13,12 @@ Read this first in every session (see `AGENTS.md`).
 - Inputs: `src/emmykit/llm.py`; `model_registry/` and `old_conversation/`
   (both untracked, the owner's material — read, do not commit or edit
   without being asked).
-- **Next action:** a reviewer is checking the design draft for gaps a
-  builder would hit. Resolve what it finds, bring any questions only the
-  owner can answer to them, then ask the owner to approve the design. After
-  approval, write the implementation plan (stage by stage; see section 5.12
-  of the design).
+- **Next action:** the owner reads the design draft and either approves it
+  or asks for changes, and answers the one open question in its section
+  5.13 (who makes the live provider calls: the owner on their own machine,
+  handing back recorded fixtures, or keys given to the build environment).
+  After approval, write the implementation plan, stage by stage (design
+  section 5.12).
 
 ## Deferred items
 
@@ -70,3 +71,5 @@ Read this first in every session (see `AGENTS.md`).
 1. Is `cleared` about the originating lab, the host, or both?
 2. How much may the public API (`LLMs`, `LLMConfig`, `send_prompt`) change?
 3. Answered 2026-12-23: see Cross-cutting decisions.
+4. Who makes the live provider calls needed in stages 3 and 4 (design
+   section 5.13)?
