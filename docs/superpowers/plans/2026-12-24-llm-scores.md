@@ -10,7 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-23-llm-modernization-design.md`, section 5.3. The accepted rule and the ranking it gives: `docs/superpowers/specs/2026-12-24-llm-scores-spike.md`. The trial code the rule was measured with: `scripts/llm_scores_spike.py`.
 
-**Scope:** design stage 2. It is built on branch `llm-catalogue-and-policy`, which stays open until this plan is done; stages 1 and 2 are released together as 0.8.0, and the release itself is the owner's and not part of this plan. The Artificial Analysis overlay, speed and time to first token are stage 5.
+**Scope:** design stage 2, preceded by Task 0, which closes what the whole-branch review of stage 1 left open. It is built on branch `llm-catalogue-and-policy`, which stays open until this plan is done; stages 1 and 2 are released together as 0.8.0, and the release itself is the owner's and not part of this plan. The Artificial Analysis overlay, speed and time to first token are stage 5.
 
 ## Global Constraints
 
@@ -28,6 +28,7 @@
 - **Scores are never guessed.** A name that matches two models, a metric with fewer than two scores, and a version or variant other than the one the rule names all give no score.
 - **A scores failure never breaks a call.** A failed or malformed download keeps the last good copy; with no copy at all that part of the scores is absent, every skill it would have given is unknown, and one warning is logged.
 - **Strict-mode invariant** (from stage 1). With `only_cleared_models=True`, a row that is not cleared never appears in `model_info`, `list_candidates()` or `describe_selection()`, scores included.
+- **A reduction that starts to extract a new field bumps its file's `format` number.** A "not modified" answer re-stamps the cached reduction, so without the bump the new field never arrives on a machine that already has a cache.
 - **Keep `PROGRESS.md` current**: refresh its "Next action" line in each task's commit.
 
 **User decisions (already made):**
@@ -128,6 +129,42 @@ Items with no source shown come from `https://www.tbench.ai/a`.
 | `mirror/gpt-5-mini-turbo`, `mirror/mystery-1` | None | `none` | None | `none` |
 
 Why these values: Terminal-Bench 4.1 `max effort` holds 60, 60, 45, 30 and 20, so the two 60s share 0.875 (the mean, 0.9375, of Sonnet's two metrics must not appear, nor DeepSWE's 1.0); `openai/gpt-free` shares its release date with `openai/gpt-6-luna` and so inherits from the earlier `openai/gpt-5-luna` only; `mistral/mistral-large-4` has Terminal-Bench only at another variant, so DeepSWE scores it.
+
+---
+
+### Task 0: Leftovers from the stage 1 review
+
+**Goal:** The LiteLLM proxy switch cannot redirect a cleared host unnoticed, and two small defects that the review's fixes left behind are gone.
+
+**Files:**
+- Modify: `src/emmykit/llm/catalogue.py`, `src/emmykit/llm/__init__.py`, `src/emmykit/llm/__main__.py`
+- Modify: `tests/test_llm_catalogue.py`, `tests/test_llm.py`, `tests/test_llm_cli.py`
+- Modify: `CHANGELOG.md`
+
+**Background.** Since commit `48d43ce`, a remote host whose address a variable such as `OPENAI_BASE_URL` redirects is left out in strict mode: `redirect_variables()` in `catalogue.py` finds the variables, and `LLMs` checks it at load, before each send and in the paid probe; `check` reports it. The re-review of those fixes found one more route to the same end. With `USE_LITELLM_PROXY=True` and `LITELLM_PROXY_API_BASE` set, the installed LiteLLM (1.73.6) sends every host's models to the proxy: `litellm.get_llm_provider("openai/some-model")` then answers provider `litellm_proxy` with the proxy's address. From LiteLLM's source, the module attribute `litellm.use_litellm_proxy = True` does the same.
+
+**Acceptance Criteria:**
+- [ ] With the environment variable `USE_LITELLM_PROXY` set to anything but blank, `0`, `false`, `no` or `off` (in any letter case), `redirect_variables()` includes `"USE_LITELLM_PROXY"` for every remote host and never for a local one. Every place that already uses `redirect_variables()` therefore treats all remote hosts as redirected: in strict mode their rows are not loaded and a send is refused with `NotClearedError` naming the variable; outside strict mode there is one warning per host; `check` reports each host in view and exits 1.
+- [ ] Before every send to a remote row, a true `use_litellm_proxy` attribute on the `litellm` module in use is treated exactly as a non-empty `litellm.api_base` is today.
+- [ ] An `LLMs` object whose catalogue was loaded with refresh `"never"` only because there was no internet or `only_local_models` was set loads the catalogue again, with the refresh allowed, at the first `apply_config()` where neither holds.
+- [ ] The warning that a redirected host is unavailable is logged once per host for the life of the `LLMs` object, with the paid availability probe on or off.
+
+**Verify:** `pixi run -q python -m pytest tests/test_llm_catalogue.py tests/test_llm.py tests/test_llm_cli.py -q -p no:cacheprovider` → all pass.
+
+**Steps:**
+
+- [ ] **Step 1: Write the failing tests.** At least:
+  - `test_the_proxy_switch_redirects_every_remote_host`, parametrized: for `"True"`, `"true"`, `"1"`, `"yes"` and `"anything"` the result for the sample's `openai` host contains `"USE_LITELLM_PROXY"`; for `""`, `" "`, `"0"`, `"false"`, `"False"`, `"no"` and `"off"` it does not; a local host never has it.
+  - `test_strict_mode_loads_no_remote_row_behind_the_proxy_switch`: no remote model is in `model_info`, a warning names `USE_LITELLM_PROXY` and no value, and a declared local model is still loaded.
+  - `test_a_send_is_refused_when_the_switch_is_set_after_loading`: `NotClearedError`, and the fake `litellm.completion` was not called.
+  - `test_the_module_switch_is_refused_in_strict_mode`: a fake `litellm` module with `use_litellm_proxy = True`; and outside strict mode one warning and the request is sent.
+  - `test_check_reports_the_proxy_switch`: `redirected host: openai (USE_LITELLM_PROXY is set)`, exit 1.
+  - `test_a_catalogue_first_loaded_offline_is_loaded_again_online`: with a recording stand-in for `load_catalogue`, a first config with `only_local_models=True` loads with `"never"`, and a second config with remote models loads again with `"auto"`; a third `apply_config()` does not load again.
+  - `test_the_redirect_warning_is_logged_once_per_host`: paid probe on, a host with four rows, two selections: one warning.
+- [ ] **Step 2: Run them and see each fail.**
+- [ ] **Step 3: Implement.** `src/emmykit/llm/__init__.py` keeps its layout style; do not reformat it.
+- [ ] **Step 4: Add the CHANGELOG lines. Run the Verify command, the full suite and the quality gates.**
+- [ ] **Step 5: Commit** as three commits: `fix: treat the LiteLLM proxy switch as a redirect of every remote host`, `fix: refresh a catalogue that was first loaded offline`, `fix: warn about a redirected host once`.
 
 ---
 
@@ -366,7 +403,7 @@ version = "1.1"
 
 **Acceptance Criteria:**
 - [ ] `tests/test_llm_refresh.py` passes without any edit: `load_catalogue`, `refresh_cache` and `write_snapshot` keep their signatures, behaviour and log messages.
-- [ ] The freshness, clock-skew, lock and last-good-copy rules exist once in `refresh.py`, used by all three documents.
+- [ ] The freshness, clock-skew, lock, last-good-copy, retry-after-failure (`REFRESH_RETRY_AFTER`, with one marker file per document) and half-size rules exist once in `refresh.py`, used by all three documents.
 - [ ] Each scores document has the catalogue's layers: fresh cache, refresh when allowed, last good copy, snapshot. With none of them usable, that part of `ScoresData` is `None` and one warning is logged; nothing raises.
 - [ ] A failure of one document leaves the other untouched.
 - [ ] A cached benchmarks file reduced with other benchmark names than those asked for is not fresh at any age, and its ETag is not sent.
@@ -411,6 +448,8 @@ How the shared implementation is shaped (a description of one document: its URL,
   - `test_refresh_never_makes_no_request`.
   - `test_other_benchmark_names_force_a_full_download`: a young cache reduced with `{"Terminal-Bench"}`, loaded with `{"Terminal-Bench", "DeepSWE"}`: the benchmarks URL is requested with ETag `None`, and the new file has both names. With `refresh="never"` the old file is returned as it is.
   - `test_a_held_lock_skips_one_document_only`.
+  - `test_a_failed_refresh_is_not_retried_within_the_hour`: per document, with its own marker; the other document is still refreshed.
+  - `test_a_half_size_download_is_accepted_once_the_copy_is_stale`: per document, as for the catalogue.
   - `test_write_scores_snapshots_writes_two_valid_files`, and that a failed download writes neither.
 - [ ] **Step 2: Run them and see each fail.**
 - [ ] **Step 3: Restructure `refresh.py`** so one implementation serves three documents, then add the three functions. Run `tests/test_llm_refresh.py` after the restructuring and before adding anything: it must pass unedited.
@@ -432,7 +471,7 @@ How the shared implementation is shaped (a description of one document: its URL,
 **Acceptance Criteria:**
 - [ ] Both snapshots are written by `write_scores_snapshots` from the downloads in the git-ignored folder `.superpowers/sdd/llm-spike-data/` (`benchmark_data.zip`, `models.json`; their checksums are in the scores report), through a `fetch` that serves those files, with `now` set to `2026-12-24T16:10:00+00:00`. No request is made.
 - [ ] Both snapshots load through `load_scores` as the last layer, and `scores_problems` on them with the packaged rule reports nothing.
-- [ ] `THIRD_PARTY_NOTICES.md` credits Epoch AI as CC BY 4.0 asks: the title "Capabilities & benchmarking", the author Epoch AI, the source <https://epoch.ai/benchmarks>, the licence and its URL, the retrieval date, and that the data was reduced to model names and index values. It says the benchmarks file is derived from models.dev under the MIT notice already there.
+- [ ] `THIRD_PARTY_NOTICES.md` credits Epoch AI as CC BY 4.0 asks: the title "Capabilities & benchmarking", the author Epoch AI, the source <https://epoch.ai/benchmarks>, the licence and its URL, that the retrieval time is the `fetched_at` inside the snapshot file, and that the data was reduced to model names and index values. The hand-written date in the existing models.dev notice is replaced the same way, and `RELEASING.md` no longer asks for that date to be edited. It says the benchmarks file is derived from models.dev under the MIT notice already there.
 - [ ] `tools/llm_ranking.py` writes `tests/data/llm_ranking.json`: for every chat row that is not deprecated on `openai`, `anthropic` and `mistral` in the bundled catalogue snapshot, its name, both skills rounded to six places and both sources, sorted by name. `--check` exits 1 when the file differs.
 - [ ] **The ranking reproduces the owner's.** For every row that is also in the `## Ranking` table of `docs/superpowers/specs/2026-12-24-llm-scores-spike.md`, `general_skill` equals the table's value to three places and `code_skill` equals the table's last column ("narrower code rule"), except `mistral/mistral-small-2603` and `mistral/mistral-small-latest`, whose general skill is now 0.316, inherited. Every other difference, and every row present on one side only, is listed in the task report with its cause.
 - [ ] The built wheel contains both snapshots and the rule file.
@@ -467,6 +506,9 @@ How the shared implementation is shaped (a description of one document: its URL,
 - [ ] A value from `LLMConfig.model_scores` or `$LLM_MODEL_SCORES_JSON` wins and has the source `"override"`; the other skill of that model keeps its own value and source.
 - [ ] `describe_selection()` gives both sources for each considered model, and a `"scores"` entry: `{"epoch": {"layer", "fetched_at"}, "benchmarks": {"layer", "fetched_at"}}`, with `None` values for a part that is absent.
 - [ ] A scores document that is `None` changes nothing but the skills; `apply_config()` does not raise.
+- [ ] The scores are loaded with the refresh mode the catalogue load used in that `apply_config()`, so nothing is downloaded when the catalogue was loaded with `"never"` (offline, or `only_local_models`).
+- [ ] The steps from a catalogue to the loaded rows (hosts in use, a redirected host left out in strict mode, chat rows, deprecated rows left out unless named, overrides of rows left out removed, `apply_policy`, `score_rows`) are one function, which `_load_models` calls and Task 6 will call. Its name and home are the implementer's choice; `LLMs` behaves as before.
+- [ ] `describe_selection()` gives, for each considered model, where its catalogue fields came from: `source` (`"models.dev"` or the local host id) and `lab_source`, which today are only in `ModelInfo.meta`.
 
 **Verify:** `pixi run -q python -m pytest tests/test_llm.py tests/test_llm_selection.py -q -p no:cacheprovider` → all pass; then the full suite.
 
@@ -504,7 +546,8 @@ How the shared implementation is shaped (a description of one document: its URL,
 - [ ] `refresh` updates the catalogue and both scores documents, prints one line for each, and exits 1 if any was not updated. `refresh --snapshot [PATH]` also writes the two scores snapshots into the folder of the catalogue snapshot.
 - [ ] `show` adds four columns after the release date: general skill, its source, code skill, its source. A skill prints with three decimals, or `?` when unknown. After the `catalogue:` line it prints `epoch index: <layer>, fetched <date>` and `benchmarks: <layer>, fetched <date>`, or `<name>: none` for an absent document.
 - [ ] `check` prints, after its `checked:` line, `skills: general known for <g> of <n>, code for <c> of <n>`, and adds these problems: every line of `scores_problems`, each prefixed `scores: `; `scores: no measured general skill on host <id>` and `scores: no measured code skill on host <id>` for a host in view none of whose chat rows has the source `"measured"` (skipped for a skill whose document is absent, which is already reported); and `stale data: the <document> is <n> days old` past `STALE_WARNING_AGE`.
-- [ ] `show` and `check` score the rows in view with `score_rows`, the same call `LLMs` makes.
+- [ ] `show` and `check` build their view with the function Task 5 extracted, so the command line and `LLMs` cannot drift apart. `show` still lists deprecated rows (marked) and rows with an unknown price (as `?`). `show --strict` no longer lists the rows of a host that a base-URL variable redirects, since `LLMs` does not load them.
+- [ ] `show` prints a header row that names every column, with the unit of the two prices (USD per million tokens).
 
 **Verify:** `pixi run -q python -m pytest tests/test_llm_cli.py -q -p no:cacheprovider` → all pass.
 
@@ -519,6 +562,8 @@ How the shared implementation is shaped (a description of one document: its URL,
   - `test_refresh_updates_three_documents`: a fake `fetch` serving all three URLs → three lines, exit 0; with the Epoch URL failing → exit 1 and the other two files written.
   - `test_refresh_snapshot_writes_three_files` into `tmp_path`.
   - `test_show_without_scores_prints_question_marks`.
+  - `test_show_has_a_header_row`: the first line names the columns, in order.
+  - `test_show_and_llms_agree`: for the sample catalogue, the packaged policy and keys for `openai`, `anthropic` and `mistral`, the names `show --strict` prints without a deprecated mark equal the keys of `LLMs.model_info` under `only_cleared_models=True`; and both give each of them the same two skills.
 - [ ] **Step 2: Run them and see each fail.**
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Add the CHANGELOG lines. Run the Verify command and the quality gates.**
@@ -539,6 +584,7 @@ How the shared implementation is shaped (a description of one document: its URL,
 - [ ] `pixi run -q python -m pytest --cov -q -p no:cacheprovider` reports `scores_data`, `scores`, `refresh` and `__main__` at 90% line coverage or better.
 - [ ] `pixi run -q ruff check` and `mypy --follow-imports=silent` are clean on every module under `src/emmykit/llm/` except `__init__.py`, and on `tools/llm_ranking.py`.
 - [ ] The report says that its generated sections came from a script removed in this commit, names the commit that last held it, and says the rule now lives in `src/emmykit/llm/scores.py` and `data/scores_rule.toml`.
+- [ ] The module docstring of `emmykit.llm` says what the module does and describes the command line, the `EMMYKIT_LLM_*` variables, where the cache is and how to turn the downloads off, how to write a policy file, how to declare a local endpoint, and where skills come from; the generated README carries it.
 - [ ] `CHANGELOG.md`'s `[Unreleased]` section describes skills from open data, the three `refresh` documents, the new `show` columns and `check` lines, and the two `ModelInfo` fields.
 - [ ] `PROGRESS.md` names the next action (the owner's release of 0.8.0 and the live smoke script for stage 3), lists what this plan deferred, and records the calls listed at the top of this plan under "Cross-cutting decisions".
 - [ ] `git status --short` shows only the pre-existing untracked and modified entries.

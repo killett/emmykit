@@ -5,33 +5,30 @@ Read this first in every session (see `AGENTS.md`).
 ## Current work
 
 **Modernizing the LLM module** — started 2026-12-23. Stages 0 and 1 of the
-design (the package move; the catalogue and the cleared policy) are built
-and reviewed on branch `llm-catalogue-and-policy`, which is not merged.
+design (the package move; the catalogue and the cleared policy) are built on
+branch `llm-catalogue-and-policy`, reviewed as a whole, and fixed. The branch
+stays open, unmerged, until stage 2 is on it (the owner's decision).
 
 - Research notes: `docs/superpowers/specs/2026-12-23-llm-modernization-research.md`
 - Design doc: `docs/superpowers/specs/2026-12-23-llm-modernization-design.md`
   — **approved by the owner on 2026-12-24**.
 - Plan for stages 0 and 1 and the scores spike, all 15 tasks done:
   `docs/superpowers/plans/2026-12-24-llm-catalogue-and-policy.md`.
-  Task state lives in the `.tasks.json` beside it, not here.
+  Its last section lists every ruling made while it was carried out.
 - Scores spike report, with the rule the owner accepted:
   `docs/superpowers/specs/2026-12-24-llm-scores-spike.md`.
 - Plan for stage 2 (scores), written 2026-12-24, not started:
   `docs/superpowers/plans/2026-12-24-llm-scores.md`, with its own
-  `.tasks.json`.
+  `.tasks.json`. Its Task 0 closes what the review of stage 1 left open.
 - Later stages (2 scores, 3 transport and client, 4 limiter, 5 optional
   extras) each get their own plan. Stage 2 needs nothing more from the
   owner. Stages 3 and 4 need the fixtures from the owner's live smoke
   script.
 - Inputs: `src/emmykit/llm/`; `old_conversation/` (untracked, the owner's
   material — read, do not commit or edit without being asked).
-- **Next action:** the fixes for the whole-branch review of
-  `llm-catalogue-and-policy` are committed (the review, the brief and
-  `fix-wave-report.md` are in the git-ignored folder
-  `.superpowers/sdd/2026-12-24-llm-catalogue-and-policy/`, whose
-  `progress.md` is the execution ledger). Have them reviewed, then
-  copy the ledger's rulings into the stage 1 plan. Then carry out the
-  stage 2 plan on the same branch.
+- **Next action:** carry out the stage 2 plan on branch
+  `llm-catalogue-and-policy`, starting with its Task 0. The owner was asked
+  on 2026-12-24 how to run it and has not answered yet.
 
 ## Deferred items
 
@@ -64,32 +61,46 @@ and reviewed on branch `llm-catalogue-and-policy`, which is not merged.
 - `src/emmykit/__main__.py` does not exist, although the owner's global
   rules ask for a runnable package. Not part of the LLM work.
 
-Deferred by the catalogue and policy plan (stages 0 and 1):
+Deferred by the catalogue and policy plan (stages 0 and 1) and its reviews:
 
+- **Open until Task 0 of the stage 2 plan is done:** with
+  `USE_LITELLM_PROXY` set (or `litellm.use_litellm_proxy`), LiteLLM sends
+  every host's models to a proxy, and strict mode does not notice.
 - llama.cpp's `/props` answer (`default_generation_settings.n_ctx`) is taken
   from its documentation and has not been checked against a live server.
   If the shape differs, a llama.cpp model's context is unknown and prompts
   are not shortened to fit. Check it with the owner's smoke script in
   stage 3.
+- For the same smoke script: what each provider does when a temperature is
+  sent to a model that models.dev marks as not accepting one. emmykit now
+  leaves the temperature out for those models (25 of the 60 current ones).
+- For the stage 3 transport: it decides whether a host can be called (today
+  any one variable of a host's list counts, which is wrong for hosts that
+  need several) and where a row goes, with the address passed explicitly;
+  proxies are treated the same in discovery and in sending;
+  `alternative_model()` starts from the caller's config, not the resolved
+  one, so that its `hosts=` and `only_cleared_models=` overrides work; a
+  deprecated model named only in `send_prompt()` is used with a warning.
 - A local model whose served id LiteLLM would request under another name
   (for example one starting `responses/`) is refused. Stage 3's own
   transport removes the limit.
-- A failed attempt in the failover loop is not logged, so a refusal or a
-  provider error leaves no trace when a later candidate succeeds. Stage 3's
-  `complete()` returns the attempts.
 - A catalogue download whose server sends its headers very slowly can hold
-  a caller past the 60 s limit; `urllib` offers no hook, so the fix is a
-  watchdog thread. It needs a broken or hostile server and cannot damage
-  the cache.
-- `alternative_model()` starts from the resolved config, so its `hosts=`
-  and `only_cleared_models=` overrides have no effect unless
-  `candidate_models=[]` is passed too. Older than this work.
-- A deprecated model named only in `send_prompt()` is treated as absent
-  from the catalogue. Naming it in `candidate_models` or `model_filter` is
-  the supported way.
+  a caller past the 60 s limit. Decided: no watchdog thread. A failed
+  refresh is not retried for an hour, which bounds the wait.
+- An unknown parameter count is still the sentinel 9E99, so `SMALLEST`
+  among models of unknown size picks arbitrarily. Older than this work, and
+  the one place where "unknown is never a default" was not applied.
+- Strict mode with `only_local_models=True`, no cache and a policy override
+  on a host outside the snapshot raises `PolicyConflictError`. It fails
+  closed and the message gives the remedy (`python -m emmykit.llm refresh`).
 - The denied name patterns are a tripwire and can be spelled around:
   `yi:34b`, `yi34b`, `deep-seek-r1` and a zero-width space inside a name
   all pass. The allowlists of hosts and labs are the gate.
+- Small items to fold into the next edit of each file: the `required_hosts`
+  docstring of `validate_catalogue_file`; a test and a docstring phrase for
+  the separator folding in `load_policy`'s lab-in-both-lists check; skipping
+  a host id that contains `/` in `parse_catalogue_file`; `LocalEndpoint`
+  logs a `user:password@` base URL at DEBUG and is not hashable.
 
 ## Cross-cutting decisions
 
@@ -115,6 +126,8 @@ Deferred by the catalogue and policy plan (stages 0 and 1):
 - **`model_registry/` and the branch (owner, 2026-12-24):** "continue. 1. delete that untracked model_registry directory. 2. stay open" — the directory is deleted, and branch `llm-catalogue-and-policy` stays open, unmerged, until stage 2 (scores) is on it.
 - **Scores rule (owner, 2026-12-24):** "I like your recommendations" — the whole reply, to five questions asked together. The recommendations it accepts for scoring: coding skill uses the narrower rule (Terminal-Bench 4.1, else DeepSWE 1.1), not the mean of three benchmarks; Epoch's "Mistral Small 3.1" counts for Mistral's current Small models (general skill 0.316); Epoch's "Mistral 5 Flash Preview" and "Nano Preview" do not count for the released models. General skill stays the percentile on Epoch's capability index. Report: `docs/superpowers/specs/2026-12-24-llm-scores-spike.md`.
 - **Cleared policy file (owner, 2026-12-24):** "I like your recommendations" — the whole reply, to five questions asked together. The recommendations it accepts for this file: add the name patterns a reviewer found missing (`chatglm`, `codeqwen`, `qwq`, `kimi`, `hunyuan`, `ernie`, and Yi written `yi_` or `yi `); keep an override of `true` able to clear a model whose host or lab is not on the allowlists (only the denied lists stop it), and say so in the file's header. The question "Are the four policy lists right as they stand?" carried no recommendation. The owner had the four lists in full in the same message and asked for no change; reading that as acceptance is Claude's interpretation, not the owner's words.
+
+- **Calls made while fixing the whole-branch review (Claude, 2026-12-24; the owner can overturn each):** in strict mode a remote host whose address a base-URL variable redirects (`OPENAI_BASE_URL` and the like) is left out with a warning, where the alternative was to stop the program; only `openai`, `anthropic`, `mistral`, `google`, `xai` and `groq` become active from their keys alone, and any other host must be named in `LLMConfig.hosts`; a failed catalogue refresh is not retried for an hour and none is tried offline; a temperature is not sent to a model that models.dev marks as not accepting one. Every ruling is listed at the end of the stage 1 plan.
 
 ## Gotchas
 
@@ -152,9 +165,21 @@ Deferred by the catalogue and policy plan (stages 0 and 1):
   `/usr/bin/python3` for scratch scripts that must not touch the project
   environment.
 
+- By default the first `apply_config()` of a process may download
+  `https://models.dev/api.json` (about 7 MB), at most once a day, with
+  `User-Agent: emmykit`. `EMMYKIT_LLM_REFRESH=never` or
+  `catalogue_refresh="never"` turns that off. Stage 2 adds two downloads
+  (Epoch AI's archive and models.dev's `models.json`) under the same
+  switch. Whether these are acceptable on a work machine is the owner's
+  call.
+- A "not modified" answer re-stamps the cached, reduced catalogue. When a
+  reduction starts to extract a new field, bump its file's format number,
+  or the field never arrives on a machine that already has a cache.
+
 ## Open questions
 
-None open.
+1. How to run the stage 2 plan (in this session with subagents, or in a
+   separate session). Asked of the owner on 2026-12-24.
 
 Answered and recorded under "Cross-cutting decisions": what `cleared`
 means (lab and host), how far the public API may change, the approach,
