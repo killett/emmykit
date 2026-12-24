@@ -163,9 +163,8 @@ def _chat_view(
 
 def _cells(entry: CatalogueEntry, verdict: Verdict) -> list[str]:
     """Format one row of ``show``."""
-    unpriced = not (entry.price_input or entry.price_output)
     prices = [
-        "?" if unpriced or price is None else f"{price * 1e6:.2f}"
+        f"{price * 1e6:.2f}" if entry.price_known and price is not None else "?"
         for price in (entry.price_input, entry.price_output)
     ]
     limits = [

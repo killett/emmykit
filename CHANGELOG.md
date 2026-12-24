@@ -18,7 +18,8 @@ All notable changes to `emmykit` are documented here. Format follows
   reason `unknown_price`, unless the new `LLMConfig.allow_unknown_price` is
   set. It is then costed at the highest known prices among the remote
   candidates, and flagged in `describe_selection()`; with no such price it
-  is still left out.
+  is still left out. For a remote model, a price of zero for input or for
+  output counts as unknown.
 - `ModelInfo` has four new fields: `host`, `lab`, `max_output_tokens` and
   `release_date`.
 - **Breaking:** `LLMs` takes its models from a catalogue built from

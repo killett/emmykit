@@ -108,14 +108,14 @@ class CatalogueEntry:
     def price_known(self) -> bool:
         """Whether the cost of a request is known.
 
-        A local model always qualifies. A remote one needs both prices, at
-        least one above zero: a pair of zeros means the source does not know.
+        A local model always qualifies. A remote one needs both prices, each
+        above zero: a zero means the source does not know.
         """
         if self.is_local:
             return True
         if self.price_input is None or self.price_output is None:
             return False
-        return self.price_input > 0 or self.price_output > 0
+        return self.price_input > 0 and self.price_output > 0
 
 
 @dataclass(frozen=True)

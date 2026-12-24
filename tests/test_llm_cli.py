@@ -148,11 +148,12 @@ def test_show_prints_a_question_mark_for_every_unknown_value(
     assert re.search(r"^openai/zz-unknown\s+\?\s+no(\s+\?){5}$", out, re.MULTILINE)
 
 
-def test_show_treats_a_pair_of_zero_prices_as_unknown(
-    capsys: pytest.CaptureFixture[str],
+@pytest.mark.parametrize("prices", [(0.0, 0.0), (2e-6, 0.0), (0.0, 2e-6), (2e-6, None)])
+def test_show_treats_a_zero_or_missing_price_as_unknown(
+    prices: tuple[float, float | None], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Fails if a model with no price data is shown as free."""
-    catalogue = _with_row("zz-zero", price_input=0.0, price_output=0.0)
+    """Fails if a model looks free, or half free, for lack of price data."""
+    catalogue = _with_row("zz-zero", price_input=prices[0], price_output=prices[1])
 
     main(["show", "--no-strict"], catalogue=catalogue, environ=OPENAI_ONLY, now=NOW)
 

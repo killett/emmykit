@@ -193,17 +193,19 @@ def test_a_local_host_is_never_redirected() -> None:
     ("kwargs", "known"),
     [
         ({"price_input": 1e-6, "price_output": 2e-6}, True),
-        ({"price_input": 0.0, "price_output": 2e-6}, True),
+        ({"price_input": 0.0, "price_output": 2e-6}, False),
+        ({"price_input": 1e-6, "price_output": 0.0}, False),
         ({"price_input": 0.0, "price_output": 0.0}, False),
         ({"price_input": None, "price_output": 2e-6}, False),
         ({"price_input": 1e-6, "price_output": None}, False),
         ({"is_local": True}, True),
+        ({"is_local": True, "price_input": 0.0, "price_output": 0.0}, True),
     ],
 )
 def test_price_is_unknown_when_missing_or_zero_on_a_remote_host(
     kwargs: dict[str, Any], known: bool
 ) -> None:
-    """Fails if a missing or all-zero price passes as free on a remote host."""
+    """Fails if a missing or zero price passes as free on a remote host."""
     assert (
         CatalogueEntry(host="h", model_id="m", display_name="m", **kwargs).price_known
         is known
