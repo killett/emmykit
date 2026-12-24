@@ -8,17 +8,13 @@ Read this first in every session (see `AGENTS.md`).
 
 - Research notes: `docs/superpowers/specs/2026-12-23-llm-modernization-research.md`
 - Design doc: `docs/superpowers/specs/2026-12-23-llm-modernization-design.md`
-  — **draft, not yet approved by the owner**.
-- Plan: none yet. It is written only after the owner approves the design.
+  — **approved by the owner on 2026-12-24**.
+- Plan: being written.
 - Inputs: `src/emmykit/llm.py`; `model_registry/` and `old_conversation/`
   (both untracked, the owner's material — read, do not commit or edit
   without being asked).
-- **Next action:** the owner reads the design draft and either approves it
-  or asks for changes, and answers the one open question in its section
-  5.13 (who makes the live provider calls: the owner on their own machine,
-  handing back recorded fixtures, or keys given to the build environment).
-  After approval, write the implementation plan, stage by stage (design
-  section 5.12).
+- **Next action:** write the implementation plan from the approved design,
+  stage by stage (design section 5.12).
 
 ## Deferred items
 
@@ -46,6 +42,14 @@ Read this first in every session (see `AGENTS.md`).
   institutional gateways are planned, but the owner hopes to add more
   endpoints soon, so reach must not shrink.
 
+- **Live provider calls (owner, 2026-12-24):** the owner runs a small smoke
+  script on their own machine and hands back a fixtures file. Provider keys
+  never enter the build environment.
+- **Design approved (owner, 2026-12-24)**, including these calls: canonical
+  `host/model_id` names; `cleared` as a fail-closed allowlist of labs and
+  hosts; local models cleared only by explicit declaration; unknown price is
+  not zero; stages 1 and 2 released together as 0.8.0.
+
 ## Gotchas
 
 - The sandbox entrypoint skips first-time setup in a directory that is
@@ -71,5 +75,4 @@ Read this first in every session (see `AGENTS.md`).
 1. Is `cleared` about the originating lab, the host, or both?
 2. How much may the public API (`LLMs`, `LLMConfig`, `send_prompt`) change?
 3. Answered 2026-12-23: see Cross-cutting decisions.
-4. Who makes the live provider calls needed in stages 3 and 4 (design
-   section 5.13)?
+4. Answered 2026-12-24: see Cross-cutting decisions.

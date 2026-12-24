@@ -1,8 +1,8 @@
 # LLM module modernization — design
 
-Date: 2026-12-23. Status: **draft, awaiting the owner's approval**. A
-reviewer has read it once as a builder would; what they found is folded in,
-and one question for the owner remains open (5.13).
+Date: 2026-12-23. Status: **approved by the owner on 2026-12-24**. A
+reviewer read it once as a builder would before approval; what they found is
+folded in.
 Background facts and measurements are in
 `2026-12-23-llm-modernization-research.md`; this document does not repeat
 them.
@@ -546,13 +546,11 @@ own.
   names and values, the shape of each error class, and whether LiteLLM's
   retry switch and parameter dropping behave as assumed.
 
-**Open — the owner to confirm: who makes the live calls.** The build
-environment has no provider keys. The proposal is that keys never enter it:
-the owner runs the smoke script on their own machine at the start of stages
-3 and 4, and it writes a fixtures file with no keys and no prompt text
-beyond a fixed "ping", which they hand back. Tests are then written against
-those recorded fixtures. The alternative is to provide keys to the build
-environment, which removes the owner steps.
+**Owner: the owner makes the live calls.** The build environment has no
+provider keys and none will enter it. The owner runs the smoke script on
+their own machine at the start of stages 3 and 4. It writes a fixtures file
+with no keys and no prompt text beyond a fixed "ping", which they hand back.
+Tests are then written against those recorded fixtures.
 
 ## 6. Left to the builder
 
