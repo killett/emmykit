@@ -61,6 +61,10 @@ All notable changes to `emmykit` are documented here. Format follows
 
 ### Added
 
+- `python -m emmykit.llm` has three commands: `refresh` updates the cached
+  model catalogue (or writes a snapshot), `show` lists the chat models of the
+  remote hosts and whether each is cleared, and `check` reports problems in
+  the cleared policy and the data.
 - `LLMs(catalogue=...)`, and the `LLMConfig` fields `local_endpoints`,
   `hosts`, `catalogue_refresh`, `catalogue_max_age`, `cache_dir` and
   `policy_path`.
