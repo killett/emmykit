@@ -4,25 +4,29 @@ Read this first in every session (see `AGENTS.md`).
 
 ## Current work
 
-**Modernizing the LLM module** — brainstorming, started 2026-12-23.
+**Modernizing the LLM module** — started 2026-12-23. Stages 0 and 1 of the
+design (the package move; the catalogue and the cleared policy) are built
+and reviewed on branch `llm-catalogue-and-policy`, which is not merged.
 
 - Research notes: `docs/superpowers/specs/2026-12-23-llm-modernization-research.md`
 - Design doc: `docs/superpowers/specs/2026-12-23-llm-modernization-design.md`
   — **approved by the owner on 2026-12-24**.
-- Plan for stages 0 and 1 and the scores spike:
+- Plan for stages 0 and 1 and the scores spike, all 15 tasks done:
   `docs/superpowers/plans/2026-12-24-llm-catalogue-and-policy.md`.
   Task state lives in the `.tasks.json` beside it, not here.
+- Scores spike report, with the rule the owner accepted:
+  `docs/superpowers/specs/2026-12-24-llm-scores-spike.md`.
 - Later stages (2 scores, 3 transport and client, 4 limiter, 5 optional
-  extras) each get their own plan when their inputs exist: the owner's
-  accepted scoring rule, and the fixtures from the owner's live smoke script.
-- Inputs: `src/emmykit/llm/__init__.py`; `model_registry/` and `old_conversation/`
+  extras) each get their own plan. Stage 2 needs nothing more from the
+  owner. Stages 3 and 4 need the fixtures from the owner's live smoke
+  script.
+- Inputs: `src/emmykit/llm/`; `model_registry/` and `old_conversation/`
   (both untracked, the owner's material — read, do not commit or edit
   without being asked).
-- **Next action:** the owner answered both reviews on 2026-12-24 (see
-  "Cross-cutting decisions"). The policy-file changes the owner accepted
-  are applied. Next: Task 14 (wrap-up), the whole-branch review, and the plan
-  for stage 2. All twelve build tasks of the plan are done and reviewed; the
-  work is on branch `llm-catalogue-and-policy`, not merged.
+- **Next action:** the whole-branch review of `llm-catalogue-and-policy`,
+  then the plan for stage 2 (scores), written from design section 5.3 and
+  the rule recorded under "Cross-cutting decisions". Stages 1 and 2 are
+  released together as 0.8.0, so the branch is not released on its own.
 
 ## Deferred items
 
@@ -53,6 +57,33 @@ Read this first in every session (see `AGENTS.md`).
   asking the transport whether a host's credentials are present.
 - `src/emmykit/__main__.py` does not exist, although the owner's global
   rules ask for a runnable package. Not part of the LLM work.
+
+Deferred by the catalogue and policy plan (stages 0 and 1):
+
+- llama.cpp's `/props` answer (`default_generation_settings.n_ctx`) is taken
+  from its documentation and has not been checked against a live server.
+  If the shape differs, a llama.cpp model's context is unknown and prompts
+  are not shortened to fit. Check it with the owner's smoke script in
+  stage 3.
+- A local model whose served id LiteLLM would request under another name
+  (for example one starting `responses/`) is refused. Stage 3's own
+  transport removes the limit.
+- A failed attempt in the failover loop is not logged, so a refusal or a
+  provider error leaves no trace when a later candidate succeeds. Stage 3's
+  `complete()` returns the attempts.
+- A catalogue download whose server sends its headers very slowly can hold
+  a caller past the 60 s limit; `urllib` offers no hook, so the fix is a
+  watchdog thread. It needs a broken or hostile server and cannot damage
+  the cache.
+- `alternative_model()` starts from the resolved config, so its `hosts=`
+  and `only_cleared_models=` overrides have no effect unless
+  `candidate_models=[]` is passed too. Older than this work.
+- A deprecated model named only in `send_prompt()` is treated as absent
+  from the catalogue. Naming it in `candidate_models` or `model_filter` is
+  the supported way.
+- The denied name patterns are a tripwire and can be spelled around:
+  `yi:34b`, `yi34b`, `deep-seek-r1` and a zero-width space inside a name
+  all pass. The allowlists of hosts and labs are the gate.
 
 ## Cross-cutting decisions
 
@@ -88,8 +119,18 @@ Read this first in every session (see `AGENTS.md`).
 - LiteLLM resolves to 1.73.6 in this environment (conda-forge has no
   linux-aarch64 build of recent releases). `import litellm` fetches its cost
   map from GitHub; set `LITELLM_LOCAL_MODEL_COST_MAP=True` to stay offline.
-- `model_registry/model_registry.py` cannot refresh: the Artificial Analysis
-  endpoint it calls was retired on 2026-11-04 and returns HTTP 410.
+- `model_registry/model_registry.py` is superseded by `emmykit.llm`
+  (`models_dev.py`, `refresh.py`, `policy.py` and `python -m emmykit.llm`).
+  It also cannot refresh: the Artificial Analysis endpoint it calls was
+  retired on 2026-11-04 and returns HTTP 410.
+- The downloads behind the scores spike report (models.dev and Epoch AI,
+  2026-12-24) are in the git-ignored scratch folder
+  `.superpowers/sdd/2026-12-24-llm-catalogue-and-policy/spike-data/`. They
+  are not in the repository; the report lists their checksums.
+- `python -m emmykit.llm check --all-hosts` exits 1 on the bundled snapshot
+  because the labs `xai` and `sdaia` are on neither policy list. Both occur
+  only on hosts that are not cleared. Without `--all-hosts`, on OpenAI,
+  Anthropic and Mistral, it prints `ok`.
 - models.dev has benchmark scores for only about a third of the rows for
   OpenAI, Anthropic and Mistral (29 of 86 on 2026-12-23), about 40% of those
   rows have no `canonical_model_id`, and models released in the last few
@@ -106,7 +147,12 @@ Read this first in every session (see `AGENTS.md`).
 
 ## Open questions
 
-1. Is `cleared` about the originating lab, the host, or both?
-2. How much may the public API (`LLMs`, `LLMConfig`, `send_prompt`) change?
-3. Answered 2026-12-23: see Cross-cutting decisions.
-4. Answered 2026-12-24: see Cross-cutting decisions.
+1. Delete the untracked `model_registry/` directory? Design section 5.11
+   says to ask the owner once stage 1 is built. Nothing in it has been
+   touched and `emmykit.llm` no longer needs it. Not answered yet.
+2. How to integrate branch `llm-catalogue-and-policy`: merge it now, or
+   keep it open until stage 2 is on it. The owner's call; not answered yet.
+
+Answered and recorded under "Cross-cutting decisions": what `cleared`
+means (lab and host), how far the public API may change, the approach,
+and the endpoints in scope.
