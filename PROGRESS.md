@@ -7,16 +7,17 @@ Read this first in every session (see `AGENTS.md`).
 **Modernizing the LLM module** — brainstorming, started 2026-12-23.
 
 - Research notes: `docs/superpowers/specs/2026-12-23-llm-modernization-research.md`
-- Design doc: not written yet (no approach chosen).
-- Plan: none yet.
+- Design doc: `docs/superpowers/specs/2026-12-23-llm-modernization-design.md`
+  — **draft, not yet approved by the owner**.
+- Plan: none yet. It is written only after the owner approves the design.
 - Inputs: `src/emmykit/llm.py`; `model_registry/` and `old_conversation/`
   (both untracked, the owner's material — read, do not commit or edit
   without being asked).
-- **Next action:** the owner picks an approach. The recommendation, revised
-  after they said they hope to add endpoints soon: a small core with clear
-  seams in which LiteLLM stays the default transport and a native
-  OpenAI-style adapter is a second path; `model_registry.py` is reworked
-  into the catalogue builder, not discarded. Then write the design doc.
+- **Next action:** a reviewer is checking the design draft for gaps a
+  builder would hit. Resolve what it finds, bring any questions only the
+  owner can answer to them, then ask the owner to approve the design. After
+  approval, write the implementation plan (stage by stage; see section 5.12
+  of the design).
 
 ## Deferred items
 
@@ -32,6 +33,11 @@ Read this first in every session (see `AGENTS.md`).
   fails instead of skipping when litellm is not installed.
 
 ## Cross-cutting decisions
+
+- **Approach (owner, 2026-12-23):** a small core with clear seams in which
+  LiteLLM stays the default transport; a standard-library adapter is a
+  second path added later; `model_registry.py` is reworked into the
+  catalogue builder, not discarded.
 
 - **Endpoints in scope (owner, 2026-12-23):** OpenAI, Anthropic and Mistral
   called directly; a local llama.cpp server or vLLM later. Ollama is out
@@ -63,4 +69,4 @@ Read this first in every session (see `AGENTS.md`).
 
 1. Is `cleared` about the originating lab, the host, or both?
 2. How much may the public API (`LLMs`, `LLMConfig`, `send_prompt`) change?
-3. Which approach (see Current work)?
+3. Answered 2026-12-23: see Cross-cutting decisions.
