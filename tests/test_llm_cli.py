@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from emmykit.llm import LLMConfig
 from emmykit.llm import __main__ as cli
 from emmykit.llm.__main__ import main
 from emmykit.llm.catalogue import Catalogue
@@ -70,6 +71,10 @@ def _with_row(model_id: str, **changes: Any) -> Catalogue:
     catalogue = sample_catalogue()
     row = replace(catalogue.entries["openai/gpt-6-sol"], model_id=model_id)
     return catalogue.extended([], [replace(row, **changes)])
+
+
+OPENAI_CHECKED = "checked: 5 models on openai\n"
+NOTHING_CHECKED = "nothing checked: no host has credentials; use --all-hosts"
 
 
 def test_show_lists_each_candidate_with_lab_cleared_flag_and_prices(
@@ -255,7 +260,7 @@ def test_check_is_ok_when_every_lab_is_classified(
     code = main(["check"], catalogue=sample_catalogue(), environ=OPENAI_ONLY, now=NOW)
 
     assert code == 0
-    assert capsys.readouterr().out == "ok\n"
+    assert capsys.readouterr().out == OPENAI_CHECKED + "ok\n"
 
 
 def test_check_fails_and_names_an_unclassified_lab(
@@ -267,7 +272,9 @@ def test_check_fails_and_names_an_unclassified_lab(
     code = main(["check"], catalogue=catalogue, environ=OPENAI_ONLY, now=NOW)
 
     assert code == 1
-    assert capsys.readouterr().out == "unclassified lab: xai\n"
+    assert capsys.readouterr().out == (
+        "checked: 6 models on openai\nunclassified lab: xai\n"
+    )
 
 
 def test_check_all_hosts_looks_beyond_the_active_hosts(
@@ -301,7 +308,7 @@ def test_check_fails_on_data_older_than_thirty_days(
 
     assert code == 1
     out = capsys.readouterr().out
-    assert out.startswith("stale data:")
+    assert out.startswith(OPENAI_CHECKED + "stale data:")
     assert "31 days" in out
 
 
@@ -329,7 +336,7 @@ def test_check_fails_on_data_of_unknown_age(
     code = main(["check"], catalogue=catalogue, environ=OPENAI_ONLY, now=NOW)
 
     assert code == 1
-    assert capsys.readouterr().out.startswith("stale data:")
+    assert capsys.readouterr().out.startswith(OPENAI_CHECKED + "stale data:")
 
 
 def test_check_reports_a_conflict(
@@ -350,7 +357,7 @@ def test_check_reports_a_conflict(
     )
 
     assert code == 1
-    lines = capsys.readouterr().out.splitlines()
+    lines = capsys.readouterr().out.splitlines()[1:]
     assert all(line.startswith("conflict: openai/") for line in lines)
     assert [line.split()[1] for line in lines] == [
         "openai/gpt-6-luna",
@@ -372,7 +379,9 @@ def test_check_fails_on_an_override_that_names_no_model(
     )
 
     assert code == 1
-    assert capsys.readouterr().out == "unmatched override: openai/GPT-6-sol\n"
+    assert capsys.readouterr().out == (
+        OPENAI_CHECKED + "unmatched override: openai/GPT-6-sol\n"
+    )
 
 
 def test_check_fails_on_an_override_for_an_unknown_host(
@@ -389,7 +398,9 @@ def test_check_fails_on_an_override_for_an_unknown_host(
     )
 
     assert code == 1
-    assert capsys.readouterr().out == "unknown override host: Openai/gpt-6-sol\n"
+    assert capsys.readouterr().out == (
+        OPENAI_CHECKED + "unknown override host: Openai/gpt-6-sol\n"
+    )
 
 
 def test_check_knows_hosts_that_have_no_credentials(
@@ -406,6 +417,136 @@ def test_check_knows_hosts_that_have_no_credentials(
     )
 
     assert code == 0, capsys.readouterr()
+
+
+def test_check_says_how_many_models_and_which_hosts_it_looked_at(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Fails if the hosts left unchecked cannot be told from the output."""
+    code = main(["check"], catalogue=sample_catalogue(), environ=ENV, now=NOW)
+
+    assert code == 0
+    assert capsys.readouterr().out == "checked: 9 models on mistral, openai\nok\n"
+
+
+def test_check_with_no_credentials_does_not_say_ok(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Fails if a job without API keys passes having checked nothing."""
+    code = main(["check"], catalogue=sample_catalogue(), environ={}, now=NOW)
+
+    assert code == 1
+    assert capsys.readouterr().out == (
+        f"checked: 0 models on no host\n{NOTHING_CHECKED}\n"
+    )
+
+
+@pytest.mark.parametrize(
+    ("override", "problem"),
+    [
+        ('"openai/GPT-6-sol" = false', "unmatched override: openai/GPT-6-sol"),
+        ('"Openai/gpt-6-sol" = false', "unknown override host: Openai/gpt-6-sol"),
+    ],
+)
+def test_check_reports_a_bad_override_with_no_keys_set(
+    override: str,
+    problem: str,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Fails if override problems are looked for only on active hosts."""
+    policy = _policy_file(tmp_path, override)
+
+    code = main(
+        ["check", "--policy", str(policy)],
+        catalogue=sample_catalogue(),
+        environ={},
+        now=NOW,
+    )
+
+    assert code == 1
+    assert problem in capsys.readouterr().out.splitlines()
+
+
+def test_check_reports_a_bad_override_on_an_inactive_host(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Fails if a broken override passes because that host's key is not set."""
+    policy = _policy_file(tmp_path, '"anthropic/nope" = false')
+
+    code = main(
+        ["check", "--policy", str(policy)],
+        catalogue=sample_catalogue(),
+        environ=OPENAI_ONLY,
+        now=NOW,
+    )
+
+    assert code == 1
+    assert capsys.readouterr().out == (
+        OPENAI_CHECKED + "unmatched override: anthropic/nope\n"
+    )
+
+
+def test_show_with_no_credentials_hints_at_all_hosts(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Fails if an empty listing gives no clue why it is empty."""
+    code = main(["show"], catalogue=sample_catalogue(), environ={}, now=NOW)
+
+    captured = capsys.readouterr()
+    assert code == 0
+    assert captured.err == "no host has credentials; use --all-hosts\n"
+    assert captured.out.startswith("catalogue: memory")
+
+
+def test_show_does_not_hint_when_strict_mode_hides_every_row(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Fails if rows left out by the policy are blamed on missing keys."""
+    policy = tmp_path / "policy.toml"
+    policy.write_text("")
+
+    code = main(
+        ["show", "--strict", "--policy", str(policy)],
+        catalogue=sample_catalogue(),
+        environ=ENV,
+        now=NOW,
+    )
+
+    assert code == 0
+    assert capsys.readouterr().err == ""
+
+
+def test_show_strict_refuses_an_override_on_an_unknown_host(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Fails if show lists models in a setup where LLMs would raise."""
+    policy = _policy_file(tmp_path, '"Openai/gpt-6-sol" = false')
+
+    code = main(
+        ["show", "--strict", "--policy", str(policy)],
+        catalogue=sample_catalogue(),
+        environ=OPENAI_ONLY,
+        now=NOW,
+    )
+
+    captured = capsys.readouterr()
+    assert code == 1
+    assert "unknown hosts: Openai/gpt-6-sol" in captured.err
+    assert captured.out == ""
+
+
+def test_the_cache_age_is_the_one_llms_uses(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Fails if the command line keeps its own copy of the maximum age."""
+    assert main(["refresh"], fetch=_sample_fetch, now=NOW) == 0
+    monkeypatch.setattr(LLMConfig, "catalogue_max_age", timedelta(hours=1))
+    capsys.readouterr()
+
+    main(["show"], environ=ENV, fetch=_failing_fetch, now=NOW + timedelta(hours=2))
+
+    assert "catalogue: stale-cache," in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("command", ["show", "check"])

@@ -12,13 +12,15 @@ import os
 import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 
 from emmykit.hosts import IS_NASA_COMPUTER
+from emmykit.llm import LLMConfig
 from emmykit.llm.catalogue import Catalogue, CatalogueEntry, credentials_present
 from emmykit.llm.policy import (
     ClearedPolicy,
+    PolicyConflictError,
     PolicyError,
     Verdict,
     apply_policy,
@@ -39,7 +41,7 @@ from emmykit.llm.refresh import (
     write_snapshot,
 )
 
-_MAX_AGE = timedelta(hours=24)  # as LLMConfig.catalogue_max_age
+_NOTHING_IN_VIEW = "no host has credentials; use --all-hosts"
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -189,10 +191,14 @@ def _cells(entry: CatalogueEntry, verdict: Verdict) -> list[str]:
 def _show(catalogue: Catalogue, policy: ClearedPolicy, *, strict: bool) -> int:
     """Print the rows in view and where they and the policy come from.
 
+    With no rows in view, a hint goes to stderr.
+
     Raises:
         PolicyConflictError: ``strict`` is set and the policy has a conflict.
     """
     kept, verdicts = apply_policy(catalogue, policy, strict=strict)
+    if not catalogue.entries:  # before the policy: rows it left out are not this
+        print(_NOTHING_IN_VIEW, file=sys.stderr)
     table = [
         _cells(entry, verdicts[name]) for name, entry in sorted(kept.entries.items())
     ]
@@ -206,35 +212,41 @@ def _show(catalogue: Catalogue, policy: ClearedPolicy, *, strict: bool) -> int:
 
 
 def _check(
-    catalogue: Catalogue,
+    view: Catalogue,
+    everything: Catalogue,
     policy: ClearedPolicy,
-    known_hosts: Sequence[str],
     now: datetime,
 ) -> int:
-    """Print one line per problem, or ``ok``, and return the exit status.
+    """Print what was checked, then one line per problem or ``ok``.
 
     Args:
-        catalogue: The chat rows in view.
-        policy: The policy in force.
-        known_hosts: Every host of the whole catalogue.
+        view: The chat rows whose verdicts and labs are checked.
+        everything: The chat rows of every host, against which the overrides
+            are checked, so that the result does not depend on which API keys
+            are set.
+        policy: The policy in force, fit for ``everything``.
         now: The current time, with a time zone.
+
+    Returns:
+        The exit status.
     """
-    problems = [
+    hosts = sorted({entry.host for entry in view.entries.values()})
+    print(f"checked: {len(view.entries)} models on {', '.join(hosts) or 'no host'}")
+    problems = [] if view.entries else [f"nothing checked: {_NOTHING_IN_VIEW}"]
+    problems += [
         f"conflict: {verdict.conflict}"
-        for _, entry in sorted(catalogue.entries.items())
+        for _, entry in sorted(view.entries.items())
         if (verdict := judge(entry, policy)).conflict is not None
     ]
     problems += [
-        f"unmatched override: {key}" for key in unmatched_overrides(catalogue, policy)
+        f"unmatched override: {key}" for key in unmatched_overrides(everything, policy)
     ]
     problems += [
         f"unknown override host: {key}"
-        for key in unknown_override_hosts(policy, known_hosts)
+        for key in unknown_override_hosts(policy, everything.hosts)
     ]
-    problems += [
-        f"unclassified lab: {lab}" for lab in unclassified_labs(catalogue, policy)
-    ]
-    fetched_at = catalogue.fetched_at
+    problems += [f"unclassified lab: {lab}" for lab in unclassified_labs(view, policy)]
+    fetched_at = view.fetched_at
     if fetched_at is None or fetched_at.utcoffset() is None:
         problems.append("stale data: the catalogue does not say when it was fetched")
     elif now - fetched_at > STALE_WARNING_AGE:
@@ -279,20 +291,26 @@ def main(
         if catalogue is None:
             catalogue = load_catalogue(
                 args.cache_dir or default_cache_dir(),
-                max_age=_MAX_AGE,
+                max_age=LLMConfig.catalogue_max_age,
                 refresh=args.refresh or os.environ.get("EMMYKIT_LLM_REFRESH") or "auto",
                 now=now,
                 fetch=fetch,
             )
+        environ = os.environ if environ is None else environ
         view, view_policy = _chat_view(
-            catalogue,
-            policy,
-            os.environ if environ is None else environ,
-            all_hosts=args.all_hosts,
+            catalogue, policy, environ, all_hosts=args.all_hosts
         )
-        if args.command == "show":
-            return _show(view, view_policy, strict=args.strict)
-        return _check(view, view_policy, list(catalogue.hosts), now)
+        everything, full_policy = _chat_view(catalogue, policy, environ, all_hosts=True)
+        if args.command == "check":
+            return _check(view, everything, full_policy, now)
+        # As LLMs does: a mistyped host would silently disable a refusal.
+        unknown = unknown_override_hosts(policy, catalogue.hosts)
+        if args.strict and unknown:
+            raise PolicyConflictError(
+                f"The cleared policy in {policy.source} overrides models on "
+                "unknown hosts: " + ", ".join(unknown)
+            )
+        return _show(view, view_policy, strict=args.strict)
     # ValueError covers unusable data and a bad EMMYKIT_LLM_REFRESH.
     except (PolicyError, ValueError) as error:
         print(f"error: {error}", file=sys.stderr)
