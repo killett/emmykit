@@ -16,19 +16,21 @@ and reviewed on branch `llm-catalogue-and-policy`, which is not merged.
   Task state lives in the `.tasks.json` beside it, not here.
 - Scores spike report, with the rule the owner accepted:
   `docs/superpowers/specs/2026-12-24-llm-scores-spike.md`.
+- Plan for stage 2 (scores), written 2026-12-24, not started:
+  `docs/superpowers/plans/2026-12-24-llm-scores.md`, with its own
+  `.tasks.json`.
 - Later stages (2 scores, 3 transport and client, 4 limiter, 5 optional
   extras) each get their own plan. Stage 2 needs nothing more from the
   owner. Stages 3 and 4 need the fixtures from the owner's live smoke
   script.
 - Inputs: `src/emmykit/llm/`; `old_conversation/` (untracked, the owner's
   material — read, do not commit or edit without being asked).
-- **Next action:** run the whole-branch review of `llm-catalogue-and-policy`
-  (its brief and diff packages are in the git-ignored folder
-  `.superpowers/sdd/2026-12-24-llm-catalogue-and-policy/`, whose
-  `progress.md` is the execution ledger), then one round of fixes, and copy
-  the ledger's rulings into the plan. Then write the plan for stage 2
-  (scores) from design section 5.3 and the rule recorded under
-  "Cross-cutting decisions", and carry it out on the same branch.
+- **Next action:** finish the whole-branch review of
+  `llm-catalogue-and-policy` (its brief and diff packages are in the
+  git-ignored folder `.superpowers/sdd/2026-12-24-llm-catalogue-and-policy/`,
+  whose `progress.md` is the execution ledger): one round of fixes, then
+  copy the ledger's rulings into the stage 1 plan. Then carry out the
+  stage 2 plan on the same branch.
 
 ## Deferred items
 
@@ -128,7 +130,7 @@ Deferred by the catalogue and policy plan (stages 0 and 1):
   section 5.11 records what was carried over and how each note was answered.
 - The downloads behind the scores spike report (models.dev and Epoch AI,
   2026-12-24) are in the git-ignored scratch folder
-  `.superpowers/sdd/2026-12-24-llm-catalogue-and-policy/spike-data/`. They
+  `.superpowers/sdd/llm-spike-data/`. They
   are not in the repository; the report lists their checksums.
 - `python -m emmykit.llm check --all-hosts` exits 1 on the bundled snapshot
   because the labs `xai` and `sdaia` are on neither policy list. Both occur
