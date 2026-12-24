@@ -719,10 +719,10 @@ def test_default_cache_dir_honours_the_override(monkeypatch, tmp_path): ... # EM
 - Create: `tests/test_llm_policy.py`
 
 **Acceptance Criteria:**
-- [ ] With the packaged policy and the sample catalogue, the cleared rows are exactly: every `openai`, `anthropic` row, `mistral/mistral-large-4` and `mistral/mistral-small-2603`.
+- [ ] With the packaged policy and the sample catalogue's three real hosts, the cleared rows are exactly: the five `openai` rows whose lab is known (all but the embedding row), both `anthropic` rows, `mistral/mistral-large-4` and `mistral/mistral-small-2603`.
 - [ ] A row is not cleared when its host is not allowlisted, its lab is unknown, its lab is denied, or its lab is not allowlisted, with a distinct `reason` for each.
 - [ ] An allowlisted lab on a row whose id, display name, family or canonical id matches a denied pattern is a conflict; so is an override of `true` on a row the denied list matches.
-- [ ] `apply_policy(strict=True)` drops every uncleared row, logs how many at INFO, and raises `PolicyConflictError` naming every conflicting row; `strict=False` keeps all rows and logs one warning per conflict.
+- [ ] `apply_policy(strict=True)` drops every uncleared row, logs `"<n> uncleared model(s) left out by the cleared policy"` at INFO, and raises `PolicyConflictError` naming every conflicting row; `strict=False` keeps all rows and logs one warning per conflict.
 - [ ] A local row is cleared only when its lab is set and allowlisted, and matches the host token `local`.
 - [ ] A user policy file replaces the packaged one entirely. A malformed file, an unknown key, a wrong type, or a lab in both lists raises `PolicyError` naming the file.
 - [ ] A denied pattern matches only at the start of a token: `glm` matches `zai-glm-5-4`, not `anglmo`.
@@ -818,7 +818,9 @@ def test_packaged_policy_clears_exactly_the_expected_sample_rows():
     """Fails if a row of another lab on an allowed host is cleared (the Mistral-hosted DeepSeek row)."""
     cat = sample_catalogue().restrict(["openai", "anthropic", "mistral"])
     cleared = {name for name, entry in cat.entries.items() if judge(entry, POLICY).cleared}
-    assert cleared == {n for n in cat.entries if n.startswith(("openai/", "anthropic/"))} | {
+    assert cleared == {
+        "openai/gpt-6-sol", "openai/gpt-6-luna", "openai/gpt-5-mini", "openai/gpt-4o", "openai/gpt-free",
+        "anthropic/claude-sonnet-5-6", "anthropic/claude-haiku-5-5",
         "mistral/mistral-large-4", "mistral/mistral-small-2603"}
 
 @pytest.mark.parametrize(("name", "reason"), [
@@ -849,7 +851,7 @@ def test_strict_mode_drops_uncleared_rows(caplog):
         cat, verdicts = apply_policy(sample_catalogue().restrict(["mistral"]), POLICY, strict=True)
     assert set(cat.entries) == {"mistral/mistral-large-4", "mistral/mistral-small-2603"}
     assert not verdicts["mistral/zai-glm-5-4"].cleared
-    assert "2" in caplog.text                    # two rows dropped
+    assert "2 uncleared model(s) left out by the cleared policy" in caplog.text
 
 def test_strict_mode_raises_on_a_conflict_and_names_every_row(): ...   # two conflicting rows -> both names in the message
 def test_lenient_mode_keeps_every_row_and_warns_once_per_conflict(caplog): ...
@@ -1135,7 +1137,7 @@ def _llms() -> LLMs:
   - `test_alternative_model_scores_with_its_own_overrides`: add
     `model_scores={"openai/gpt-6-sol": {"code": 0.9}, "openai/gpt-6-luna": {"code": 0.5}, "openai/gpt-5-mini": {"code": 0.2}}` to both configs; the default choice is `openai/gpt-5-mini`, the overridden one `openai/gpt-6-sol`.
   - `test_refresh_after_reconnecting_no_longer_forces_local_models`: configure
-    `local_endpoints=[LocalEndpoint(name="llamacpp", base_url="http://localhost:8080", models={"qwen-local": "meta"})]` and patch `models._http_get_json` to return `{"data": [{"id": "qwen-local"}]}` for a URL ending `/v1/models`.
+    `local_endpoints=[LocalEndpoint(name="llamacpp", base_url="http://localhost:8080", models={"llama-local": "meta"})]` and patch `models._http_get_json` to return `{"data": [{"id": "llama-local"}]}` for a URL ending `/v1/models`. (Do not reuse `qwen-local` here: `qwen` is a denied pattern, so a declared lab on that id is a policy conflict.)
   - `test_missing_litellm_makes_a_model_unavailable_not_the_process_exit`: set `availability_probe_allow_costly=True` and probe `"openai/gpt-5-mini"`.
   - `test_paid_availability_probe_makes_one_attempt`: drop the `get_model_info` patch; expect `attempts == ["openai/gpt-5-mini"]`.
 
@@ -1190,7 +1192,8 @@ def test_describe_selection_reports_where_the_catalogue_came_from():
 def test_without_an_injected_catalogue_the_cache_layers_are_used(tmp_path, monkeypatch): ...
 #   patch emmykit.llm.load_catalogue to record its kwargs and return sample_catalogue();
 #   LLMConfig(cache_dir=tmp_path, catalogue_refresh="never") -> called once with those values across two apply_config calls
-def test_a_local_model_is_cleared_only_when_declared(monkeypatch): ... # strict mode, endpoint serving "qwen-local" and "other": only the declared, allowlisted one is in model_info
+def test_a_local_model_is_cleared_only_when_declared(monkeypatch): ... # only_cleared_models=True, endpoint serving "llama-local" (declared "meta") and "other" (undeclared): model_info has only "local:llamacpp/llama-local"
+def test_a_declared_lab_on_a_denied_name_stops_strict_mode(monkeypatch): ... # only_cleared_models=True, endpoint declaring {"qwen-local": "meta"} -> apply_config raises PolicyConflictError naming "local:llamacpp/qwen-local"
 ```
 
 - [ ] **Step 3: Run; confirm they fail** (`TypeError: LLMs() takes no keyword arguments`).
@@ -1276,8 +1279,8 @@ def test_filters_and_score_overrides_accept_bare_ids():
     assert next(m for m in models.list_candidates() if m.name == "openai/gpt-6-sol").code_skill == 0.9
 
 def test_a_local_model_goes_through_the_openai_compatible_route(monkeypatch): ...
-#   endpoint llamacpp at http://localhost:8080 serving "qwen-local"; send "local:llamacpp/qwen-local"
-#   -> kwargs include model="qwen-local", custom_llm_provider="openai",
+#   endpoint llamacpp at http://localhost:8080 serving "llama-local" (declared "meta"); send "local:llamacpp/llama-local"
+#   -> kwargs include model="llama-local", custom_llm_provider="openai",
 #      api_base="http://localhost:8080/v1", api_key="not-needed"
 
 def test_a_mapped_host_uses_its_litellm_prefix(): ...   # a "google" host row -> model == "gemini/<id>"
