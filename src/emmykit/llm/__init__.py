@@ -21,6 +21,7 @@ from emmykit.llm.policy import (
     ClearedPolicy,
     NotClearedError,
     PolicyConflictError,
+    PolicyError,
     Verdict,
     apply_policy,
     load_policy,
@@ -743,6 +744,8 @@ class LLMs:
         Raises:
             ImportError:  If litellm is not installed.
             NotClearedError: If only_cleared_models is set and the model is not loaded and cleared.
+            PolicyError:  If the cleared policy can't be used when failover reads it again
+                          (PolicyConflictError if it contradicts itself).
             RuntimeError: If the request and every failover attempt fail.
             ValueError:   If the prompt is empty, if it fills the model's whole context window, or
                           if several active hosts offer the bare model id.
@@ -803,7 +806,7 @@ class LLMs:
                 self._temp_unavailable_providers.clear()
             except Exception as e2:
                 logging.warning("Could not clear temporary banlists: %s", e2)
-        except (NotClearedError, AmbiguousModelError):
+        except (PolicyError, AmbiguousModelError):
             raise  # for the caller to settle; no other model may stand in
         except Exception as e:
             # Mark the current model as temporarily unavailable for re-selection
@@ -841,7 +844,7 @@ class LLMs:
                     except Exception as e4:
                         logging.warning("Could not clear temporary banlists: %s", e4)
                     return self._extract_text_from_openai_like(resp)
-                except (NotClearedError, AmbiguousModelError):
+                except (PolicyError, AmbiguousModelError):
                     raise
                 except Exception as e5:
                     last_exc = e5

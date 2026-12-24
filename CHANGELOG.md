@@ -34,6 +34,9 @@ All notable changes to `emmykit` are documented here. Format follows
   the loaded, cleared ones. Until now it sent any name it was given.
   Without `only_cleared_models`, a name that matches no loaded model is
   sent as given, with a warning.
+- If the policy file is broken while a program runs, `send_prompt()` raises
+  the policy error itself when failover reads the file again, and tries no
+  other model.
 - **Breaking:** the hook `LLMs._extra_litellm_args_for` is replaced by
   `_litellm_call_args`, which also returns the model string. Local models
   are sent to their own server through LiteLLM's OpenAI-compatible route.

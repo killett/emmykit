@@ -1327,6 +1327,65 @@ def test_strict_mode_checks_every_failover_attempt(monkeypatch: pytest.MonkeyPat
     assert [call["model"] for call in calls] == ["openai/gpt-5-mini", "openai/gpt-6-luna"][:failures]
 
 
+@pytest.mark.parametrize(("fault", "error"), [
+    ('"mistral/zai-glm-5-4" = true', PolicyConflictError),   # allows a model the policy denies
+    ('"openai/gpt-6-soll" = false', PolicyConflictError),    # matches no model
+    ("not toml", PolicyError),
+    (None, PolicyError),                                     # the file is gone
+], ids=["denied", "unmatched", "malformed", "missing"])
+def test_a_policy_broken_while_running_reaches_the_caller(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str | None, error: type[PolicyError]
+) -> None:
+    """Fails if the policy error met by failover is retried, blamed on a model or wrapped."""
+    monkeypatch.setenv("MISTRAL_API_KEY", "k")
+    policy = _policy_file(tmp_path, "")
+    models = _llms()
+    models.apply_config(LLMConfig(**STRICT, rate_throttle=False, policy_path=policy))
+    calls: list[str] = []
+
+    def send(litellm: object, **kwargs: Any) -> object:
+        calls.append(kwargs["model"])
+        if fault is None:
+            policy.unlink()
+        else:
+            _policy_file(tmp_path, fault)
+        raise _Down("down")
+
+    applied: list[LLMConfig] = []
+    apply = models.apply_config
+    monkeypatch.setattr(models, "apply_config", lambda config: (applied.append(config), apply(config)))
+    monkeypatch.setattr(models, "_litellm_ready", True)
+    monkeypatch.setattr(models, "_call_with_backoff", send)
+    with pytest.raises(PolicyError) as excinfo:
+        models.send_prompt("hi", "sys", model="gpt-5-mini", temperature=0.0)
+    assert type(excinfo.value) is error
+    assert calls == ["openai/gpt-5-mini"]
+    assert len(applied) == 1
+    assert models._temp_unavailable_models == {"openai/gpt-5-mini"}  # only the request that did fail
+    assert models._temp_unavailable_providers == set()
+
+
+@pytest.mark.parametrize("error", [PolicyError, PolicyConflictError, NotClearedError, AmbiguousModelError])
+def test_a_policy_or_name_error_on_the_first_attempt_starts_no_failover(
+    monkeypatch: pytest.MonkeyPatch, error: type[Exception]
+) -> None:
+    """Fails if the first attempt's error is blamed on the model, or another model is tried."""
+    models = _llms()
+    models.apply_config(LLMConfig(**STRICT, rate_throttle=False))
+    calls: list[str] = []
+
+    def send(litellm: object, **kwargs: Any) -> object:
+        calls.append(kwargs["model"])
+        raise error("stop")
+
+    monkeypatch.setattr(models, "_litellm_ready", True)
+    monkeypatch.setattr(models, "_call_with_backoff", send)
+    with pytest.raises(error, match="^stop$"):
+        models.send_prompt("hi", "sys", model="gpt-5-mini", temperature=0.0)
+    assert calls == ["openai/gpt-5-mini"]
+    assert models._temp_unavailable_models == set()
+
+
 def test_an_ambiguous_name_met_during_failover_reaches_the_caller(monkeypatch: pytest.MonkeyPatch) -> None:
     """Fails if it is retried and reported as a failed request."""
     monkeypatch.setenv("ANTHROPIC_API_KEY", "k")
