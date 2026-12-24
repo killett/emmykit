@@ -27,9 +27,9 @@ Read this first in every session (see `AGENTS.md`).
   `src/emmykit/llm/policy.py`) is done. Task 8 (local endpoints,
   `src/emmykit/llm/local.py`) is also done. The other owner gate is the cleared
   policy file (Task 7): `src/emmykit/llm/data/cleared_policy.toml` now awaits
-  the owner's review. Task 9 (selection with an unknown skill or price) and
-  Task 10 (taking candidates from the catalogue) are done; the next build task
-  is Task 11 (model names and sending).
+  the owner's review. Task 9 (selection with an unknown skill or price),
+  Task 10 (taking candidates from the catalogue) and Task 11 (model names and
+  sending) are done; the next build task is Task 12 (the command line).
 
 ## Deferred items
 
@@ -44,6 +44,10 @@ Read this first in every session (see `AGENTS.md`).
 - `tests/test_llm.py::test_prompt_filling_the_context_window_is_a_value_error`
   fails instead of skipping when litellm is not installed.
 
+- The LiteLLM send path honours proxy environment variables, so a local
+  endpoint's key and prompts can pass through a proxy unless `NO_PROXY`
+  covers the host. The fix belongs to the stage 3 transport work. (Local
+  *discovery* already bypasses proxies.)
 - From design section 5.2, deferred to the stage 3 plan: filling a missing
   limit or price from LiteLLM's cost map and reading its `deprecation_date`;
   asking the transport whether a host's credentials are present.

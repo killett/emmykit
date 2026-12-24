@@ -11,15 +11,15 @@ from datetime import UTC, datetime, timedelta
 from enum import Enum
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Literal, TypeAlias, overload
+from typing import Any, Final, Literal, TypeAlias, overload
 
 from emmykit.constants import DEFAULT_ENCODING
 from emmykit.hosts import IS_NASA_COMPUTER
-from emmykit.llm.catalogue import Catalogue, CatalogueEntry, HostInfo, credentials_present
+from emmykit.llm.catalogue import AmbiguousModelError, Catalogue, CatalogueEntry, HostInfo, credentials_present
 from emmykit.llm.local import LocalEndpoint, discover_local, http_get_json
 from emmykit.llm.policy import (
     ClearedPolicy,
-    NotClearedError,  # noqa: F401 — re-exported
+    NotClearedError,
     PolicyConflictError,
     Verdict,
     apply_policy,
@@ -29,6 +29,8 @@ from emmykit.llm.policy import (
 )
 from emmykit.llm.refresh import default_cache_dir, load_catalogue
 from emmykit.network import is_internet_available
+
+LITELLM_PROVIDER: Final[dict[str, str]] = {"google": "gemini"}  # host id -> LiteLLM provider prefix, where they differ
 
 class SelectionStrategy(str, Enum):
     """Enumeration of selection strategies for model selection."""
@@ -66,7 +68,7 @@ class LLMConfig:
     availability_probe:                    bool = True
     availability_probe_ttl_sec:           float = 60.0   # cache window
     availability_probe_timeout:           float =  1.0   # seconds; keep short
-    availability_probe_allow_costly:       bool = False  # if False, skip the 1-token fallback
+    availability_probe_allow_costly:       bool = False  # if True, send each remote host a billed 1-token request
 
     # Selection knobs
     selection_strategy: SelectionStrategy | str = SelectionStrategy.CHEAPEST
@@ -92,7 +94,7 @@ class LLMConfig:
 
     # Optional constraints
     speed_floor:                   float | None = None  # minimum speed (in tokens/sec) (if known)
-    model_filter:    str | Sequence[str] | None = None  # only use these canonical names (e.g., ["openai/gpt-4o"])
+    model_filter:    str | Sequence[str] | None = None  # only use these models (e.g., ["openai/gpt-4o", "gpt-5-mini"])
     provider_filter: str | Sequence[str] | None = None  # only use these display names or host ids (e.g., "Anthropic", "openai")
 
     # --- weights for the composite score (lower = better) ---
@@ -217,8 +219,8 @@ class LLMs:
         self._strategies:                  dict[str, StrategyFn] = {}
         self._last_strategy:                                 str = str(SelectionStrategy.CHEAPEST.value)
         self._catalogue:                        Catalogue | None = catalogue  # every host, before any restriction
-        # The last policy read, with the path, modification time and size of its file.
-        self._policy_cache: tuple[tuple[Path, int, int], ClearedPolicy] | None = None
+        # The last policy read, with what identified its file; see _policy_in_force().
+        self._policy_cache: tuple[tuple[Path, int, int, int, int], ClearedPolicy] | None = None
         self._discovered: dict[tuple[Any, ...], tuple[HostInfo, list[CatalogueEntry], float]] = {}
         # What the last config loaded; see _load_models().
         self._entries:                   dict[str, CatalogueEntry] = {}
@@ -229,7 +231,7 @@ class LLMs:
         self._model_info:   Mapping[str, Mapping[str, Any]] = MappingProxyType({})
         self._litellm_ready:                                bool = False  # True when/if LiteLLM client has been imported
         self._litellm_mod:                            Any | None = None
-        self._availability_cache: dict[tuple[str, str], tuple[bool, float]] = {}
+        self._availability_cache:       dict[str, tuple[bool, float]] = {}  # by host id
         self._register_builtin_strategies()
 
     @property
@@ -259,7 +261,8 @@ class LLMs:
         Raises:
             PolicyConflictError: only_cleared_models is set and the cleared policy contradicts itself.
             RuntimeError:        No candidate is left.
-            ValueError:          Two local endpoints have the same name.
+            ValueError:          Two local endpoints have the same name, or a bare
+                model id in the config is offered by several active hosts.
         """
         # Keep the user-provided config so we can re-apply it later on failure
         self._base_config = replace(config)
@@ -729,7 +732,8 @@ class LLMs:
         Args:
             prompt:         The user prompt to send.
             system_message: The system message to include.
-            model:          The model name to use (must be in model_info).
+            model:          A canonical name ("openai/gpt-5-mini"), or a bare id that one active host
+                            offers. Any other name is sent as given, with a warning.
             temperature:    Sampling temperature.
             max_tokens:     Maximum tokens to generate in the response.
 
@@ -738,20 +742,26 @@ class LLMs:
 
         Raises:
             ImportError:  If litellm is not installed.
-            RuntimeError: If the model is unknown, or if the request and every failover attempt fail.
-            ValueError:   If the prompt is empty, or if it fills the model's whole context window.
+            NotClearedError: If only_cleared_models is set and the model is not loaded and cleared.
+            RuntimeError: If the request and every failover attempt fail.
+            ValueError:   If the prompt is empty, if it fills the model's whole context window, or
+                          if several active hosts offer the bare model id.
         """
         if prompt is None:
             raise ValueError("prompt must not be None")
         if not isinstance(prompt, str) or not prompt.strip():
             raise ValueError("prompt must be a non-empty string")
 
+        model = self._canonical(model)
+        self._assert_sendable(model)  # before the prompt is counted, throttled or logged
+        if model not in self._entries:
+            logging.warning("Model %s is not in the catalogue as loaded; sending it as given", model)
+
         # Ensure LiteLLM and prepare common kwargs
         self._ensure_litellm()
         litellm = self._litellm_mod  # type: ignore
         messages = [{"role": "system", "content": system_message},
                   {"role": "user",   "content": prompt}]
-        extra = self._extra_litellm_args_for(model)
 
         # --- Throttle preflight: estimate tokens and enforce caps ---
         inp_tok, out_tok = self._estimate_tokens_io(messages, model, max_tokens)
@@ -781,18 +791,20 @@ class LLMs:
                             orig, max_tokens, model)
 
         # ---- Invoke LiteLLM (prefer retries when available) ----
-        kwargs = dict(model=model,
-                      messages=messages,
+        kwargs = dict(messages=messages,
                       temperature=temperature,
                       max_tokens=max_tokens,
-                      **extra)
+                      **self._litellm_call_args(model))
         try:
+            self._assert_sendable(model)
             resp = self._call_with_backoff(litellm, **kwargs)
             try:
                 self._temp_unavailable_models.clear()
                 self._temp_unavailable_providers.clear()
             except Exception as e2:
                 logging.warning("Could not clear temporary banlists: %s", e2)
+        except (NotClearedError, AmbiguousModelError):
+            raise  # for the caller to settle; no other model may stand in
         except Exception as e:
             # Mark the current model as temporarily unavailable for re-selection
             try:
@@ -816,12 +828,11 @@ class LLMs:
                         alt = self.alternative_model(strategy=self._last_strategy)
                         failover_model = alt.name
                     tried_models.add(failover_model)
-                    extra2  = self._extra_litellm_args_for(failover_model)
-                    kwargs2 = dict(model=failover_model,
-                                   messages=messages,
+                    kwargs2 = dict(messages=messages,
                                    temperature=temperature,
                                    max_tokens=max_tokens,
-                                   **extra2)
+                                   **self._litellm_call_args(failover_model))
+                    self._assert_sendable(failover_model)
                     resp = self._call_with_backoff(litellm, **kwargs2)
                     # success -> clear bans and RETURN immediately
                     try:
@@ -830,6 +841,8 @@ class LLMs:
                     except Exception as e4:
                         logging.warning("Could not clear temporary banlists: %s", e4)
                     return self._extract_text_from_openai_like(resp)
+                except (NotClearedError, AmbiguousModelError):
+                    raise
                 except Exception as e5:
                     last_exc = e5
                     try:
@@ -854,9 +867,19 @@ class LLMs:
         """Return the names of every loaded model, remote and local."""
         return list(self.model_info.keys())
 
-    def _extra_litellm_args_for(self, model: str) -> dict[str, Any]:
-        """Per-model transport args for LiteLLM. Default returns {}."""
-        return {}
+    def _litellm_call_args(self, name: str) -> dict[str, Any]:
+        """Return the model string LiteLLM needs for a model, and its server's address if it is local."""
+        row = self._entries.get(name)
+        if row is None:  # off-catalogue: as given
+            return {"model": name}
+        if row.is_local:
+            return {
+                "model"               : row.model_id,
+                "custom_llm_provider" : "openai",
+                "api_base"            : self._hosts[row.host].api,
+                "api_key"             : self._endpoints[row.host].api_key or "not-needed",
+            }
+        return {"model": f"{LITELLM_PROVIDER.get(row.host, row.host)}/{row.model_id}"}
 
     def _after_selection(self, model: str, provider: str) -> None:
         """Optional hook for telemetry/logging; default no-op."""
@@ -865,6 +888,44 @@ class LLMs:
     # ====================================================
     # internals
     # ====================================================
+
+    def _canonical(self, name: str) -> str:
+        """
+        Return the canonical name of the loaded model that a name means.
+
+        Args:
+            name: A canonical name, or a bare model id.
+
+        Returns:
+            The canonical name, or the input unchanged if no loaded model matches.
+
+        Raises:
+            AmbiguousModelError: Several active hosts offer the bare id (a ValueError).
+        """
+        try:
+            return Catalogue(hosts=self._hosts, entries=self._entries, family_labs={}).resolve(name).name
+        except KeyError:
+            return name
+
+    def _assert_sendable(self, name: str) -> None:
+        """
+        Refuse, in strict mode, a model that is not both loaded and cleared.
+
+        Args:
+            name: The model's canonical name.
+
+        Raises:
+            NotClearedError: only_cleared_models is set and the model may not be sent to.
+        """
+        if not (self._config or LLMConfig()).only_cleared_models:
+            return
+        verdict = self._verdicts.get(name) if name in self._entries else None
+        if verdict is None:
+            raise NotClearedError(f"Model {name!r} is not among the loaded, cleared models, "
+                                  "and only_cleared_models is set; nothing was sent to it")
+        if not verdict.cleared:
+            raise NotClearedError(f"Model {name!r} is not cleared ({verdict.reason}), "
+                                  "and only_cleared_models is set; nothing was sent to it")
 
     def _load_models(self, cfg: LLMConfig) -> None:
         """
@@ -906,8 +967,9 @@ class LLMs:
             usable     = usable.extended([host], rows)
 
         named      = {*cfg.candidate_models, *_as_names(cfg.model_filter)}
+        named_ids  = named - usable.entries.keys()  # as in Catalogue.resolve, a canonical name is not also a bare id
         candidates = {name: row for name, row in usable.entries.items()
-                      if row.is_chat and (not row.is_deprecated or name in named)}
+                      if row.is_chat and (not row.is_deprecated or name in named or row.model_id in named_ids)}
         # An override for a row just left out is not misspelt, so it must not be reported as matching no model.
         overrides  = {key: value for key, value in policy.overrides.items()
                       if key not in usable.entries or key in candidates}
@@ -927,7 +989,7 @@ class LLMs:
         path = policy_file(cfg.policy_path)
         try:
             stat = path.stat()  # before reading, so an edit made meanwhile is noticed next time
-            key  = (path.resolve(), stat.st_mtime_ns, stat.st_size)
+            key  = (path.resolve(), stat.st_mtime_ns, stat.st_size, stat.st_ino, stat.st_ctime_ns)
         except OSError:
             return load_policy(path)  # raises the PolicyError that says what is wrong
         if cached is None or cached[0] != key:
@@ -977,7 +1039,11 @@ class LLMs:
         return cached[0], cached[1]
 
     def _resolve_config(self, config: LLMConfig) -> LLMConfig:
-        """Load the models the config allows, and hydrate defaults: candidates, scores (with env JSON merge)."""
+        """
+        Load the models the config allows, and hydrate defaults: candidates, scores (with env JSON merge).
+
+        Model names in the result are canonical, except those that match no loaded model.
+        """
         self._load_models(config)
         try:
             if not config.only_local_models and not is_internet_available():
@@ -988,6 +1054,7 @@ class LLMs:
             logging.warning("Ignoring the fact that the internet connectivity check failed: %s", e)
         # Candidate models
         cands = list(config.candidate_models) if config.candidate_models else self._default_candidate_models()
+        cands = list(dict.fromkeys(self._canonical(m) for m in cands))
         if not config.allow_local_models:
             cands = [m for m in cands if not self.model_info.get(m, {}).get("local",   False)]
         if     config.only_local_models:
@@ -1003,7 +1070,9 @@ class LLMs:
 
         # Model filter (accepts str or sequence of str)
         if config.model_filter:
-            allowed_models = _as_names(config.model_filter)
+            allowed_models = {self._canonical(m) for m in _as_names(config.model_filter)}
+            config = replace(config, model_filter=self._canonical(config.model_filter)
+                             if isinstance(config.model_filter, str) else sorted(allowed_models))
             cands = [m for m in cands if m in allowed_models]
 
         # Merge env JSON (if present) into cfg.model_scores; allow both float and {'code','general'} forms
@@ -1019,6 +1088,7 @@ class LLMs:
             except Exception as e:
                 logging.warning("Failed to load LLM_MODEL_SCORES_JSON from %s: %s", json_path_str, e)
 
+        scores   = {self._canonical(m): score for m, score in scores.items()}
         hydrated = replace(config, candidate_models=cands, model_scores=scores)
 
         # If user flipped prefs but left weights at 0, inject reasonable defaults.
@@ -1061,24 +1131,33 @@ class LLMs:
                 reasons[mi.name] = []  # << capture "no reasons" for included models
         return filtered, reasons
 
-    def _probe_provider_available(self, provider: str, model: str) -> bool:
+    def _probe_provider_available(self, host: str) -> bool:
         """
-        Say whether a model answers, by a billed 1-token completion with a tiny timeout.
+        Say whether a remote host answers, by a billed 1-token completion with a tiny timeout.
 
         Only sent when availability_probe and availability_probe_allow_costly are
-        both on; otherwise the host's credentials are taken as enough.
-        Results cached by (provider, model) for availability_probe_ttl_sec.
+        both on; otherwise the host's credentials are taken as enough. It goes to
+        the host's cheapest chat model with a known price; a host without one
+        counts as available. Results cached by host for availability_probe_ttl_sec.
         """
         cfg = self._config or LLMConfig()
         if not (cfg.availability_probe and cfg.availability_probe_allow_costly):
             return True
 
         now    = time.time()
-        key    = (provider, model)
         ttl    = float(getattr(cfg, "availability_probe_ttl_sec", 60.0) or 60.0)
-        cached = self._availability_cache.get(key)
+        cached = self._availability_cache.get(host)
         if cached and (now - cached[1] < ttl):
             return bool(cached[0])
+
+        # The loaded rows can be those of a laxer temporary config (alternative_model).
+        rows = [row for name, row in self._entries.items()
+                if row.host == host and row.is_chat and row.price_known
+                and (self._verdicts[name].cleared or not cfg.only_cleared_models)]
+        if not rows:
+            return True
+        model = min(rows, key=lambda row: (row.price_input  or 0.0) * cfg.assumed_prompt_tokens
+                                        + (row.price_output or 0.0) * cfg.assumed_output_tokens).name
 
         ok = False
         try:
@@ -1087,15 +1166,13 @@ class LLMs:
             import litellm  # type: ignore
             # Minimal completion. Guard with tiny timeout & 1 token.
             try:
-                logging.warning("Availability probe: doing 1-token completion for %s/%s", provider, model)
+                logging.warning("Availability probe: doing 1-token completion for %s", model)
                 kwargs = dict(
-                    model=model,
                     messages=[{"role": "user", "content": "ping"}],
                     temperature=0,
                     max_tokens=1,
+                    **self._litellm_call_args(model),
                 )
-                # Add transport extras (api_base for a local server, etc.)
-                kwargs.update(self._extra_litellm_args_for(model))
 
                 # Respect a tiny timeout if litellm supports it
                 # (newer versions accept request_timeout; older may ignore)
@@ -1110,11 +1187,11 @@ class LLMs:
                     litellm.completion(**kwargs)
                 ok = True
             except Exception as e:
-                if logging.getLogger().isEnabledFor(logging.DEBUG): logging.debug("availability probe (1-token completion) failed for %s/%s: %s", provider, model, e)
+                if logging.getLogger().isEnabledFor(logging.DEBUG): logging.debug("availability probe (1-token completion) failed for %s: %s", model, e)
         except Exception as e:
-            if logging.getLogger().isEnabledFor(logging.DEBUG): logging.debug("availability probe setup failed for %s/%s: %s", provider, model, e)
+            if logging.getLogger().isEnabledFor(logging.DEBUG): logging.debug("availability probe setup failed for %s: %s", model, e)
             ok = False
-        self._availability_cache[key] = (ok, now)
+        self._availability_cache[host] = (ok, now)
         return ok
 
     def _is_provider_available(self, provider: str, model: str) -> bool:
@@ -1128,7 +1205,7 @@ class LLMs:
             return False
         # Optional probe + cached result to avoid "env set but broken" DX
         try:
-            if not self._probe_provider_available(provider, model):
+            if not self._probe_provider_available(row.host):
                 return False
         except Exception as e:
             if logging.getLogger().isEnabledFor(logging.DEBUG): logging.debug("Ignoring availability probe failure for %s/%s: %s", provider, model, e)
@@ -1525,13 +1602,15 @@ class LLMs:
         Prefers litellm.token_counter(messages=...) to include role/markup overhead,
         otherwise falls back to self.tokenize() on joined text with a tiny overhead.
         """
+        model = self._canonical(model)
+
         # 1) Prefer litellm's chat-aware counter
         try:
             import importlib
             litellm = getattr(self, "_litellm_mod", None) or importlib.import_module("litellm")  # type: ignore
             token_counter = getattr(litellm, "token_counter", None)
             if callable(token_counter):
-                res = token_counter(model=model, messages=messages)
+                res = token_counter(model=self._litellm_call_args(model)["model"], messages=messages)
                 if isinstance(res, dict):
                     for k in ("input_tokens", "total_tokens", "num_tokens"):
                         v = res.get(k)
@@ -1582,19 +1661,21 @@ class LLMs:
 
         Args:
             text: The input text to tokenize.
-            model: The model to use for tokenization (optional).
+            model: The model to use for tokenization, by canonical name or bare id (optional).
 
         Returns:
             The number of tokens in the input text.
 
         Raises:
-            ValueError: If tokenization fails.
+            ValueError: If tokenization fails, or several active hosts offer the bare model id.
         """
         if not text:
             return 0
 
         if model is None:
             model = self._selected.name if self._selected else ""
+        model         = self._canonical(model)
+        litellm_model = self._litellm_call_args(model)["model"]
 
         entry    = self.model_info.get(model, {})
         provider = (entry.get("provider") or "").strip()
@@ -1608,7 +1689,7 @@ class LLMs:
             get_num_tokens = getattr(litellm, "get_num_tokens", None)
             if callable(get_num_tokens):
                 try:
-                    return int(get_num_tokens(model=model, text=text))
+                    return int(get_num_tokens(model=litellm_model, text=text))
                 except Exception as e:
                     if logging.getLogger().isEnabledFor(logging.DEBUG): logging.debug(
                         "_count_chat_tokens: litellm.get_num_tokens failed for %s: %s", model, e
@@ -1619,7 +1700,7 @@ class LLMs:
             if token_counter:
                 # Some versions accept raw text
                 try:
-                    out = token_counter(model=model, text=text)
+                    out = token_counter(model=litellm_model, text=text)
                     if isinstance(out, int):
                         return int(out)
                 except Exception as e:
@@ -1628,7 +1709,7 @@ class LLMs:
                     )
                 # Others want chat messages, returning a dict
                 try:
-                    out = token_counter(model=model, messages=[{"role": "user", "content": text}])
+                    out = token_counter(model=litellm_model, messages=[{"role": "user", "content": text}])
                     if isinstance(out, dict):
                         for k in ("input_tokens", "total_tokens", "num_tokens"):
                             v = out.get(k)

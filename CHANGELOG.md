@@ -25,8 +25,18 @@ All notable changes to `emmykit` are documented here. Format follows
   models.dev, cached on disk, instead of a table in the code. Only hosts
   whose API key is set are loaded.
 - **Breaking:** models are named `host/model_id`, such as
-  `openai/gpt-5-mini`, in `LLMs.model`, `candidate_models`, `model_filter`
-  and `model_scores`.
+  `openai/gpt-5-mini`, in `LLMs.model` and everything `LLMs` returns.
+  `send_prompt()`, `tokenize()`, `candidate_models`, `model_filter` and
+  `model_scores` also accept a bare id that one active host offers; one
+  offered by several is a `ValueError` that names the choices.
+- **Breaking:** with `only_cleared_models`, `send_prompt()` raises
+  `NotClearedError`, before anything is sent, for a model that is not among
+  the loaded, cleared ones. Until now it sent any name it was given.
+  Without `only_cleared_models`, a name that matches no loaded model is
+  sent as given, with a warning.
+- **Breaking:** the hook `LLMs._extra_litellm_args_for` is replaced by
+  `_litellm_call_args`, which also returns the model string. Local models
+  are sent to their own server through LiteLLM's OpenAI-compatible route.
 - **Breaking:** `LLMs.model_info` is a read-only property, empty until
   `apply_config()` is called.
 - **Breaking:** with `only_cleared_models`, what may be used is decided by a
@@ -41,9 +51,10 @@ All notable changes to `emmykit` are documented here. Format follows
 - With `allow_local_models=False`, no local server is contacted.
 - `provider_filter` also accepts host ids, such as `"openai"`.
 - If `apply_config()` cannot load its models, nothing stays selected.
-- The availability probe sends its one-token request to every remote
-  candidate when `availability_probe_allow_costly` is set, and otherwise
-  only checks that an API key is present.
+- When `availability_probe_allow_costly` is set, the availability probe
+  sends one one-token request per remote host, to its cheapest model with a
+  known price, and the answer counts for all of the host's models.
+  Otherwise it only checks that an API key is present.
 
 ### Added
 

@@ -24,9 +24,20 @@ from typing import Any
 import pytest
 
 from emmykit import llm
-from emmykit.llm import LLMConfig, LLMs, LocalEndpoint, PolicyConflictError
-from emmykit.llm.catalogue import Catalogue
-from emmykit.llm.policy import DEFAULT_POLICY_PATH, PolicyError, load_policy
+from emmykit.llm import (
+    LLMConfig,
+    LLMs,
+    LocalEndpoint,
+    NotClearedError,
+    PolicyConflictError,
+)
+from emmykit.llm.catalogue import (
+    AmbiguousModelError,
+    Catalogue,
+    CatalogueEntry,
+    HostInfo,
+)
+from emmykit.llm.policy import DEFAULT_POLICY_PATH, PolicyError, Verdict, load_policy
 from tests._llm_samples import sample_catalogue
 
 # Restrict selection to OpenAI, and skip the availability probe, so a set API
@@ -268,14 +279,14 @@ def test_unusable_rate_store_skips_throttling_instead_of_failing(
 def test_missing_litellm_makes_a_model_unavailable_not_the_process_exit(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The availability probe reports False without litellm; it must not call sys.exit."""
+    """The paid probe reports a host as unavailable without litellm; it must not call sys.exit."""
     models = _llms()
     models.apply_config(LLMConfig(**CONFIG))
     models._config = LLMConfig(**CONFIG | {"availability_probe": True, "availability_probe_allow_costly": True})
     monkeypatch.setattr(models, "_litellm_ready", False)
     monkeypatch.setitem(sys.modules, "litellm", None)
 
-    assert models._probe_provider_available("OpenAI", "openai/gpt-5-mini") is False
+    assert models._probe_provider_available("openai") is False
 
 
 def test_send_prompt_without_litellm_raises_import_error(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -336,7 +347,7 @@ def test_paid_availability_probe_makes_one_attempt(monkeypatch: pytest.MonkeyPat
     models.apply_config(LLMConfig(**CONFIG))
     models._config = LLMConfig(**CONFIG | {"availability_probe": True, "availability_probe_allow_costly": True})
 
-    assert models._probe_provider_available("OpenAI", "openai/gpt-5-mini") is False
+    assert models._probe_provider_available("openai") is False
     assert attempts == ["openai/gpt-5-mini"]
 
 
@@ -770,6 +781,26 @@ def test_an_edited_policy_file_is_read_again(tmp_path: Path, same: str) -> None:
     assert "openai/gpt-5-mini" not in _considered(models)
 
 
+def test_a_policy_file_moved_into_place_is_read_again(tmp_path: Path) -> None:
+    """Fails if a replacement with the old file's size and modification time goes unnoticed."""
+    policy = _policy_file(tmp_path, '"openai/gpt-5-mini" = true ')
+    before = policy.stat()
+    config = LLMConfig(**STRICT, policy_path=policy)
+    models = _llms()
+    models.apply_config(config)
+    assert models.model == "openai/gpt-5-mini"
+
+    (tmp_path / "new").mkdir()
+    replacement = _policy_file(tmp_path / "new", '"openai/gpt-5-mini" = false')
+    os.utime(replacement, ns=(before.st_atime_ns, before.st_mtime_ns))
+    replacement.replace(policy)
+    after = policy.stat()
+    assert (after.st_size, after.st_mtime_ns) == (before.st_size, before.st_mtime_ns)
+
+    models.apply_config(config)
+    assert "openai/gpt-5-mini" not in _considered(models)
+
+
 @pytest.mark.parametrize("fault", ["conflict", "malformed", "missing", "blank-variable"])
 def test_a_failed_load_leaves_no_policy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str) -> None:
     """Fails if a later check could judge a model by the previous config's policy."""
@@ -935,6 +966,417 @@ def test_the_free_availability_check_never_loads_litellm(monkeypatch: pytest.Mon
     models = _llms()
     models.apply_config(LLMConfig(**CONFIG | {"availability_probe": True}))
     assert models.model == "openai/gpt-5-mini"
+
+
+# --- the paid availability probe ------------------------------------------------
+
+PAID = {"availability_probe": True, "availability_probe_allow_costly": True}
+
+
+def _fake_litellm(monkeypatch: pytest.MonkeyPatch, *, down: bool = False) -> list[str]:
+    """Install a stand-in litellm; return the list of models it is asked to complete."""
+    asked: list[str] = []
+
+    def completion(**kwargs: Any) -> dict[str, object]:
+        asked.append(kwargs["model"])
+        if down:
+            raise _Down("no such key")
+        return _chat("pong")
+
+    monkeypatch.setitem(sys.modules, "litellm", types.SimpleNamespace(completion=completion))
+    return asked
+
+
+def test_the_paid_probe_is_billed_once_per_host(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fails if each of the host's candidates is probed, or a dearer or unpriced one is used."""
+    asked = _fake_litellm(monkeypatch)
+    models = _llms()
+    models.apply_config(LLMConfig(**PAID))
+    assert len(models.list_candidates()) == 3
+    assert asked == ["openai/gpt-5-mini"]
+
+
+def test_the_paid_probe_costs_models_for_the_assumed_tokens(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fails if the cheapest model is judged by its input price alone."""
+    asked = _fake_litellm(monkeypatch)
+    cat = sample_catalogue()
+    row = replace(cat.entries["openai/gpt-5-mini"], model_id="wordy", price_input=1e-9, price_output=1e-3)
+    LLMs(catalogue=cat.extended([], [row])).apply_config(LLMConfig(**PAID))
+    assert asked == ["openai/gpt-5-mini"]
+
+
+def test_a_failed_paid_probe_rules_out_the_whole_host(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fails if the result is applied only to the probed model, or other hosts are ruled out too."""
+    monkeypatch.setenv("MISTRAL_API_KEY", "k")
+    asked = _fake_litellm(monkeypatch, down=True)
+    models = _llms()
+    with pytest.raises(RuntimeError, match="No candidates"):
+        models.apply_config(LLMConfig(**PAID))
+    assert sorted(asked) == ["mistral/mistral-small-2603", "openai/gpt-5-mini"]
+
+
+def test_the_paid_probe_is_repeated_only_after_its_window(
+    monkeypatch: pytest.MonkeyPatch, clock: list[float]
+) -> None:
+    """Fails if every selection is billed, or the first answer is kept for good."""
+    asked = _fake_litellm(monkeypatch)
+    models = _llms()
+    models.apply_config(LLMConfig(**PAID, availability_probe_ttl_sec=30.0))
+    time.sleep(29)
+    models.refresh_selection()
+    assert len(asked) == 1
+    time.sleep(2)
+    models.refresh_selection()
+    assert len(asked) == 2
+
+
+def test_a_host_with_no_known_price_is_available_without_a_probe(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fails if a model of unknown price is billed, or its host is ruled out."""
+    asked = _fake_litellm(monkeypatch, down=True)
+    cat = sample_catalogue()
+    only = Catalogue(hosts=cat.hosts, entries={"openai/gpt-free": cat.entries["openai/gpt-free"]}, family_labs={})
+    models = LLMs(catalogue=only)
+    with pytest.raises(RuntimeError, match=r"'openai/gpt-free': \['unknown_price'\]"):
+        models.apply_config(LLMConfig(**PAID))
+    assert asked == []
+
+
+def test_a_lenient_look_from_strict_mode_probes_no_uncleared_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fails if `alternative_model` can bill an uncleared model while strict mode is applied."""
+    asked = _fake_litellm(monkeypatch)
+    models = _llms()
+    models.apply_config(LLMConfig(**PAID, only_cleared_models=True))
+    asked.clear()
+    monkeypatch.setenv("MIRROR_API_KEY", "k")
+
+    found = models.alternative_model(strategy="cheapest", only_cleared_models=False, candidate_models=[],
+                                     provider_filter="mirror")
+    assert found.host == "mirror"
+    assert asked == []
+
+
+# --- names and sending ------------------------------------------------------------
+
+@pytest.fixture
+def sent(monkeypatch: pytest.MonkeyPatch) -> tuple[LLMs, list[dict[str, Any]]]:
+    """An applied, lenient `LLMs` whose send step is faked, and the arguments it is given."""
+    models = _llms()
+    models.apply_config(LLMConfig(**CONFIG, only_cleared_models=False, rate_throttle=False))
+    return models, _capture(monkeypatch, models)
+
+
+def _capture(monkeypatch: pytest.MonkeyPatch, models: LLMs, failures: int = 0) -> list[dict[str, Any]]:
+    """Replace the send step, which fails the first `failures` times; return the arguments it gets."""
+    calls: list[dict[str, Any]] = []
+
+    def send(litellm: object, **kwargs: Any) -> dict[str, object]:
+        calls.append(kwargs)
+        if len(calls) <= failures:
+            raise _Down("down")
+        return _chat("ok")
+
+    monkeypatch.setattr(models, "_litellm_ready", True)
+    monkeypatch.setattr(models, "_call_with_backoff", send)
+    return calls
+
+
+def _forbid_sending(monkeypatch: pytest.MonkeyPatch, models: LLMs) -> None:
+    """Make any use of the send step fail the test (`pytest.fail` is no `Exception`)."""
+    monkeypatch.setattr(models, "_litellm_ready", True)
+    monkeypatch.setattr(models, "_call_with_backoff", lambda *args, **kwargs: pytest.fail("must not send"))
+
+
+def test_a_bare_id_and_a_canonical_name_send_the_same_request(sent: tuple[LLMs, list[dict[str, Any]]]) -> None:
+    """Fails if a bare id is sent as given, or loses the row's limits."""
+    models, calls = sent
+    for name in ("gpt-5-mini", "openai/gpt-5-mini"):
+        assert models.send_prompt("hi", "sys", model=name, temperature=0.0, max_tokens=10**6) == "ok"
+    assert calls[0] == calls[1]
+    assert calls[0]["model"] == "openai/gpt-5-mini"
+    assert 0 < calls[0]["max_tokens"] < 200_000  # clamped to the row's context window
+
+
+def test_a_bare_id_on_two_active_hosts_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fails if one of the two hosts is picked silently, when sending or in the config."""
+    for var in ("ANTHROPIC_API_KEY", "MIRROR_API_KEY"):
+        monkeypatch.setenv(var, "k")
+    both = "anthropic/claude-sonnet-5-6, mirror/claude-sonnet-5-6"
+    models = _llms()
+    models.apply_config(LLMConfig(**LENIENT, rate_throttle=False))
+    _forbid_sending(monkeypatch, models)
+    with pytest.raises(ValueError, match=both):
+        models.send_prompt("hi", "sys", model="claude-sonnet-5-6", temperature=0.0)
+
+    settings: list[dict[str, Any]] = [{"candidate_models": ["claude-sonnet-5-6"]},
+                                      {"model_filter": "claude-sonnet-5-6"},
+                                      {"model_scores": {"claude-sonnet-5-6": 0.5}}]
+    for setting in settings:
+        with pytest.raises(ValueError, match=both):
+            _llms().apply_config(LLMConfig(**LENIENT, **setting))
+
+
+def test_filters_and_score_overrides_accept_bare_ids() -> None:
+    """Fails if a bare id in either setting matches nothing."""
+    models = _llms()
+    models.apply_config(LLMConfig(**CONFIG, model_filter=["gpt-6-sol", "openai/gpt-6-luna"],
+                                  model_scores={"gpt-6-sol": {"code": 0.9}, "openai/gpt-6-luna": 0.4}))
+    assert {mi.name: mi.code_skill for mi in models.list_candidates()} == {
+        "openai/gpt-6-sol": 0.9, "openai/gpt-6-luna": 0.4}
+
+
+def test_candidate_models_accept_either_form_once() -> None:
+    """Fails if a bare candidate is unknown, or a model named both ways is listed twice."""
+    models = _llms()
+    models.apply_config(LLMConfig(**CONFIG, candidate_models=["gpt-6-sol", "openai/gpt-6-sol", "gpt-6-luna"]))
+    assert [mi.name for mi in models.list_candidates()] == ["openai/gpt-6-sol", "openai/gpt-6-luna"]
+
+
+def test_scores_from_the_environment_replace_the_config_for_the_same_model(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fails if the two spellings of one model are kept as two scores."""
+    path = tmp_path / "scores.json"
+    path.write_text('{"gpt-6-sol": 0.3}')
+    monkeypatch.setenv("LLM_MODEL_SCORES_JSON", str(path))
+    models = _llms()
+    models.apply_config(LLMConfig(**CONFIG, model_filter="gpt-6-sol", model_scores={"openai/gpt-6-sol": 0.9}))
+    assert [mi.code_skill for mi in models.list_candidates()] == [0.3]
+
+
+@pytest.mark.parametrize("setting", [{"model_filter": "gpt-4o"}, {"candidate_models": ["gpt-4o"]}])
+def test_a_deprecated_model_can_be_named_by_its_bare_id(setting: dict[str, Any]) -> None:
+    """Fails if only the canonical name admits a deprecated model."""
+    models = _llms()
+    models.apply_config(LLMConfig(**CONFIG, **setting))
+    assert models.model == "openai/gpt-4o"
+
+
+def test_a_canonical_name_does_not_admit_another_hosts_deprecated_row(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fails if a name that is one row's canonical name is also read as another row's bare id."""
+    monkeypatch.setenv("MIRROR_API_KEY", "k")
+    cat = sample_catalogue()
+    row = replace(cat.entries["openai/gpt-4o"], host="mirror", model_id="openai/gpt-4o")
+    models = LLMs(catalogue=cat.extended([], [row]))
+    models.apply_config(LLMConfig(**LENIENT, model_filter="openai/gpt-4o"))
+    assert models.model == "openai/gpt-4o"
+    assert "mirror/openai/gpt-4o" not in models.model_info
+
+
+@pytest.mark.parametrize(("key", "sent_key"), [(None, "not-needed"), ("s3cret", "s3cret")])
+def test_a_local_model_goes_through_the_openai_compatible_route(
+    monkeypatch: pytest.MonkeyPatch, key: str | None, sent_key: str
+) -> None:
+    """Fails if the request would go to OpenAI, or lack the server's address or key."""
+    models = _llms()
+    monkeypatch.setattr(models, "_http_get_json", _serving("llama-local"))
+    models.apply_config(LLMConfig(**STRICT, rate_throttle=False, local_endpoints=[replace(LLAMACPP, api_key=key)]))
+    calls = _capture(monkeypatch, models)
+    models.send_prompt("hi", "sys", model="local:llamacpp/llama-local", temperature=0.5, max_tokens=7)
+    assert calls == [{
+        "model": "llama-local", "custom_llm_provider": "openai",
+        "api_base": "http://localhost:8080/v1", "api_key": sent_key,
+        "messages": [{"role": "system", "content": "sys"}, {"role": "user", "content": "hi"}],
+        "temperature": 0.5, "max_tokens": 7}]
+
+
+def test_a_mapped_host_uses_its_litellm_prefix(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fails if the host id is used where LiteLLM has another name for the host."""
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    host = HostInfo(id="google", name="Google", env=("GEMINI_API_KEY",))
+    row = CatalogueEntry(host="google", model_id="gemini-x", display_name="Gemini X",
+                         context=1000, price_input=1e-6, price_output=1e-6)
+    models = LLMs(catalogue=sample_catalogue().extended([host], [row]))
+    models.apply_config(LLMConfig(**LENIENT, rate_throttle=False, hosts="google"))
+    calls = _capture(monkeypatch, models)
+    models.send_prompt("hi", "sys", model="google/gemini-x", temperature=0.0)
+    assert [call["model"] for call in calls] == ["gemini/gemini-x"]
+
+
+def test_an_off_catalogue_model_is_sent_as_given_with_a_warning(
+    sent: tuple[LLMs, list[dict[str, Any]]], caplog: pytest.LogCaptureFixture
+) -> None:
+    """Fails if the name is changed or refused, or goes out silently."""
+    models, calls = sent
+    models.send_prompt("hi", "sys", model="openai/gpt-5-mini", temperature=0.0)
+    assert "not in the catalogue" not in caplog.text
+    models.send_prompt("hi", "sys", model="bedrock/some-model", temperature=0.0)
+    assert calls[1]["model"] == "bedrock/some-model"
+    assert "bedrock/some-model is not in the catalogue" in caplog.text
+
+
+@pytest.mark.parametrize("name", [
+    "bedrock/some-model",             # in no catalogue
+    "openai/gpt-nope",                # an allowed host, but no such row
+    "mistral/zai-glm-5-4",            # refused by the policy
+    "zai-glm-5-4",                    # the same, by its bare id
+    "mirror/claude-sonnet-5-6",       # a cleared lab on a host that is not
+    "anthropic/claude-sonnet-5-6",    # would be cleared, but its host has no key
+    "openai/gpt-4o",                  # deprecated and not named in the config
+    "openai/text-embedding-3-small",  # not a chat model
+    "OpenAI/gpt-5-mini",              # not the canonical spelling
+    " openai/gpt-5-mini",
+    "",
+])
+def test_strict_mode_sends_only_loaded_models(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+    """Fails if a name that is not a loaded, cleared row gets out, or is replaced by one that is."""
+    for var in ("MISTRAL_API_KEY", "MIRROR_API_KEY"):
+        monkeypatch.setenv(var, "k")
+    models = _llms()
+    models.apply_config(LLMConfig(**STRICT, rate_throttle=False))
+    _forbid_sending(monkeypatch, models)
+    with pytest.raises(NotClearedError, match=re.escape(repr(name))):
+        models.send_prompt("hi", "sys", model=name, temperature=0.0)
+
+
+def test_strict_mode_refuses_before_loading_litellm_or_logging_a_request(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fails if a refused prompt is counted, throttled or recorded first."""
+    models = _llms()
+    models.apply_config(LLMConfig(**STRICT, rate_db_path=tmp_path / "rate.db"))
+    monkeypatch.setitem(sys.modules, "litellm", None)
+    with pytest.raises(NotClearedError):
+        models.send_prompt("hi", "sys", model="bedrock/some-model", temperature=0.0)
+    assert not (tmp_path / "rate.db").exists()
+
+
+def test_strict_mode_rechecks_the_policy_before_sending(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fails if being loaded is enough: here an upstream bug kept a row that is not cleared."""
+    models = _llms()
+    models.apply_config(LLMConfig(**STRICT, rate_throttle=False))
+    models._verdicts["openai/gpt-5-mini"] = Verdict(False, "test reason")
+    _forbid_sending(monkeypatch, models)
+    with pytest.raises(NotClearedError, match="openai/gpt-5-mini.*test reason"):
+        models.send_prompt("hi", "sys", model="openai/gpt-5-mini", temperature=0.0)
+
+
+def test_strict_mode_checks_again_after_the_wait_for_the_rate_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fails if the only check is made before the throttle, which can wait a minute."""
+    models = _llms()
+    models.apply_config(LLMConfig(**STRICT))
+
+    def wait(**kwargs: object) -> None:
+        models._verdicts["openai/gpt-5-mini"] = Verdict(False, "changed")
+
+    monkeypatch.setattr(models, "_throttle_if_needed", wait)
+    _forbid_sending(monkeypatch, models)
+    with pytest.raises(NotClearedError, match="openai/gpt-5-mini"):
+        models.send_prompt("hi", "sys", model="openai/gpt-5-mini", temperature=0.0)
+
+
+def test_strict_mode_refuses_what_a_lenient_look_suggested(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fails if `alternative_model` under laxer settings opens the way to an uncleared model."""
+    monkeypatch.setenv("MISTRAL_API_KEY", "k")
+    models = _llms()
+    models.apply_config(LLMConfig(**STRICT, rate_throttle=False))
+    other = models.alternative_model(strategy="cheapest", only_cleared_models=False, candidate_models=[],
+                                     model_filter="zai-glm-5-4")
+    assert other.name == "mistral/zai-glm-5-4"
+    _forbid_sending(monkeypatch, models)
+    with pytest.raises(NotClearedError, match="mistral/zai-glm-5-4"):
+        models.send_prompt("hi", "sys", model=other.name, temperature=0.0)
+
+
+def test_nothing_is_sent_after_a_strict_config_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Fails if the earlier lenient config still decides what may be sent."""
+    models = _llms()
+    models.apply_config(LLMConfig(**LENIENT, rate_throttle=False))
+    with pytest.raises(PolicyError):
+        models.apply_config(LLMConfig(**STRICT, rate_throttle=False, policy_path=tmp_path / "absent.toml"))
+    _forbid_sending(monkeypatch, models)
+    with pytest.raises(NotClearedError):
+        models.send_prompt("hi", "sys", model="openai/gpt-5-mini", temperature=0.0)
+
+
+@pytest.mark.parametrize("strict", [True, False])
+def test_before_any_config_the_default_strictness_applies(monkeypatch: pytest.MonkeyPatch, strict: bool) -> None:
+    """Fails if a restricted machine can send by never applying a config."""
+    real = LLMConfig
+    monkeypatch.setattr(llm, "LLMConfig", lambda: real(only_cleared_models=strict, rate_throttle=False))
+    models = _llms()
+    calls = _capture(monkeypatch, models)
+    if strict:
+        with pytest.raises(NotClearedError):
+            models.send_prompt("hi", "sys", model="openai/gpt-5-mini", temperature=0.0)
+        assert calls == []
+    else:
+        models.send_prompt("hi", "sys", model="openai/gpt-5-mini", temperature=0.0)
+        assert [call["model"] for call in calls] == ["openai/gpt-5-mini"]
+
+
+@pytest.mark.parametrize("failures", [1, 2])
+def test_strict_mode_checks_every_failover_attempt(monkeypatch: pytest.MonkeyPatch, failures: int) -> None:
+    """Fails if a model that selection wrongly offers is sent, retried or reported as a RuntimeError.
+
+    A custom strategy stands in for the bug: once `failures` requests have
+    failed, it returns a model that strict mode never loaded.
+    """
+    models = _llms()
+    config = LLMConfig(**STRICT, rate_throttle=False, selection_strategy="buggy")
+    calls: list[dict[str, Any]] = []
+
+    def buggy(cands: Any, ctx: Any) -> Any:
+        good = min(cands, key=lambda m: m.estimate_cost(1, 1))
+        return replace(good, name="mistral/zai-glm-5-4") if len(calls) >= failures else good
+
+    models.register_strategy("buggy", buggy)
+    models.apply_config(config)
+    calls = _capture(monkeypatch, models, failures=10)
+    with pytest.raises(NotClearedError, match="mistral/zai-glm-5-4"):
+        models.send_prompt("hi", "sys", model="gpt-5-mini", temperature=0.0)
+    assert [call["model"] for call in calls] == ["openai/gpt-5-mini", "openai/gpt-6-luna"][:failures]
+
+
+def test_an_ambiguous_name_met_during_failover_reaches_the_caller(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fails if it is retried and reported as a failed request."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "k")
+    models = _llms()
+    models.apply_config(LLMConfig(**LENIENT, rate_throttle=False, model_filter="claude-sonnet-5-6"))
+    calls: list[str] = []
+
+    def send(litellm: object, **kwargs: Any) -> object:
+        calls.append(kwargs["model"])
+        monkeypatch.setenv("MIRROR_API_KEY", "k")  # a second host now offers the filtered id
+        raise _Down("down")
+
+    monkeypatch.setattr(models, "_litellm_ready", True)
+    monkeypatch.setattr(models, "_call_with_backoff", send)
+    with pytest.raises(AmbiguousModelError, match="mirror/claude-sonnet-5-6"):
+        models.send_prompt("hi", "sys", model="claude-sonnet-5-6", temperature=0.0)
+    assert calls == ["anthropic/claude-sonnet-5-6"]
+
+
+def test_failover_sends_a_local_model_with_its_own_arguments(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fails if the second attempt tries the first model again, or lacks the local server's address."""
+    models = _llms()
+    monkeypatch.setattr(models, "_http_get_json", _serving("llama-local"))
+    models.apply_config(LLMConfig(**STRICT, rate_throttle=False, local_endpoints=[LLAMACPP]))
+    calls = _capture(monkeypatch, models, failures=1)
+    assert models.send_prompt("hi", "sys", model="gpt-5-mini", temperature=0.0) == "ok"
+    assert calls[0]["model"] == "openai/gpt-5-mini" and "api_base" not in calls[0]
+    assert (calls[1]["model"], calls[1]["api_base"]) == ("llama-local", "http://localhost:8080/v1")
+
+
+@pytest.mark.parametrize("name", ["local:llamacpp/llama-local", "llama-local"])
+def test_token_counting_uses_the_litellm_model_string(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+    """Fails if LiteLLM is asked to count for a canonical name, which it does not know."""
+    counted: list[str] = []
+
+    def count(*, model: str, **kwargs: object) -> int:
+        counted.append(model)
+        return 5
+
+    fake = types.SimpleNamespace(token_counter=count)
+    monkeypatch.setitem(sys.modules, "litellm", fake)
+    models = _llms()
+    monkeypatch.setattr(models, "_http_get_json", _serving("llama-local"))
+    models.apply_config(LLMConfig(**STRICT, local_endpoints=[LLAMACPP]))
+
+    assert models._count_chat_tokens([{"role": "user", "content": "hi"}], name) == 5
+    assert models.tokenize("hi", name) == 5
+    fake.get_num_tokens = count
+    assert models.tokenize("hi", name) == 5
+    assert counted == ["llama-local"] * 3
 
 
 # --- reply text extraction ----------------------------------------------------
