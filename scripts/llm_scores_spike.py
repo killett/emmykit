@@ -26,8 +26,9 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-# A metric is one benchmark name + version + variant, never pooled further.
-Metric = tuple[str, str | None, str | None]
+# A metric is one benchmark name + version + variant + dataset (the task set).
+# An entry that names no dataset is not pooled with one that does.
+Metric = tuple[str, str | None, str | None, str | None]
 Scores = dict[str, float]
 Skill = tuple[float | None, str]
 
@@ -35,14 +36,14 @@ Skill = tuple[float | None, str]
 # general_skill: percentile in Epoch's capability index.
 # code_skill: mean percentile over those of these metrics that score the model.
 CODE_RULE: tuple[Metric, ...] = (
-    ("Terminal-Bench", "4.1", "max effort"),
-    ("SWE-Bench Pro", None, None),
-    ("DeepSWE", "1.1", None),
+    ("Terminal-Bench", "4.1", "max effort", None),
+    ("SWE-Bench Pro", None, None, None),
+    ("DeepSWE", "1.1", None, None),
 )
 # Shown beside it: percentile in the first of these that scores the model.
 NARROW_CODE_RULE: tuple[Metric, ...] = (
-    ("Terminal-Bench", "4.1", "max effort"),
-    ("DeepSWE", "1.1", None),
+    ("Terminal-Bench", "4.1", "max effort", None),
+    ("DeepSWE", "1.1", None, None),
 )
 # ----------------------------------------------------------------------------
 
@@ -120,8 +121,9 @@ def normalize(name: str) -> str:
 
 def metric_label(metric: Metric) -> str:
     """Return a metric as readable text."""
-    name, version, variant = metric
-    return f"{name} / {version or 'no version'} / {variant or 'no variant'}"
+    name, version, variant, dataset = metric
+    label = f"{name} / {version or 'no version'} / {variant or 'no variant'}"
+    return f"{label} / task set: {dataset}" if dataset else label
 
 
 def is_chat(row: dict[str, Any]) -> bool:
@@ -168,7 +170,12 @@ def load(data_dir: Path) -> Data:
             if is_excluded(item["source"]):
                 excluded += 1
                 continue
-            metric = (item["name"], item.get("version"), item.get("variant"))
+            metric = (
+                item["name"],
+                item.get("version"),
+                item.get("variant"),
+                item.get("dataset"),
+            )
             # Several runs of one metric (other harnesses): keep the best.
             best = metrics[metric].get(key, float("-inf"))
             metrics[metric][key] = max(best, float(item["score"]))
@@ -334,7 +341,7 @@ def coding_candidates(data: Data) -> list[Metric]:
 def newest_versions(metrics: list[Metric]) -> tuple[Metric, ...]:
     """Keep only the newest version of each benchmark, so none is pooled."""
     newest: dict[str, str] = {}
-    for name, version, _ in metrics:
+    for name, version, *_ in metrics:
         newest[name] = max(newest.get(name, ""), version or "")
     return tuple(m for m in metrics if (m[1] or "") == newest[m[0]])
 
@@ -433,7 +440,7 @@ def coverage_section(data: Data) -> str:
             f"{data.excluded} were excluded because their source is on "
             + " or ".join(EXCLUDED_SOURCES)
             + ".",
-            "Metrics (benchmark / version / variant) that score five or more of the "
+            "Metrics (benchmark / version / variant, and task set if named) that score five or more of the "
             "host rows:",
             table(["metric", "kind", "host rows", "all models"], per_metric),
             "Rules compared. The last three columns ask whether the flagship ranks "
