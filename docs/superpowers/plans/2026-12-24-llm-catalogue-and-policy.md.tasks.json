@@ -4,7 +4,7 @@
     {
       "id": 0,
       "subject": "Task 0: Make `llm` a package",
-      "status": "pending",
+      "status": "completed",
       "description": "**Goal:** `src/emmykit/llm.py` becomes `src/emmykit/llm/__init__.py` with no change in behaviour, and the README generator understands packages and dotted submodules.\n\n**Files:**\n- Move: `src/emmykit/llm.py` → `src/emmykit/llm/__init__.py` (with `git mv`)\n- Modify: `tools/generate_readme.py` (`_read_module_source`, `_gather`'s error text, the two `[source ↗]` links)\n- Modify: `tests/test_readme_generator.py`\n- Regenerate: `README.md`\n\n**Acceptance Criteria:**\n- [ ] `git show --stat -M HEAD` reports the move as a 100% rename.\n- [ ] The full suite passes with the same count as before the task (4640 passed).\n- [ ] `_module_path(\"a\")`, `_module_path(\"pkg\")` and `_module_path(\"pkg.sub\")` resolve to `a.py`, `pkg/__init__.py` and `pkg/sub.py`.\n- [ ] The README's `llm` source links point at `src/emmykit/llm/__init__.py`.\n\n**Verify:** `pixi run -q python -m pytest -q -p no:cacheprovider` → `4642 passed` (two new tests), no failures.\n\n**Interfaces:**\n- `tools/generate_readme.py`: `_module_path(module: str) -> Path`. Tries `SRC_DIR / (module.replace(\".\", \"/\") + \".py\")`, then `SRC_DIR / module.replace(\".\", \"/\") / \"__init__.py\"`; raises `FileNotFoundError(f\"no source file for module {module!r} under {SRC_DIR}\")`. Later tasks add layout keys such as `\"llm.policy\"`.\n\n```json:metadata\n{\"files\": [\"README.md\", \"src/emmykit/llm.py\", \"src/emmykit/llm/__init__.py\", \"tests/test_readme_generator.py\", \"tools/generate_readme.py\"], \"verifyCommand\": \"pixi run -q python -m pytest -q -p no:cacheprovider\", \"acceptanceCriteria\": [\"`git show --stat -M HEAD` reports the move as a 100% rename.\", \"The full suite passes with the same count as before the task (4640 passed).\", \"`_module_path(\\\"a\\\")`, `_module_path(\\\"pkg\\\")` and `_module_path(\\\"pkg.sub\\\")` resolve to `a.py`, `pkg/__init__.py` and `pkg/sub.py`.\", \"The README's `llm` source links point at `src/emmykit/llm/__init__.py`.\"], \"modelTier\": \"mechanical\"}\n```"
     },
     {
@@ -135,5 +135,5 @@
       ]
     }
   ],
-  "lastUpdated": "2026-12-24T16:06:49+00:00"
+  "lastUpdated": "2026-12-24T16:10:22+00:00"
 }
