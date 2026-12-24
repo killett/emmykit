@@ -18,17 +18,11 @@ Read this first in every session (see `AGENTS.md`).
 - Inputs: `src/emmykit/llm/__init__.py`; `model_registry/` and `old_conversation/`
   (both untracked, the owner's material — read, do not commit or edit
   without being asked).
-- **Next action:** two owner reviews, asked on 2026-12-24 and awaiting
-  replies. (1) Task 7: the cleared policy file
-  `src/emmykit/llm/data/cleared_policy.toml` (its four lists; whether to add
-  the name patterns a reviewer found missing; whether an override of `true`
-  should bypass the allowlists). (2) Task 2: the scores report
-  `docs/superpowers/specs/2026-12-24-llm-scores-spike.md` (which coding rule;
-  three Mistral aliases). Record each reply under "Cross-cutting decisions"
-  on a line starting `- **Cleared policy file (owner,` or
-  `- **Scores rule (owner,`. Then Task 14 (wrap-up), the whole-branch review,
-  and the plan for stage 2. All twelve build tasks of the plan are done and
-  reviewed; the work is on branch `llm-catalogue-and-policy`, not merged.
+- **Next action:** the owner answered both reviews on 2026-12-24 (see
+  "Cross-cutting decisions"). Apply the policy-file changes the owner
+  accepted, then Task 14 (wrap-up), the whole-branch review, and the plan
+  for stage 2. All twelve build tasks of the plan are done and reviewed; the
+  work is on branch `llm-catalogue-and-policy`, not merged.
 
 ## Deferred items
 
@@ -80,6 +74,9 @@ Read this first in every session (see `AGENTS.md`).
   `host/model_id` names; `cleared` as a fail-closed allowlist of labs and
   hosts; local models cleared only by explicit declaration; unknown price is
   not zero; stages 1 and 2 released together as 0.8.0.
+
+- **Scores rule (owner, 2026-12-24):** "I like your recommendations" — the whole reply, to five questions asked together. The recommendations it accepts for scoring: coding skill uses the narrower rule (Terminal-Bench 4.1, else DeepSWE 1.1), not the mean of three benchmarks; Epoch's "Mistral Small 3.1" counts for Mistral's current Small models (general skill 0.316); Epoch's "Mistral 5 Flash Preview" and "Nano Preview" do not count for the released models. General skill stays the percentile on Epoch's capability index. Report: `docs/superpowers/specs/2026-12-24-llm-scores-spike.md`.
+- **Cleared policy file (owner, 2026-12-24):** "I like your recommendations" — the whole reply, to five questions asked together. The recommendations it accepts for this file: add the name patterns a reviewer found missing (`chatglm`, `codeqwen`, `qwq`, `kimi`, `hunyuan`, `ernie`, and Yi written `yi_` or `yi `); keep an override of `true` able to clear a model whose host or lab is not on the allowlists (only the denied lists stop it), and say so in the file's header. The question "Are the four policy lists right as they stand?" carried no recommendation. The owner had the four lists in full in the same message and asked for no change; reading that as acceptance is Claude's interpretation, not the owner's words.
 
 ## Gotchas
 

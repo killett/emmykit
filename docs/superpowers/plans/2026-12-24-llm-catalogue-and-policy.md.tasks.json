@@ -16,7 +16,7 @@
     {
       "id": 2,
       "subject": "Task 2: Owner reviews the scores ranking",
-      "status": "pending",
+      "status": "completed",
       "description": "**Goal:** The owner's reply accepting or changing the proposed scoring rule is quoted in `PROGRESS.md` under \"Cross-cutting decisions\" on a line beginning `- **Scores rule (owner,`.\n\n> **USER-ORDERED GATE — NON-SKIPPABLE.** This task was requested by the user in the current conversation. It MUST NOT be closed by walking around it, by declaring it \"verified inline\", or by substituting a cheaper check. Close only after every item in `acceptanceCriteria` has been re-validated independently, with output captured.\n\n**Files:**\n- Modify: `PROGRESS.md`\n\n**Acceptance Criteria:**\n- [ ] The owner has been shown the path of the spike report and a summary of its `## Proposed rule` and `## Ranking` sections, and has replied in the conversation.\n- [ ] `PROGRESS.md` contains a line starting `- **Scores rule (owner, <date>):**` that quotes the owner's reply verbatim.\n- [ ] If the owner asked for changes, the report has been updated and the owner has replied again; the quoted reply is the final one.\n\n**Verify:** `rg -n '^- \\*\\*Scores rule \\(owner, ' PROGRESS.md` → exactly one line.\n\n```json:metadata\n{\"files\": [\"PROGRESS.md\"], \"verifyCommand\": \"rg -n '^- \\\\*\\\\*Scores rule \\\\(owner, ' PROGRESS.md\", \"acceptanceCriteria\": [\"The owner has been shown the path of the spike report and a summary of its `## Proposed rule` and `## Ranking` sections, and has replied in the conversation.\", \"`PROGRESS.md` contains a line starting `- **Scores rule (owner, <date>):**` that quotes the owner's reply verbatim.\", \"If the owner asked for changes, the report has been updated and the owner has replied again; the quoted reply is the final one.\"], \"modelTier\": \"standard\", \"userGate\": true, \"tags\": [\"user-gate\"]}\n```",
       "blockedBy": [
         1
@@ -135,5 +135,5 @@
       ]
     }
   ],
-  "lastUpdated": "2026-12-24T17:35:34+00:00"
+  "lastUpdated": "2026-12-24T18:54:52+00:00"
 }
