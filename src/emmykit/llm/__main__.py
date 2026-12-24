@@ -16,7 +16,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from emmykit.hosts import IS_NASA_COMPUTER
-from emmykit.llm import LLMConfig
+from emmykit.llm import LLMConfig, _redirects
 from emmykit.llm.catalogue import Catalogue, CatalogueEntry, credentials_present
 from emmykit.llm.policy import (
     ClearedPolicy,
@@ -215,6 +215,7 @@ def _check(
     view: Catalogue,
     everything: Catalogue,
     policy: ClearedPolicy,
+    environ: Mapping[str, str],
     now: datetime,
 ) -> int:
     """Print what was checked, then one line per problem or ``ok``.
@@ -225,6 +226,7 @@ def _check(
             are checked, so that the result does not depend on which API keys
             are set.
         policy: The policy in force, fit for ``everything``.
+        environ: Environment variables, which may redirect a host.
         now: The current time, with a time zone.
 
     Returns:
@@ -246,6 +248,11 @@ def _check(
         for key in unknown_override_hosts(policy, everything.hosts)
     ]
     problems += [f"unclassified lab: {lab}" for lab in unclassified_labs(view, policy)]
+    problems += [
+        f"redirected host: {host_id} ({', '.join(variables)} is set)"
+        for host_id, host in sorted(view.hosts.items())
+        if (variables := _redirects(host, environ))
+    ]
     fetched_at = view.fetched_at
     if fetched_at is None or fetched_at.utcoffset() is None:
         problems.append("stale data: the catalogue does not say when it was fetched")
@@ -302,7 +309,7 @@ def main(
         )
         everything, full_policy = _chat_view(catalogue, policy, environ, all_hosts=True)
         if args.command == "check":
-            return _check(view, everything, full_policy, now)
+            return _check(view, everything, full_policy, environ, now)
         # As LLMs does: a mistyped host would silently disable a refusal.
         unknown = unknown_override_hosts(policy, catalogue.hosts)
         if args.strict and unknown:

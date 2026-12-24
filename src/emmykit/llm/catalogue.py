@@ -7,6 +7,7 @@ that no source states is ``None``; nothing here invents a default for it.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -194,6 +195,39 @@ class Catalogue:
             hosts={**self.hosts, **{host.id: host for host in hosts}},
             entries={**self.entries, **{row.name: row for row in entries}},
         )
+
+
+def redirect_variables(
+    host: HostInfo, environ: Mapping[str, str], *, prefixes: Collection[str] = ()
+) -> list[str]:
+    """List the variables that send a remote host's requests somewhere else.
+
+    LiteLLM takes a host's address from variables such as ``OPENAI_BASE_URL``
+    when a request names none.
+
+    Args:
+        host: The host to check.
+        environ: Environment variables, such as ``os.environ``.
+        prefixes: Other names whose variables are read for the host, such as
+            its LiteLLM provider name. One string means that one name.
+
+    Returns:
+        The names of the non-blank variables, sorted; none for a local host.
+        Their values can hold a password: do not show them.
+    """
+    if host.is_local:
+        return []
+    if isinstance(prefixes, str):
+        prefixes = (prefixes,)
+    names = {
+        re.sub(r"[^A-Za-z0-9]", "_", name).upper() for name in (host.id, *prefixes)
+    }
+    pattern = re.compile(rf"(?:{'|'.join(sorted(names))})_.*(?:BASE_URL|API_BASE)")
+    return sorted(
+        variable
+        for variable, value in environ.items()
+        if value.strip() and pattern.fullmatch(variable)
+    )
 
 
 def credentials_present(host: HostInfo, environ: Mapping[str, str]) -> bool:

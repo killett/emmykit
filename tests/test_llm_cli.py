@@ -14,7 +14,7 @@ import pytest
 from emmykit.llm import LLMConfig
 from emmykit.llm import __main__ as cli
 from emmykit.llm.__main__ import main
-from emmykit.llm.catalogue import Catalogue
+from emmykit.llm.catalogue import Catalogue, HostInfo
 from emmykit.llm.models_dev import CatalogueDataError
 from emmykit.llm.refresh import CACHE_FILENAME, SNAPSHOT_HOSTS, FetchResult
 from tests._llm_samples import FETCHED, models_dev_sample, sample_catalogue
@@ -417,6 +417,40 @@ def test_check_knows_hosts_that_have_no_credentials(
     )
 
     assert code == 0, capsys.readouterr()
+
+
+def test_check_reports_hosts_in_view_that_variables_redirect(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Fails if a redirect passes the check, shows its URL or names a host not in view."""
+    environ = {
+        **OPENAI_ONLY,
+        "OPENAI_BASE_URL": "http://secret",
+        "OPENAI_API_BASE": "http://secret",
+        "MISTRAL_BASE_URL": "http://secret",
+    }
+
+    code = main(["check"], catalogue=sample_catalogue(), environ=environ, now=NOW)
+
+    assert code == 1
+    assert capsys.readouterr().out == (
+        OPENAI_CHECKED
+        + "redirected host: openai (OPENAI_API_BASE, OPENAI_BASE_URL is set)\n"
+    )
+
+
+def test_check_knows_the_litellm_name_of_a_host(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Fails if check looks for fewer variables than LLMs does."""
+    catalogue = sample_catalogue().extended([HostInfo(id="google", name="Google")], [])
+    environ = {**OPENAI_ONLY, "GEMINI_API_BASE": "http://secret"}
+
+    argv = ["check", "--all-hosts"]
+    assert main(argv, catalogue=catalogue, environ=environ, now=NOW) == 1
+
+    out = capsys.readouterr().out
+    assert "redirected host: google (GEMINI_API_BASE is set)\n" in out
 
 
 def test_check_says_how_many_models_and_which_hosts_it_looked_at(

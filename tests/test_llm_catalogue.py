@@ -13,6 +13,7 @@ from emmykit.llm.catalogue import (
     CatalogueEntry,
     HostInfo,
     credentials_present,
+    redirect_variables,
 )
 
 
@@ -97,6 +98,59 @@ def test_a_local_host_needs_no_credentials() -> None:
     assert (
         credentials_present(HostInfo(id="local:x", name="x", is_local=True), {}) is True
     )
+
+
+@pytest.mark.parametrize(
+    ("host_id", "variable"),
+    [
+        ("openai", "OPENAI_BASE_URL"),
+        ("openai", "OPENAI_API_BASE"),
+        ("anthropic", "ANTHROPIC_BASE_URL"),
+        ("anthropic", "ANTHROPIC_API_BASE"),
+        ("mistral", "MISTRAL_AZURE_API_BASE"),
+        ("my-host.ai", "MY_HOST_AI_BASE_URL"),
+    ],
+)
+def test_a_base_url_variable_of_the_host_redirects_it(
+    host_id: str, variable: str
+) -> None:
+    """Fails if a variable LiteLLM reads for the address goes unnoticed."""
+    host = HostInfo(id=host_id, name="H")
+    assert redirect_variables(host, {variable: "http://x", "PATH": "/"}) == [variable]
+
+
+@pytest.mark.parametrize(
+    ("variable", "value"),
+    [
+        ("OPENAI_API_KEY", "k"),
+        ("MY_OPENAI_BASE_URL", "http://x"),
+        ("OPENAI_BASE_URL_OLD", "http://x"),
+        ("OPENAIBASE_URL", "http://x"),
+        ("ANTHROPIC_BASE_URL", "http://x"),
+        ("OPENAI_BASE_URL", ""),
+        ("OPENAI_BASE_URL", "  "),
+    ],
+)
+def test_other_variables_do_not_redirect_a_host(variable: str, value: str) -> None:
+    """Fails if a key, another host's variable or a blank one takes a host out."""
+    assert redirect_variables(HostInfo(id="openai", name="O"), {variable: value}) == []
+
+
+def test_redirects_are_found_by_every_prefix_and_sorted() -> None:
+    """Fails if the extra prefix is ignored, replaces the host id or is not upper-cased."""
+    environ = {"GOOGLE_BASE_URL": "u", "GEMINI_API_BASE": "u", "OTHER_BASE_URL": "u"}
+    host = HostInfo(id="google", name="Google")
+    assert redirect_variables(host, environ, prefixes=["gemini"]) == [
+        "GEMINI_API_BASE",
+        "GOOGLE_BASE_URL",
+    ]
+    assert redirect_variables(host, environ) == ["GOOGLE_BASE_URL"]
+
+
+def test_a_local_host_is_never_redirected() -> None:
+    """Fails if a local server, whose address is always given, is taken out."""
+    host = HostInfo(id="openai", name="x", is_local=True)
+    assert redirect_variables(host, {"OPENAI_BASE_URL": "http://x"}) == []
 
 
 @pytest.mark.parametrize(

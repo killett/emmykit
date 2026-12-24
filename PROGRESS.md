@@ -49,10 +49,11 @@ and reviewed on branch `llm-catalogue-and-policy`, which is not merged.
   endpoint's key and prompts can pass through a proxy unless `NO_PROXY`
   covers the host. The fix belongs to the stage 3 transport work. (Local
   *discovery* already bypasses proxies.)
-- LiteLLM also honours provider base-URL variables: with `OPENAI_BASE_URL`
-  set, a cleared `openai/...` model is sent to that URL with the OpenAI key,
-  because remote models are given no `api_base`. This is not new; the fix
-  belongs to the stage 3 transport work.
+- LiteLLM also honours provider base-URL variables such as
+  `OPENAI_BASE_URL`, because remote models are given no `api_base`. Strict
+  mode now refuses a host that one of them (or `litellm.api_base`)
+  redirects; outside strict mode there is only a warning. Passing the
+  address explicitly belongs to the stage 3 transport work.
 - Tokens for a local model are only estimated, by counting words and
   punctuation. A better count (the server's own tokenize endpoint) belongs
   to the stage 3 transport work.

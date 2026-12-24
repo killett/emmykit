@@ -15,7 +15,7 @@ from typing import Any, Final, Literal, TypeAlias, overload
 
 from emmykit.constants import DEFAULT_ENCODING
 from emmykit.hosts import IS_NASA_COMPUTER
-from emmykit.llm.catalogue import AmbiguousModelError, Catalogue, CatalogueEntry, HostInfo, credentials_present
+from emmykit.llm.catalogue import AmbiguousModelError, Catalogue, CatalogueEntry, HostInfo, credentials_present, redirect_variables
 from emmykit.llm.local import LocalEndpoint, discover_local, http_get_json
 from emmykit.llm.policy import (
     ClearedPolicy,
@@ -32,6 +32,10 @@ from emmykit.llm.refresh import default_cache_dir, load_catalogue
 from emmykit.network import is_internet_available
 
 LITELLM_PROVIDER: Final[dict[str, str]] = {"google": "gemini"}  # host id -> LiteLLM provider prefix, where they differ
+
+def _redirects(host: HostInfo, environ: Mapping[str, str]) -> list[str]:
+    """Return the names of the variables from which LiteLLM would take another address for a host."""
+    return redirect_variables(host, environ, prefixes=[LITELLM_PROVIDER.get(host.id, host.id)])
 
 class SelectionStrategy(str, Enum):
     """Enumeration of selection strategies for model selection."""
@@ -231,6 +235,7 @@ class LLMs:
         self._policy:                         ClearedPolicy | None = None
         self._applied_cleared:                      frozenset[str] = frozenset()  # unlike the above, never a temporary config's
         self._model_info:   Mapping[str, Mapping[str, Any]] = MappingProxyType({})
+        self._redirects_warned:                         set[str] = set()  # host ids; see _load_models()
         self._litellm_ready:                                bool = False  # True when/if LiteLLM client has been imported
         self._litellm_mod:                            Any | None = None
         self._availability_cache:       dict[str, tuple[bool, float]] = {}  # by host id
@@ -922,7 +927,7 @@ class LLMs:
 
     def _assert_sendable(self, name: str) -> None:
         """
-        Refuse, in strict mode, a model that is not both loaded and cleared.
+        Refuse, in strict mode, a model that is not both loaded and cleared, or that LiteLLM would send elsewhere.
 
         Args:
             name: The model's canonical name.
@@ -939,6 +944,29 @@ class LLMs:
         if not verdict.cleared:
             raise NotClearedError(f"Model {name!r} is not cleared ({verdict.reason}), "
                                   "and only_cleared_models is set; nothing was sent to it")
+        redirect = self._redirect_of(name, self._litellm_mod)
+        if redirect:
+            raise NotClearedError(f"Requests for {name!r} would not go to its cleared host, because {redirect} is set, "
+                                  "and only_cleared_models is set; nothing was sent to it")
+
+    def _redirect_of(self, name: str, litellm_mod: Any) -> str:
+        """
+        Name what would make LiteLLM send a loaded model's requests to another address than its host's.
+
+        Args:
+            name:        The model's canonical name.
+            litellm_mod: The litellm module that will send the request; None if it is not imported yet.
+
+        Returns:
+            Names only, since an address can hold a password; "" if nothing redirects the model.
+        """
+        host = self._hosts[self._entries[name].host]
+        if host.is_local:  # requests for it carry its own address
+            return ""
+        found = _redirects(host, os.environ)
+        if getattr(litellm_mod, "api_base", None):
+            found.append("litellm.api_base")
+        return ", ".join(found)
 
     def _assert_local_id_kept(self, litellm_mod: Any, name: str, call_args: Mapping[str, Any]) -> None:
         """
@@ -978,7 +1006,8 @@ class LLMs:
         Load the models a config allows: those of its active hosts and of its local servers.
 
         Nothing is changed if this raises. In strict mode (only_cleared_models=True)
-        no trace is kept of a model that the cleared policy refuses.
+        no trace is kept of a model that the cleared policy refuses, or whose
+        host's address is changed by an environment variable.
 
         Raises:
             PolicyConflictError: Strict mode is on and the policy contradicts
@@ -1022,6 +1051,18 @@ class LLMs:
         loaded, verdicts = apply_policy(replace(usable, entries=candidates),
                                         replace(policy, overrides=overrides),
                                         strict=cfg.only_cleared_models)
+        redirected = {host_id: ", ".join(found) for host_id in sorted({row.host for row in loaded.entries.values()})
+                      if (found := _redirects(loaded.hosts[host_id], os.environ))}
+        if cfg.only_cleared_models:
+            for host_id, variables in redirected.items():
+                logging.warning("Host %s is left out: its requests would not go to the cleared host, because %s is set",
+                                host_id, variables)
+            loaded = loaded.restrict(loaded.hosts.keys() - redirected.keys())
+        else:
+            for host_id, variables in redirected.items():
+                if host_id not in self._redirects_warned:
+                    logging.warning("Requests for host %s go where %s points", host_id, variables)
+                    self._redirects_warned.add(host_id)
         for name, row in loaded.entries.items():
             if row.is_deprecated:
                 logging.warning("Model %s is deprecated; it is a candidate only because it was named", name)
@@ -1211,6 +1252,11 @@ class LLMs:
             # Not _ensure_litellm(), which raises ImportError: without litellm the
             # model is simply unavailable (see the except below).
             import litellm  # type: ignore
+            redirect = self._redirect_of(model, litellm) if cfg.only_cleared_models else ""
+            if redirect:  # a probe is a request too; not cached, so clearing the setting takes effect at once
+                logging.warning("Host %s is unavailable: its requests would not go to the cleared host, because %s is set",
+                                host, redirect)
+                return False
             # Minimal completion. Guard with tiny timeout & 1 token.
             try:
                 logging.warning("Availability probe: doing 1-token completion for %s", model)

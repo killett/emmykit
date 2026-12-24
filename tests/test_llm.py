@@ -57,6 +57,9 @@ def offline_with_openai_key(monkeypatch: pytest.MonkeyPatch) -> None:
     for var in ("ANTHROPIC_API_KEY", "MISTRAL_API_KEY", "MIRROR_API_KEY", "VLLM_BASE_URL",
                 "EMMYKIT_LLM_REFRESH", "EMMYKIT_LLM_POLICY", "LLM_MODEL_SCORES_JSON"):
         monkeypatch.delenv(var, raising=False)
+    for var in list(os.environ):
+        if var.endswith(("BASE_URL", "API_BASE")):
+            monkeypatch.delenv(var)
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
 
 
@@ -1448,6 +1451,127 @@ def test_before_any_config_the_default_strictness_applies(monkeypatch: pytest.Mo
     else:
         models.send_prompt("hi", "sys", model="openai/gpt-5-mini", temperature=0.0)
         assert [call["model"] for call in calls] == ["openai/gpt-5-mini"]
+
+
+# A password in the address, which must never reach the log.
+ELSEWHERE = "http://user:hunter2@elsewhere:9/v1"
+
+
+def test_strict_mode_leaves_out_a_host_that_a_variable_redirects(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Fails if cleared rows are loaded although LiteLLM would send them elsewhere, or the URL is logged."""
+    monkeypatch.setenv("MISTRAL_API_KEY", "k")
+    monkeypatch.setenv("OPENAI_BASE_URL", ELSEWHERE)
+    monkeypatch.setenv("OPENAI_API_BASE", ELSEWHERE)
+    models = _llms()
+    models.apply_config(LLMConfig(**STRICT))
+    assert {entry["host"] for entry in models.model_info.values()} == {"mistral"}
+    assert {row.host for row in models._entries.values()} == {"mistral"}
+    [warning] = [r.getMessage() for r in caplog.records if "OPENAI_BASE_URL" in r.getMessage()]
+    assert "openai" in warning and "OPENAI_API_BASE" in warning
+    assert "hunter2" not in caplog.text
+
+
+def test_outside_strict_mode_a_redirected_host_is_used_with_one_warning(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Fails if the host is refused, the caller is not told, or is told at every config."""
+    monkeypatch.setenv("OPENAI_BASE_URL", ELSEWHERE)
+    models = _llms()
+    config = LLMConfig(**LENIENT, rate_throttle=False)
+    models.apply_config(config)
+    models.apply_config(config)
+    calls = _capture(monkeypatch, models)
+    models._litellm_mod.api_base = ELSEWHERE
+    assert models.send_prompt("hi", "sys", model="gpt-5-mini", temperature=0.0) == "ok"
+    assert len(calls) == 1
+    [warning] = [r.getMessage() for r in caplog.records if "OPENAI_BASE_URL" in r.getMessage()]
+    assert "openai" in warning
+    assert "hunter2" not in caplog.text
+
+
+def test_a_mapped_host_is_redirected_by_its_litellm_name(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Fails if only GOOGLE_... is looked at, when LiteLLM reads GEMINI_... for the host."""
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    monkeypatch.setenv("GEMINI_API_BASE", ELSEWHERE)
+    host = HostInfo(id="google", name="Google", env=("GEMINI_API_KEY",))
+    row = CatalogueEntry(host="google", model_id="gemini-x", display_name="Gemini X",
+                         context=100_000, price_input=1e-6, price_output=1e-6)
+    models = LLMs(catalogue=sample_catalogue().extended([host], [row]))
+    models.apply_config(LLMConfig(**LENIENT, hosts="google"))
+    assert "GEMINI_API_BASE" in caplog.text
+
+
+@pytest.mark.parametrize("when", ["before", "during the wait"])
+def test_strict_mode_refuses_a_host_redirected_after_loading(monkeypatch: pytest.MonkeyPatch, when: str) -> None:
+    """Fails if the variables are read only when the models are loaded, or only before the throttle."""
+    models = _llms()
+    models.apply_config(LLMConfig(**STRICT))
+
+    def redirect(**kwargs: object) -> None:
+        monkeypatch.setenv("OPENAI_BASE_URL", ELSEWHERE)
+
+    if when == "before":
+        redirect()
+        monkeypatch.setattr(models, "_throttle_if_needed", lambda **kwargs: pytest.fail("refused too late"))
+    else:
+        monkeypatch.setattr(models, "_throttle_if_needed", redirect)
+    _forbid_sending(monkeypatch, models)
+    with pytest.raises(NotClearedError, match="OPENAI_BASE_URL") as excinfo:
+        models.send_prompt("hi", "sys", model="gpt-5-mini", temperature=0.0)
+    assert "hunter2" not in str(excinfo.value)
+
+
+def test_failover_in_strict_mode_avoids_a_host_redirected_meanwhile(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fails if the second attempt goes to the redirected host."""
+    monkeypatch.setenv("MISTRAL_API_KEY", "k")
+    models = _llms()
+    models.apply_config(LLMConfig(**STRICT, rate_throttle=False))
+    calls: list[str] = []
+
+    def send(litellm: object, **kwargs: Any) -> object:
+        calls.append(kwargs["model"])
+        if len(calls) == 1:
+            monkeypatch.setenv("OPENAI_BASE_URL", ELSEWHERE)
+            raise _Down("down")
+        return _chat("ok")
+
+    monkeypatch.setattr(models, "_litellm_ready", True)
+    monkeypatch.setattr(models, "_call_with_backoff", send)
+    models.send_prompt("hi", "sys", model="mistral-small-2603", temperature=0.0)
+    assert calls == ["mistral/mistral-small-2603", "mistral/mistral-large-4"]  # not the cheaper openai/gpt-5-mini
+
+
+def test_strict_mode_refuses_remote_models_while_litellm_has_a_global_address(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fails if `litellm.api_base` is ignored for a remote model, or blocks a local one."""
+    models = _llms()
+    monkeypatch.setattr(models, "_http_get_json", _serving("llama-local"))
+    models.apply_config(LLMConfig(**STRICT, rate_throttle=False, local_endpoints=[LLAMACPP]))
+    calls = _capture(monkeypatch, models)
+    models._litellm_mod.api_base = ELSEWHERE
+    with pytest.raises(NotClearedError, match=r"litellm\.api_base") as excinfo:
+        models.send_prompt("hi", "sys", model="openai/gpt-5-mini", temperature=0.0)
+    assert "hunter2" not in str(excinfo.value)
+    assert calls == []
+    assert models.send_prompt("hi", "sys", model="llama-local", temperature=0.0) == "ok"
+    assert [call["api_base"] for call in calls] == ["http://localhost:8080/v1"]
+
+
+def test_strict_mode_sends_no_probe_while_litellm_has_a_global_address(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fails if the paid probe, which is a request too, goes to the global address with the host's key."""
+    asked = _fake_litellm(monkeypatch)
+    sys.modules["litellm"].api_base = ELSEWHERE  # type: ignore[attr-defined]
+    models = _llms()
+    with pytest.raises(RuntimeError, match="No candidates"):
+        models.apply_config(LLMConfig(**PAID, only_cleared_models=True))
+    assert asked == []
+
+    sys.modules["litellm"].api_base = None  # type: ignore[attr-defined]
+    models.apply_config(LLMConfig(**PAID, only_cleared_models=True))
+    assert asked == ["openai/gpt-5-mini"]
 
 
 @pytest.mark.parametrize("failures", [1, 2])
