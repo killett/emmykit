@@ -23,10 +23,17 @@ and reviewed on branch `llm-catalogue-and-policy`, which is not merged.
 - Inputs: `src/emmykit/llm/`; `model_registry/` and `old_conversation/`
   (both untracked, the owner's material — read, do not commit or edit
   without being asked).
-- **Next action:** the whole-branch review of `llm-catalogue-and-policy`,
-  then the plan for stage 2 (scores), written from design section 5.3 and
-  the rule recorded under "Cross-cutting decisions". Stages 1 and 2 are
-  released together as 0.8.0, so the branch is not released on its own.
+- **Next action:** run the whole-branch review of `llm-catalogue-and-policy`.
+  It was started on 2026-12-24 and stopped unfinished when the usage limit
+  was reached; nothing came back from it. Its brief and diff packages are in
+  the git-ignored folder
+  `.superpowers/sdd/2026-12-24-llm-catalogue-and-policy/`
+  (`final-review-brief.md`), whose `progress.md` is the execution ledger.
+  After the review: one round of fixes, copy the ledger's rulings into the
+  plan before the folder is deleted, then ask the owner how to integrate the
+  branch. Then write the plan for stage 2 (scores) from design section 5.3
+  and the rule recorded under "Cross-cutting decisions"; it is not started.
+  Stages 1 and 2 are released together as 0.8.0.
 
 ## Deferred items
 
