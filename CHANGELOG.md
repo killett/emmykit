@@ -65,6 +65,10 @@ All notable changes to `emmykit` are documented here. Format follows
 
 ### Added
 
+- A snapshot of the model catalogue ships in the package, so `LLMs` has
+  models to choose from on a first run with no network. It is derived from
+  [models.dev](https://github.com/anomalyco/models.dev), whose MIT licence
+  notice ships beside it.
 - `python -m emmykit.llm` has three commands: `refresh` updates the cached
   model catalogue (or writes a snapshot), `show` lists the chat models of the
   remote hosts and whether each is cleared, and `check` reports problems in

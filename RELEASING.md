@@ -30,23 +30,28 @@ entry is changed to match.
 
 1. Make sure everything for the release is on `main`, and the full suite passes:
    `pixi run -q python -m pytest`.
-2. Bump `__version__` in `src/emmykit/_version.py`. It is the only place the
+2. Refresh the bundled model catalogue:
+   `pixi run -q python -m emmykit.llm refresh --snapshot`, run the suite, and
+   commit as `chore: refresh the bundled model catalogue`. Change the
+   generation date in `src/emmykit/llm/data/THIRD_PARTY_NOTICES.md` in the same
+   commit.
+3. Bump `__version__` in `src/emmykit/_version.py`. It is the only place the
    number lives; hatchling reads it at build time. Rename the CHANGELOG's
    `[Unreleased]` items to `## [X.Y.Z] - YYYY-MM-DD`, leaving an empty
    `## [Unreleased]` above them. Commit both as `chore(release): X.Y.Z`.
-3. Tag it with an annotated tag: `git tag -a vX.Y.Z -m "emmykit X.Y.Z"`.
-4. Optionally check the build first: `pixi run -q python -m build`, then
+4. Tag it with an annotated tag: `git tag -a vX.Y.Z -m "emmykit X.Y.Z"`.
+5. Optionally check the build first: `pixi run -q python -m build`, then
    `uvx twine check --strict dist/*`. A local tag is cheap to delete and redo.
-5. Push `main`, then the tag: `git push origin main vX.Y.Z`. **The tag push is
+6. Push `main`, then the tag: `git push origin main vX.Y.Z`. **The tag push is
    the irreversible step.**
-6. Watch the run with `gh run watch`. The build job:
+7. Watch the run with `gh run watch`. The build job:
    - checks that the tag equals `__version__`;
    - checks that the wheel is pure Python;
    - imports the wheel with no extras installed;
    - runs `twine check --strict`.
 
    The publish job runs only after all of that passes.
-7. Check the release from outside with `scripts/smoke_pypi.sh --pypi --version
+8. Check the release from outside with `scripts/smoke_pypi.sh --pypi --version
    X.Y.Z`, and again with `--bare`. Wait a minute first, because PyPI's index is
    cached and can lag.
 

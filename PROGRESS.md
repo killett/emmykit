@@ -30,7 +30,9 @@ Read this first in every session (see `AGENTS.md`).
   the owner's review. Task 9 (selection with an unknown skill or price),
   Task 10 (taking candidates from the catalogue), Task 11 (model names and
   sending) and Task 12 (the command line, `src/emmykit/llm/__main__.py`) are
-  done; the next build task is Task 13 (bundling the snapshot).
+  done, as is Task 13 (the bundled snapshot). What remains is the owner's two
+  reviews named above (the scores ranking and the cleared policy file) and the
+  wrap-up.
 
 ## Deferred items
 
@@ -38,7 +40,7 @@ Read this first in every session (see `AGENTS.md`).
   `pixi install` on the macOS host.
 - The git pre-commit hook is not installed. Installing it from the container
   would write a container-only Python path into the bind-mounted repo.
-- `python -m build` (RELEASING.md step 4) is not in the pixi environment.
+- `python -m build` (RELEASING.md step 5) is not in the pixi environment.
 - `pyproject.toml` has no ruff or mypy configuration. `pixi run lint` reports
   about 600 findings and `pixi run format` would rewrite 68 files. Neither
   has been applied.
