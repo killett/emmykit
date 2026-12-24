@@ -20,20 +20,15 @@ and reviewed on branch `llm-catalogue-and-policy`, which is not merged.
   extras) each get their own plan. Stage 2 needs nothing more from the
   owner. Stages 3 and 4 need the fixtures from the owner's live smoke
   script.
-- Inputs: `src/emmykit/llm/`; `model_registry/` and `old_conversation/`
-  (both untracked, the owner's material — read, do not commit or edit
-  without being asked).
-- **Next action:** run the whole-branch review of `llm-catalogue-and-policy`.
-  It was started on 2026-12-24 and stopped unfinished when the usage limit
-  was reached; nothing came back from it. Its brief and diff packages are in
-  the git-ignored folder
-  `.superpowers/sdd/2026-12-24-llm-catalogue-and-policy/`
-  (`final-review-brief.md`), whose `progress.md` is the execution ledger.
-  After the review: one round of fixes, copy the ledger's rulings into the
-  plan before the folder is deleted, then ask the owner how to integrate the
-  branch. Then write the plan for stage 2 (scores) from design section 5.3
-  and the rule recorded under "Cross-cutting decisions"; it is not started.
-  Stages 1 and 2 are released together as 0.8.0.
+- Inputs: `src/emmykit/llm/`; `old_conversation/` (untracked, the owner's
+  material — read, do not commit or edit without being asked).
+- **Next action:** run the whole-branch review of `llm-catalogue-and-policy`
+  (its brief and diff packages are in the git-ignored folder
+  `.superpowers/sdd/2026-12-24-llm-catalogue-and-policy/`, whose
+  `progress.md` is the execution ledger), then one round of fixes, and copy
+  the ledger's rulings into the plan. Then write the plan for stage 2
+  (scores) from design section 5.3 and the rule recorded under
+  "Cross-cutting decisions", and carry it out on the same branch.
 
 ## Deferred items
 
@@ -113,6 +108,7 @@ Deferred by the catalogue and policy plan (stages 0 and 1):
   hosts; local models cleared only by explicit declaration; unknown price is
   not zero; stages 1 and 2 released together as 0.8.0.
 
+- **`model_registry/` and the branch (owner, 2026-12-24):** "continue. 1. delete that untracked model_registry directory. 2. stay open" — the directory is deleted, and branch `llm-catalogue-and-policy` stays open, unmerged, until stage 2 (scores) is on it.
 - **Scores rule (owner, 2026-12-24):** "I like your recommendations" — the whole reply, to five questions asked together. The recommendations it accepts for scoring: coding skill uses the narrower rule (Terminal-Bench 4.1, else DeepSWE 1.1), not the mean of three benchmarks; Epoch's "Mistral Small 3.1" counts for Mistral's current Small models (general skill 0.316); Epoch's "Mistral 5 Flash Preview" and "Nano Preview" do not count for the released models. General skill stays the percentile on Epoch's capability index. Report: `docs/superpowers/specs/2026-12-24-llm-scores-spike.md`.
 - **Cleared policy file (owner, 2026-12-24):** "I like your recommendations" — the whole reply, to five questions asked together. The recommendations it accepts for this file: add the name patterns a reviewer found missing (`chatglm`, `codeqwen`, `qwq`, `kimi`, `hunyuan`, `ernie`, and Yi written `yi_` or `yi `); keep an override of `true` able to clear a model whose host or lab is not on the allowlists (only the denied lists stop it), and say so in the file's header. The question "Are the four policy lists right as they stand?" carried no recommendation. The owner had the four lists in full in the same message and asked for no change; reading that as acceptance is Claude's interpretation, not the owner's words.
 
@@ -126,10 +122,10 @@ Deferred by the catalogue and policy plan (stages 0 and 1):
 - LiteLLM resolves to 1.73.6 in this environment (conda-forge has no
   linux-aarch64 build of recent releases). `import litellm` fetches its cost
   map from GitHub; set `LITELLM_LOCAL_MODEL_COST_MAP=True` to stay offline.
-- `model_registry/model_registry.py` is superseded by `emmykit.llm`
-  (`models_dev.py`, `refresh.py`, `policy.py` and `python -m emmykit.llm`).
-  It also cannot refresh: the Artificial Analysis endpoint it calls was
-  retired on 2026-11-04 and returns HTTP 410.
+- The owner's old `model_registry/` directory (a script, its March 2026
+  JSON and notes) was superseded by `emmykit.llm` and deleted at the owner's
+  request on 2026-12-24. It was never tracked, so git has no copy. Design
+  section 5.11 records what was carried over and how each note was answered.
 - The downloads behind the scores spike report (models.dev and Epoch AI,
   2026-12-24) are in the git-ignored scratch folder
   `.superpowers/sdd/2026-12-24-llm-catalogue-and-policy/spike-data/`. They
@@ -154,11 +150,7 @@ Deferred by the catalogue and policy plan (stages 0 and 1):
 
 ## Open questions
 
-1. Delete the untracked `model_registry/` directory? Design section 5.11
-   says to ask the owner once stage 1 is built. Nothing in it has been
-   touched and `emmykit.llm` no longer needs it. Not answered yet.
-2. How to integrate branch `llm-catalogue-and-policy`: merge it now, or
-   keep it open until stage 2 is on it. The owner's call; not answered yet.
+None open.
 
 Answered and recorded under "Cross-cutting decisions": what `cleared`
 means (lab and host), how far the public API may change, the approach,
