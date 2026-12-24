@@ -3,13 +3,19 @@
 from __future__ import annotations
 
 import json
+import os
+import socket
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import pytest
+
+from emmykit import llm
+from emmykit.llm import LLMConfig, LLMs
 from emmykit.llm.models_dev import parse_catalogue_file, validate_catalogue_file
 from emmykit.llm.policy import DEFAULT_POLICY_PATH, apply_policy, judge, load_policy
-from emmykit.llm.refresh import SNAPSHOT_PATH, load_catalogue
+from emmykit.llm.refresh import SNAPSHOT_HOSTS, SNAPSHOT_PATH, load_catalogue
 
 _MAIN_HOSTS = {"openai", "anthropic", "mistral"}
 
@@ -54,6 +60,56 @@ def test_the_snapshot_is_loadable_as_the_last_layer(tmp_path: Path) -> None:
     )
     assert cat.layer == "snapshot"
     assert _MAIN_HOSTS <= {entry.host for entry in cat.entries.values()}
+
+
+@pytest.mark.parametrize("strict", [True, False])
+def test_llms_selects_a_usable_model_from_the_snapshot(
+    strict: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fails if a first run picks a model that is not cleared or can't answer.
+
+    Without strict mode the cheapest row is a prompt-injection classifier with
+    a context of 512 tokens, so price alone must not decide.
+    """
+
+    def refuse(*args: object, **kwargs: object) -> None:
+        raise OSError("tests must not touch the network")
+
+    monkeypatch.setattr(socket.socket, "connect", refuse)
+    monkeypatch.setattr(llm, "is_internet_available", lambda: True)
+    monkeypatch.delenv("LLM_MODEL_SCORES_JSON", raising=False)
+    for variable in list(os.environ):
+        if variable.endswith(("BASE_URL", "API_BASE")):
+            monkeypatch.delenv(variable)
+    hosts = parse_catalogue_file(_snapshot(), layer="snapshot").hosts
+    assert set(hosts) == set(SNAPSHOT_HOSTS)
+    for host in hosts.values():
+        monkeypatch.setenv(host.env[0], "not-a-key")
+
+    models = LLMs()
+    models.apply_config(
+        LLMConfig(
+            only_cleared_models=strict,
+            allow_local_models=False,
+            availability_probe=False,
+            catalogue_refresh="never",
+            cache_dir=tmp_path / "empty",
+            policy_path=DEFAULT_POLICY_PATH,
+        )
+    )
+
+    assert models.describe_selection()["catalogue"]["layer"] == "snapshot"
+    chosen = models.selected
+    assert chosen is not None
+    loaded_hosts = {facts["host"] for facts in models.model_info.values()}
+    if strict:
+        assert loaded_hosts == _MAIN_HOSTS
+        assert chosen.cleared
+    else:
+        assert loaded_hosts == set(SNAPSHOT_HOSTS)
+        assert "price_unknown" not in chosen.meta
+        assert min(chosen.input_cost_per_token, chosen.output_cost_per_token) > 0
+        assert chosen.context_window >= 2_000
 
 
 def test_the_snapshot_ships_with_its_licence_notice() -> None:
