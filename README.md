@@ -4099,7 +4099,7 @@ Choose an LLM by cost, skill and availability, and send it prompts through LiteL
 
 **Public methods:** `alternative_model`, `apply_config`, `describe_selection`, `get_config`, `list_candidates`, `refresh_selection`, `register_strategy`, `send_prompt`, `tokenize`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L200)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L201)
 
 </details>
 
@@ -4116,7 +4116,7 @@ Information about a candidate Large Language Model (LLM).
 
 **Public methods:** `estimate_cost`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L124)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L125)
 
 </details>
 
@@ -4134,7 +4134,7 @@ Context passed to strategy functions; extras["config"] is the LLMConfig being se
 
 **Fields:** `tokens_in`, `tokens_out`, `min_context_tokens`, `require_local`, `require_cleared`, `extras`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L158)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L159)
 
 </details>
 
@@ -4164,7 +4164,7 @@ Enumeration of selection strategies for model selection.
 StrategyFn: TypeAlias = collections.abc.Callable[[collections.abc.Sequence[emmykit.llm.ModelInfo], emmykit.llm.SelectionContext], emmykit.llm.ModelInfo]
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L167)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L168)
 
 </details>
 

@@ -78,6 +78,7 @@ class LLMConfig:
     # Selection knobs
     selection_strategy: SelectionStrategy | str = SelectionStrategy.CHEAPEST
     min_context_tokens:                     int =    0
+    # A model whose context window is known to be too small for both is left out.
     assumed_prompt_tokens:                  int = 1000
     assumed_output_tokens:                  int = 1000
 
@@ -545,7 +546,7 @@ class LLMs:
             raise RuntimeError(
                 "No candidates available after filtering. "
                 f"candidates={len(raw_candidates)}; reasons_sample={sample}. "
-                "Check allow_local_models, min_context_tokens, candidate_models, and provider availability."
+                "Check allow_local_models, min_context_tokens, assumed_prompt_tokens, assumed_output_tokens, candidate_models, and provider availability."
             )
         return eff, ctx, reasons_map
 
@@ -1221,12 +1222,15 @@ class LLMs:
         """Filter by availability, context, and optional locality. Return filtered list and reasons per model name."""
         filtered:     list[ModelInfo] = []
         reasons: dict[str, list[str]] = {}
+        assumed = ctx.tokens_in + ctx.tokens_out
         for mi in candidates:
             r: list[str] = []
             if not mi.available:
                 r.append("provider_not_available")
-            if mi.context_window < ctx.min_context_tokens:
-                r.append(f"context_too_small({mi.context_window}<{ctx.min_context_tokens})")
+            # An unknown window (0) fails only a minimum that was asked for.
+            needed = max(ctx.min_context_tokens, assumed) if mi.context_window else ctx.min_context_tokens
+            if mi.context_window < needed:
+                r.append(f"context_too_small({mi.context_window}<{needed})")
             if ctx.require_local and not mi.is_local:
                 r.append("requires_local")
             if ctx.require_cleared and not mi.cleared:

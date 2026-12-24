@@ -448,6 +448,28 @@ def test_an_unknown_context_is_zero_and_fails_any_minimum() -> None:
     assert "openai/gpt-5-mini" not in {mi.name for mi in models.list_candidates()}
 
 
+@pytest.mark.parametrize(("context", "minimum", "reason"), [
+    (512, 0, "context_too_small(512<2500)"),
+    (2499, 0, "context_too_small(2499<2500)"),
+    (2500, 0, None),
+    (None, 0, None),                                  # unknown is not too small for the assumed request
+    (512, 1000, "context_too_small(512<2500)"),       # one reason, not two
+    (2600, 3000, "context_too_small(2600<3000)"),
+])
+def test_a_candidate_must_be_able_to_hold_the_assumed_request(
+    context: int | None, minimum: int, reason: str | None
+) -> None:
+    """Fails if a tiny classifier wins by its price, or an unknown context rules a model out."""
+    cat = sample_catalogue()
+    row = replace(cat.entries["openai/gpt-5-mini"], model_id="tiny", context=context, price_input=1e-9, price_output=1e-9)
+    models = LLMs(catalogue=cat.extended([], [row]))
+    config = LLMConfig(**CONFIG, assumed_prompt_tokens=1500, assumed_output_tokens=1000, min_context_tokens=minimum)
+    models.apply_config(config)
+    _, reasons = models.alternative_model(strategy="cheapest", return_reasons=True)
+    assert reasons["openai/tiny"] == ([] if reason is None else [reason])
+    assert models.model == ("openai/tiny" if reason is None else "openai/gpt-5-mini")
+
+
 @pytest.mark.parametrize("setting", [
     {"model_filter": "openai/gpt-4o"},
     {"candidate_models": ["openai/gpt-4o"]},
@@ -1431,7 +1453,7 @@ def test_a_mapped_host_uses_its_litellm_prefix(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setenv("GEMINI_API_KEY", "k")
     host = HostInfo(id="google", name="Google", env=("GEMINI_API_KEY",))
     row = CatalogueEntry(host="google", model_id="gemini-x", display_name="Gemini X",
-                         context=1000, price_input=1e-6, price_output=1e-6)
+                         context=100_000, price_input=1e-6, price_output=1e-6)
     models = LLMs(catalogue=sample_catalogue().extended([host], [row]))
     models.apply_config(LLMConfig(**LENIENT, rate_throttle=False, hosts="google"))
     calls = _capture(monkeypatch, models)
