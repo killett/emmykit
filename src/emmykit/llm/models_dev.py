@@ -204,19 +204,36 @@ _REQUIRED_FIELDS: Final = (
 )
 
 
-def _check_required_host(host_id: str, models: Mapping[str, Any]) -> None:
-    """Reject a required host that is empty or has lost a field from its rows.
+def _host_rows(data: Mapping[str, Any], host_id: str) -> Mapping[str, Any]:
+    """Return a host's rows in a catalogue file.
+
+    Args:
+        data: The file.
+        host_id: The host.
+
+    Returns:
+        The rows, by model id.
+
+    Raises:
+        CatalogueDataError: The host is missing or has no rows.
+    """
+    models = _mapping(_mapping(data["hosts"].get(host_id)).get("models"))
+    if not models:
+        raise CatalogueDataError(f"Catalogue has no models for host {host_id!r}")
+    return models
+
+
+def _check_completeness(host_id: str, models: Mapping[str, Any]) -> None:
+    """Reject a host that has lost a field from its rows.
 
     Args:
         host_id: The host, for the error message.
         models: The host's rows in the file format.
 
     Raises:
-        CatalogueDataError: There are no rows, or fewer than half of them have
-            a usable context, both prices, or text output.
+        CatalogueDataError: Fewer than half of the rows have a usable context,
+            both prices, or text output.
     """
-    if not models:
-        raise CatalogueDataError(f"Catalogue has no models for host {host_id!r}")
     for label, is_usable in _REQUIRED_FIELDS:
         usable = sum(is_usable(_mapping(row)) for row in models.values())
         if usable * 2 < len(models):
@@ -231,20 +248,24 @@ def validate_catalogue_file(
     *,
     previous: Mapping[str, Any] | None = None,
     required_hosts: Collection[str] = REQUIRED_HOSTS,
+    present_hosts: Collection[str] = (),
 ) -> None:
     """Check that a catalogue file is fit to replace the one in use.
 
     Args:
         data: The file to check.
         previous: The file it would replace, if any.
-        required_hosts: Hosts that must be present with at least one model.
+        required_hosts: Hosts that must be present, with at least half of
+            their rows complete.
+        present_hosts: Hosts that must be present with at least one row,
+            complete or not.
 
     Raises:
         CatalogueDataError: The format is not ``FORMAT_VERSION``, ``hosts`` or
             ``family_labs`` is not a mapping, ``family_labs`` is empty, a
-            required host is missing or empty, fewer than half of a required
-            host's rows have a usable context, both prices or text output, or
-            there are fewer than half the rows of ``previous``.
+            required or present host is missing or empty, fewer than half of a
+            required host's rows have a usable context, both prices or text
+            output, or there are fewer than half the rows of ``previous``.
     """
     version = data.get("format")
     if version != FORMAT_VERSION:
@@ -255,8 +276,9 @@ def validate_catalogue_file(
     if not data["family_labs"]:
         raise CatalogueDataError("Catalogue 'family_labs' is empty")
     for host_id in required_hosts:
-        models = _mapping(_mapping(data["hosts"].get(host_id)).get("models"))
-        _check_required_host(host_id, models)
+        _check_completeness(host_id, _host_rows(data, host_id))
+    for host_id in present_hosts:
+        _host_rows(data, host_id)
     if previous is not None:
         rows, previous_rows = _row_count(data), _row_count(previous)
         if rows * 2 < previous_rows:

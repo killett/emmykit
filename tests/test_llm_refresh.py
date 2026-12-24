@@ -27,6 +27,7 @@ from emmykit.llm.refresh import (
     LOCK_FILENAME,
     MODELS_DEV_URL,
     REFRESH_RETRY_AFTER,
+    SNAPSHOT_HOSTS,
     SNAPSHOT_PATH,
     FetchResult,
     default_cache_dir,
@@ -637,6 +638,61 @@ def test_write_snapshot_raises_when_the_download_fails(
     with pytest.raises(error):
         write_snapshot(dest, now=NOW, hosts=["openai"], fetch=_Fetch(result))
     assert dest.read_text() == "previous"
+
+
+def _snapshot_sample() -> dict[str, Any]:
+    """The sample with a row on every host that a snapshot holds."""
+    sample = models_dev_sample()
+    for host_id in SNAPSHOT_HOSTS:
+        sample.setdefault(host_id, {**sample["mistral"], "id": host_id})
+    return sample
+
+
+def _without_prices(host: dict[str, Any]) -> dict[str, Any]:
+    """Copy a models.dev host whose models have no prices."""
+    models = {
+        key: {field: value for field, value in row.items() if field != "cost"}
+        for key, row in host["models"].items()
+    }
+    return {**host, "models": models}
+
+
+def test_write_snapshot_accepts_incomplete_rows_on_a_host_that_is_not_required(
+    tmp_path: Path,
+) -> None:
+    """Fails if unpriced image models on Groq can block a release."""
+    sample = _snapshot_sample()
+    sample["groq"] = _without_prices(sample["groq"])
+    dest = tmp_path / "s.json"
+    write_snapshot(dest, now=NOW, fetch=_Fetch(FetchResult(200, _body(sample))))
+    assert set(json.loads(dest.read_text())["hosts"]) == set(SNAPSHOT_HOSTS)
+
+
+def test_write_snapshot_refuses_incomplete_rows_on_a_required_host(
+    tmp_path: Path,
+) -> None:
+    """Fails if a main host may lose its prices in a release."""
+    sample = _snapshot_sample()
+    sample["mistral"] = _without_prices(sample["mistral"])
+    fetch = _Fetch(FetchResult(200, _body(sample)))
+    with pytest.raises(CatalogueDataError, match="'mistral' has both prices on only 0"):
+        write_snapshot(tmp_path / "s.json", now=NOW, fetch=fetch)
+
+
+@pytest.mark.parametrize("models", [None, {}], ids=["missing", "empty"])
+def test_write_snapshot_refuses_a_host_without_rows(
+    tmp_path: Path, models: dict[str, Any] | None
+) -> None:
+    """Fails if a host can drop out of the snapshot unnoticed."""
+    sample = _snapshot_sample()
+    if models is None:
+        del sample["groq"]
+    else:
+        sample["groq"]["models"] = models
+    fetch = _Fetch(FetchResult(200, _body(sample)))
+    with pytest.raises(CatalogueDataError, match="no models for host 'groq'"):
+        write_snapshot(tmp_path / "s.json", now=NOW, fetch=fetch)
+    assert not (tmp_path / "s.json").exists()
 
 
 def test_default_cache_dir_honours_the_override(

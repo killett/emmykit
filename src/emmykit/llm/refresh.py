@@ -24,6 +24,7 @@ from typing import Any, Final
 from emmykit.file_io import _replace_atomically
 from emmykit.llm.catalogue import DEFAULT_HOSTS, Catalogue
 from emmykit.llm.models_dev import (
+    REQUIRED_HOSTS,
     CatalogueDataError,
     parse_catalogue_file,
     reduce_models_dev,
@@ -445,7 +446,8 @@ def write_snapshot(
     Args:
         dest: The file to write.
         now: Time to record as the fetch time.
-        hosts: Hosts to keep; each must be present and complete.
+        hosts: Hosts to keep. Each must have at least one row, and those in
+            ``REQUIRED_HOSTS`` must be at least half complete.
         fetch: Downloads the document.
 
     Raises:
@@ -456,6 +458,10 @@ def write_snapshot(
     data = reduce_models_dev(
         _decode_download(result), fetched_at=now, etag=result.etag, hosts=hosts
     )
-    validate_catalogue_file(data, required_hosts=hosts)
+    validate_catalogue_file(
+        data,
+        required_hosts=[host for host in hosts if host in REQUIRED_HOSTS],
+        present_hosts=hosts,
+    )
     dest.parent.mkdir(parents=True, exist_ok=True)
     _write_file(dest, data)
