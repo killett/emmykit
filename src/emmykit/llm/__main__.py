@@ -242,6 +242,15 @@ def _check(
         for key in unknown_override_hosts(policy, everything.hosts)
     ]
     problems += [f"unclassified lab: {lab}" for lab in unclassified_labs(view, policy)]
+    # Strict mode no longer offers these, though nobody refused them.
+    problems += [
+        f"lab unknown: {name}"
+        for name, entry in sorted(view.entries.items())
+        if entry.lab is None
+        and not entry.is_deprecated
+        and entry.host in policy.cleared_hosts
+        and name not in policy.overrides
+    ]
     problems += [
         f"redirected host: {host_id} ({', '.join(variables)} is set)"
         for host_id, host in sorted(view.hosts.items())

@@ -15,8 +15,13 @@ from emmykit.llm import LLMConfig
 from emmykit.llm import __main__ as cli
 from emmykit.llm.__main__ import main
 from emmykit.llm.catalogue import Catalogue, HostInfo
-from emmykit.llm.models_dev import CatalogueDataError
-from emmykit.llm.refresh import CACHE_FILENAME, SNAPSHOT_HOSTS, FetchResult
+from emmykit.llm.models_dev import CatalogueDataError, parse_catalogue_file
+from emmykit.llm.refresh import (
+    CACHE_FILENAME,
+    SNAPSHOT_HOSTS,
+    SNAPSHOT_PATH,
+    FetchResult,
+)
 from tests._llm_samples import FETCHED, models_dev_sample, sample_catalogue
 
 ENV = {"OPENAI_API_KEY": "k", "MISTRAL_API_KEY": "k"}
@@ -431,6 +436,60 @@ def test_check_knows_hosts_that_have_no_credentials(
     )
 
     assert code == 0, capsys.readouterr()
+
+
+def test_check_reports_a_current_model_that_has_lost_its_lab(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Fails if a model that strict mode silently stopped offering passes the check.
+
+    Only that one is a problem: the others are deprecated, not for chat, settled
+    by an override, or on a host that is not cleared anyway.
+    """
+    catalogue = sample_catalogue()
+    row = replace(catalogue.entries["openai/gpt-6-sol"], lab=None)
+    catalogue = catalogue.extended(
+        [],
+        [
+            replace(row, model_id="zz-lost"),
+            replace(row, model_id="zz-old", status="deprecated"),
+            replace(row, model_id="zz-embedding", type="embedding"),
+            replace(row, model_id="zz-allowed"),
+            replace(row, model_id="zz-refused"),
+            replace(row, model_id="zz-elsewhere", host="mistral"),
+        ],
+    )
+    policy = tmp_path / "policy.toml"
+    policy.write_text(
+        'cleared_hosts = ["openai"]\n'
+        'cleared_labs = ["openai", "mistral", "deepseek", "zhipuai"]\n'
+        '[overrides]\n"openai/zz-allowed" = true\n"openai/zz-refused" = false\n'
+    )
+
+    code = main(
+        ["check", "--policy", str(policy)], catalogue=catalogue, environ=ENV, now=NOW
+    )
+
+    assert code == 1
+    assert capsys.readouterr().out.splitlines()[1:] == ["lab unknown: openai/zz-lost"]
+
+
+def test_check_is_ok_on_the_bundled_snapshot(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Fails if the shipped data has a problem on the three hosts of the policy."""
+    data = json.loads(SNAPSHOT_PATH.read_text(encoding="utf-8"))
+    catalogue = parse_catalogue_file(data, layer="snapshot")
+    assert catalogue.fetched_at is not None
+    environ = {**ENV, "ANTHROPIC_API_KEY": "k"}
+
+    code = main(
+        ["check"], catalogue=catalogue, environ=environ, now=catalogue.fetched_at
+    )
+
+    out = capsys.readouterr().out.splitlines()
+    assert (code, out[1:]) == (0, ["ok"])
+    assert out[0].endswith("models on anthropic, mistral, openai")
 
 
 def test_check_reports_hosts_in_view_that_variables_redirect(
