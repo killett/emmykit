@@ -15,6 +15,10 @@ stays open, unmerged, until stage 2 is on it (the owner's decision).
 - Plan for stages 0 and 1 and the scores spike, all 15 tasks done:
   `docs/superpowers/plans/2026-12-24-llm-catalogue-and-policy.md`.
   Its last section lists every ruling made while it was carried out.
+  The whole-branch review itself (`final-review-findings.md`,
+  `fix-wave-rereview.md`) and the execution ledger are in the git-ignored
+  folder `.superpowers/sdd/2026-12-24-llm-catalogue-and-policy/`; delete
+  that folder once the branch is merged.
 - Scores spike report, with the rule the owner accepted:
   `docs/superpowers/specs/2026-12-24-llm-scores-spike.md`.
 - Plan for stage 2 (scores), written 2026-12-24, not started:
