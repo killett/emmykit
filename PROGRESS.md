@@ -22,8 +22,9 @@ Read this first in every session (see `AGENTS.md`).
   (`docs/superpowers/specs/2026-12-24-llm-scores-spike.md`) is ready for the
   owner's review (Task 2, an owner gate). Task 3 (the catalogue data model,
   `src/emmykit/llm/catalogue.py`) and Task 4 (reading models.dev data,
-  `src/emmykit/llm/models_dev.py`) are done; the next build task is Task 5
-  (cache layers and refresh). Task 8 (local endpoints,
+  `src/emmykit/llm/models_dev.py`) are done, as is Task 5 (cache layers and
+  refresh, `src/emmykit/llm/refresh.py`); the next build task is Task 6 (the
+  cleared policy). Task 8 (local endpoints,
   `src/emmykit/llm/local.py`) is also done. The other owner gate is the cleared
   policy file (Task 7).
 
