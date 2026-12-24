@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import io
-from collections.abc import Callable
+import logging
+from collections.abc import Callable, Mapping
 from http.client import IncompleteRead
 from typing import Any
 from unittest.mock import patch
 from urllib.error import HTTPError, URLError
+from urllib.request import HTTPRedirectHandler
 
 import pytest
 
@@ -40,19 +42,24 @@ class _Get:
         self.answer = answer
         self.seen: list[str] = []
         self.timeouts: list[float] = []
+        self.headers: list[Mapping[str, str] | None] = []
 
-    def __call__(self, url: str, timeout: float) -> Any:
+    def __call__(
+        self, url: str, timeout: float, headers: Mapping[str, str] | None
+    ) -> Any:
         """Record the request and return the answer.
 
         Args:
             url: Requested URL.
             timeout: Requested timeout in seconds.
+            headers: Requested extra headers.
 
         Returns:
             The stored answer.
         """
         self.seen.append(url)
         self.timeouts.append(timeout)
+        self.headers.append(headers)
         return self.answer
 
 
@@ -225,3 +232,68 @@ def test_the_api_key_stays_out_of_the_repr() -> None:
     endpoint = LocalEndpoint(name="x", base_url="http://x", api_key="sk-secret")
     assert "sk-secret" not in repr(endpoint)
     assert endpoint.api_key == "sk-secret"
+
+
+@pytest.mark.parametrize(
+    ("api_key", "headers"),
+    [("secret", {"Authorization": "Bearer secret"}), (None, None), ("", None)],
+)
+def test_discovery_authenticates_only_with_a_key(
+    api_key: str | None, headers: dict[str, str] | None
+) -> None:
+    """Fails if the key is not sent, or a keyless endpoint sends a header."""
+    get = _Get(None)
+    discover_local(
+        LocalEndpoint(name="x", base_url="http://x", api_key=api_key), get_json=get
+    )
+    assert get.headers == [headers]
+
+
+def test_the_request_carries_the_given_headers() -> None:
+    """Fails if headers are accepted but never put on the request."""
+    with patch("urllib.request.urlopen", return_value=io.BytesIO(b"{}")) as urlopen:
+        assert http_get_json("http://x", 1.0, {"Authorization": "Bearer k"}) == {}
+    request = urlopen.call_args.args[0]
+    assert request.get_header("Authorization") == "Bearer k"
+    assert request.get_header("Accept") == "application/json"
+
+
+def test_a_redirect_does_not_carry_the_key_elsewhere() -> None:
+    """Fails if urllib would forward the Authorization header to another host."""
+    with patch("urllib.request.urlopen", return_value=io.BytesIO(b"{}")) as urlopen:
+        http_get_json("http://x", 1.0, {"Authorization": "Bearer k"})
+    followed = HTTPRedirectHandler().redirect_request(
+        urlopen.call_args.args[0],
+        None,  # type: ignore[arg-type]
+        302,
+        "Found",
+        {},  # type: ignore[arg-type]
+        "http://elsewhere/",
+    )
+    assert followed is not None
+    assert followed.get_header("Authorization") is None
+
+
+def test_a_rejected_key_is_not_logged(caplog: pytest.LogCaptureFixture) -> None:
+    """Fails if an error message quoting the header value reaches the log."""
+    # A trailing newline makes http.client raise ValueError quoting the header,
+    # before any connection is opened to the discard port.
+    caplog.set_level(logging.DEBUG)
+    endpoint = LocalEndpoint(
+        name="x", base_url="http://127.0.0.1:9", api_key="sk-secret\n"
+    )
+    assert discover_local(endpoint)[1] == []
+    assert "ValueError" in caplog.text
+    assert "sk-secret" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    "base_url",
+    ["http://h:8080", "http://h:8080/", "http://h:8080/v1", "http://h:8080/v1/"],
+)
+def test_a_trailing_v1_is_not_doubled(base_url: str) -> None:
+    """Fails if a base URL given with ``/v1`` asks for ``/v1/v1/models``."""
+    get = _Get(None)
+    host, _ = discover_local(LocalEndpoint(name="x", base_url=base_url), get_json=get)
+    assert get.seen == ["http://h:8080/v1/models"]
+    assert host.api == "http://h:8080/v1"

@@ -27,7 +27,7 @@ class LocalEndpoint:
 
     Attributes:
         name: Short token naming the server; no ``/`` or ``:``.
-        base_url: Server URL, without ``/v1``.
+        base_url: Server URL; a trailing ``/v1`` is optional.
         models: Lab for each served model id that the user declares.
         api_key: Key the server expects, if any.
     """
@@ -55,22 +55,29 @@ class LocalEndpoint:
         return f"local:{self.name}"
 
 
-def http_get_json(url: str, timeout: float) -> Any | None:
+def http_get_json(
+    url: str, timeout: float, headers: Mapping[str, str] | None = None
+) -> Any | None:
     """Fetch a URL and parse the body as JSON.
 
     Args:
         url: Address to GET.
         timeout: Seconds to wait for the server.
+        headers: Extra request headers.
 
     Returns:
         The parsed JSON, or ``None`` on any network or parse failure.
     """
     try:
         req = request.Request(url, headers={"Accept": "application/json"})
+        for key, value in (headers or {}).items():
+            # Unredirected, so a redirect cannot take a key to another host.
+            req.add_unredirected_header(key, value)
         with request.urlopen(req, timeout=timeout) as resp:
             return json.loads(resp.read().decode(DEFAULT_ENCODING))
     except (OSError, HTTPException, ValueError, RecursionError) as error:
-        _log.debug("http_get_json failed for %s: %s", url, error)
+        # The type only: an error message can quote a header, and so the key.
+        _log.debug("http_get_json failed for %s: %s", url, type(error).__name__)
         return None
 
 
@@ -131,7 +138,9 @@ def _row(
 def discover_local(
     endpoint: LocalEndpoint,
     *,
-    get_json: Callable[[str, float], Any | None] = http_get_json,
+    get_json: Callable[
+        [str, float, Mapping[str, str] | None], Any | None
+    ] = http_get_json,
     timeout: float = 2.0,
 ) -> tuple[HostInfo, list[CatalogueEntry]]:
     """Ask a local server what it serves.
@@ -145,7 +154,8 @@ def discover_local(
         The host, and one row per served model. The list is empty when the
         server cannot be reached or its answer is not understood.
     """
-    api = f"{endpoint.base_url.rstrip('/')}/v1"
+    base = endpoint.base_url.rstrip("/").removesuffix("/v1").rstrip("/")
+    api = f"{base}/v1"
     host = HostInfo(
         id=endpoint.host_id,
         name=endpoint.name,
@@ -153,7 +163,10 @@ def discover_local(
         openai_compatible=True,
         is_local=True,
     )
-    answer = get_json(f"{api}/models", timeout)
+    headers = (
+        {"Authorization": f"Bearer {endpoint.api_key}"} if endpoint.api_key else None
+    )
+    answer = get_json(f"{api}/models", timeout, headers)
     data = answer.get("data") if isinstance(answer, Mapping) else None
     if not isinstance(data, list):
         return host, []
