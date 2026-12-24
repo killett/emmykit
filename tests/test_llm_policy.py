@@ -20,6 +20,7 @@ from emmykit.llm.policy import (
     judge,
     load_policy,
     unclassified_labs,
+    unmatched_overrides,
 )
 from tests._llm_samples import sample_catalogue
 
@@ -328,7 +329,7 @@ def test_the_packaged_file_is_the_default_and_is_logged(
 ) -> None:
     """Fails if another file is the default or the source is not reported."""
     with caplog.at_level(logging.INFO):
-        policy = load_policy(environ={POLICY_ENV: ""})
+        policy = load_policy(environ={})
     assert policy.source == str(DEFAULT_POLICY_PATH)
     assert str(DEFAULT_POLICY_PATH) in caplog.text
 
@@ -431,3 +432,162 @@ def test_strict_mode_logs_the_count_even_when_it_raises(
     with caplog.at_level(logging.INFO), pytest.raises(PolicyConflictError):
         apply_policy(_conflicting(), _policy(), strict=True)
     assert "2 uncleared model(s) left out by the cleared policy" in caplog.text
+
+
+def _openai_row(model_id: str, lab: str = "openai") -> CatalogueEntry:
+    """A remote row on the openai host."""
+    return CatalogueEntry(host="openai", model_id=model_id, display_name="m", lab=lab)
+
+
+def _local_row() -> CatalogueEntry:
+    """A local row with a cleared lab."""
+    return CatalogueEntry(
+        host="local:llamacpp",
+        model_id="m",
+        display_name="m",
+        is_local=True,
+        lab="meta",
+    )
+
+
+@pytest.mark.parametrize("key", ["gpt-6-sol", "/m", "openai/", "", "local/m"])
+def test_a_malformed_override_key_is_rejected(tmp_path: Path, key: str) -> None:
+    """Fails if a key that can never match a row is accepted in silence."""
+    path = _write(tmp_path, f'[overrides]\n"{key}" = false\n')
+    with pytest.raises(PolicyError) as caught:
+        load_policy(path)
+    assert str(path) in str(caught.value)
+    assert repr(key) in str(caught.value)
+
+
+def test_the_local_override_error_gives_the_right_form(tmp_path: Path) -> None:
+    """Fails if the message does not say how to name a local row."""
+    path = _write(tmp_path, '[overrides]\n"local/m" = false\n')
+    with pytest.raises(PolicyError, match="local:<endpoint name>/<served id>"):
+        load_policy(path)
+
+
+def test_a_model_id_containing_a_slash_is_a_valid_override(tmp_path: Path) -> None:
+    """Fails if the key is split at any slash but the first."""
+    path = _write(tmp_path, '[overrides]\n"local:vllm/meta/llama" = false\n')
+    assert load_policy(path).overrides == {"local:vllm/meta/llama": False}
+
+
+def test_unmatched_overrides_are_only_those_on_hosts_with_rows() -> None:
+    """Fails if a typo is missed, or a real row or an absent host is reported."""
+    policy = _policy(
+        overrides={
+            "openai/GPT-6-sol": False,
+            "openai/absent": True,
+            "openai/gpt-6-sol": False,
+            "mistral/anything": False,
+            "local:llamacpp/n": False,
+        }
+    )
+    cat = _catalogue(_openai_row("gpt-6-sol"), _local_row())
+    assert unmatched_overrides(cat, policy) == [
+        "local:llamacpp/n",
+        "openai/GPT-6-sol",
+        "openai/absent",
+    ]
+
+
+def test_strict_mode_raises_on_an_unmatched_override_with_other_conflicts() -> None:
+    """Fails if a mistyped refusal lets the model through in silence."""
+    policy = _policy(overrides={"openai/GPT-6-sol": False})
+    cat = _catalogue(_openai_row("gpt-6-sol"), _openai_row("deepseek-a"))
+    with pytest.raises(PolicyConflictError) as caught:
+        apply_policy(cat, policy, strict=True)
+    message = str(caught.value)
+    assert (
+        "openai/GPT-6-sol: names no model on host 'openai'; "
+        "correct the spelling or remove it"
+    ) in message
+    assert "openai/deepseek-a" in message
+
+
+def test_strict_mode_raises_on_an_unmatched_override_alone() -> None:
+    """Fails if unmatched overrides only matter when something else conflicts."""
+    policy = _policy(overrides={"openai/typo": False})
+    with pytest.raises(PolicyConflictError, match="openai/typo"):
+        apply_policy(_catalogue(_openai_row("m")), policy, strict=True)
+
+
+def test_lenient_mode_warns_once_per_unmatched_override(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Fails if lenient mode is silent about a typo, repeats it, or raises."""
+    policy = _policy(overrides={"openai/a": False, "openai/b": True})
+    with caplog.at_level(logging.WARNING):
+        cat, _ = apply_policy(_catalogue(_openai_row("m")), policy, strict=False)
+    warnings = [r.getMessage() for r in caplog.records]
+    assert len(warnings) == 2
+    assert "openai/a: names no model on host 'openai'" in warnings[0]
+    assert "openai/b: names no model on host 'openai'" in warnings[1]
+    assert set(cat.entries) == {"openai/m"}
+
+
+@pytest.mark.parametrize(
+    ("text", "key", "item"),
+    [
+        ('denied_name_patterns = ["qwen "]', "denied_name_patterns", "qwen "),
+        ('denied_labs = [" meta"]', "denied_labs", " meta"),
+        ('cleared_labs = [""]', "cleared_labs", ""),
+        ('denied_name_patterns = [""]', "denied_name_patterns", ""),
+        ('cleared_hosts = ["openai\\t"]', "cleared_hosts", "openai\t"),
+    ],
+)
+def test_an_empty_or_padded_item_is_rejected(
+    tmp_path: Path, text: str, key: str, item: str
+) -> None:
+    """Fails if a stray space silently disables an entry."""
+    path = _write(tmp_path, text)
+    with pytest.raises(PolicyError) as caught:
+        load_policy(path)
+    message = str(caught.value)
+    assert str(path) in message
+    assert key in message
+    assert repr(item) in message
+
+
+def test_a_remote_host_called_local_is_not_cleared() -> None:
+    """Fails if the "local" token clears a server that is not local."""
+    entry = CatalogueEntry(host="local", model_id="m", display_name="m", lab="meta")
+    assert judge(entry, POLICY).reason == "host not cleared"
+
+
+@pytest.mark.parametrize(
+    "model_id",
+    ["yi\u2011large", "yi\u2013large", "\uff51wen-3"],
+    ids=["non-breaking-hyphen", "en-dash", "fullwidth-q"],
+)
+def test_look_alike_characters_do_not_evade_a_pattern(model_id: str) -> None:
+    """Fails if Unicode variants of a denied name are matched literally."""
+    assert judge(_openai_row(model_id), POLICY).reason == "denied name pattern"
+
+
+def test_denied_entries_are_normalized_when_loaded(tmp_path: Path) -> None:
+    """Fails if a look-alike typed into the policy file never matches."""
+    path = _write(
+        tmp_path,
+        'denied_labs = ["01\u2011AI"]\ndenied_name_patterns = ["\uff31wen"]\n',
+    )
+    policy = load_policy(path)
+    assert (policy.denied_labs, policy.denied_name_patterns) == (
+        frozenset({"01-ai"}),
+        ("qwen",),
+    )
+
+
+def test_a_lab_in_both_lists_by_look_alike_is_an_error(tmp_path: Path) -> None:
+    """Fails if the both-lists check compares unnormalized text."""
+    path = _write(tmp_path, 'cleared_labs = ["01-ai"]\ndenied_labs = ["01\u2011ai"]\n')
+    with pytest.raises(PolicyError, match="both cleared and denied"):
+        load_policy(path)
+
+
+@pytest.mark.parametrize("value", ["", "   "])
+def test_a_blank_environment_variable_is_an_error(value: str) -> None:
+    """Fails if an unexpanded shell variable silently selects the packaged file."""
+    with pytest.raises(PolicyError, match="EMMYKIT_LLM_POLICY is set but empty"):
+        load_policy(environ={POLICY_ENV: value})
