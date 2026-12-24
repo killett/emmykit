@@ -18,21 +18,17 @@ Read this first in every session (see `AGENTS.md`).
 - Inputs: `src/emmykit/llm/__init__.py`; `model_registry/` and `old_conversation/`
   (both untracked, the owner's material — read, do not commit or edit
   without being asked).
-- **Next action:** the scores spike report
-  (`docs/superpowers/specs/2026-12-24-llm-scores-spike.md`) is ready for the
-  owner's review (Task 2, an owner gate). Task 3 (the catalogue data model,
-  `src/emmykit/llm/catalogue.py`) and Task 4 (reading models.dev data,
-  `src/emmykit/llm/models_dev.py`) are done, as is Task 5 (cache layers and
-  refresh, `src/emmykit/llm/refresh.py`); Task 6 (the cleared policy,
-  `src/emmykit/llm/policy.py`) is done. Task 8 (local endpoints,
-  `src/emmykit/llm/local.py`) is also done. The other owner gate is the cleared
-  policy file (Task 7): `src/emmykit/llm/data/cleared_policy.toml` now awaits
-  the owner's review. Task 9 (selection with an unknown skill or price),
-  Task 10 (taking candidates from the catalogue), Task 11 (model names and
-  sending) and Task 12 (the command line, `src/emmykit/llm/__main__.py`) are
-  done, as is Task 13 (the bundled snapshot). What remains is the owner's two
-  reviews named above (the scores ranking and the cleared policy file) and the
-  wrap-up.
+- **Next action:** two owner reviews, asked on 2026-12-24 and awaiting
+  replies. (1) Task 7: the cleared policy file
+  `src/emmykit/llm/data/cleared_policy.toml` (its four lists; whether to add
+  the name patterns a reviewer found missing; whether an override of `true`
+  should bypass the allowlists). (2) Task 2: the scores report
+  `docs/superpowers/specs/2026-12-24-llm-scores-spike.md` (which coding rule;
+  three Mistral aliases). Record each reply under "Cross-cutting decisions"
+  on a line starting `- **Cleared policy file (owner,` or
+  `- **Scores rule (owner,`. Then Task 14 (wrap-up), the whole-branch review,
+  and the plan for stage 2. All twelve build tasks of the plan are done and
+  reviewed; the work is on branch `llm-catalogue-and-policy`, not merged.
 
 ## Deferred items
 

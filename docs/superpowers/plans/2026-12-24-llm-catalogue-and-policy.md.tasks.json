@@ -118,7 +118,7 @@
     {
       "id": 13,
       "subject": "Task 13: Bundle the snapshot",
-      "status": "pending",
+      "status": "completed",
       "description": "**Goal:** The package ships a current catalogue snapshot with its licence notice, the release procedure refreshes it, and tests guard it.\n\n**Files:**\n- Create: `src/emmykit/llm/data/catalogue_snapshot.json` (generated)\n- Create: `src/emmykit/llm/data/THIRD_PARTY_NOTICES.md`\n- Create: `tests/test_llm_snapshot.py`\n- Modify: `RELEASING.md`, `CHANGELOG.md`, `README.md`\n\n**Acceptance Criteria:**\n- [ ] The snapshot passes `validate_catalogue_file` and contains at least `openai`, `anthropic` and `mistral`.\n- [ ] Under the packaged policy in strict mode, every surviving snapshot row has an allowlisted host and lab and matches no denied pattern. If `apply_policy` raises `PolicyConflictError` on the real data, stop and report the conflicting rows to the owner; do not weaken the policy or the test.\n- [ ] `THIRD_PARTY_NOTICES.md` carries models.dev's copyright line and full MIT permission text, copied from its repository's `LICENSE`.\n- [ ] A wheel built from the tree contains all three files under `emmykit/llm/data/`.\n- [ ] `RELEASING.md` has a step, before the version bump, to regenerate the snapshot and run the suite.\n- [ ] The snapshot is under 500 KB (the pre-commit limit).\n\n**Verify:** `pixi run -q python -m pytest tests/test_llm_snapshot.py -q -p no:cacheprovider` → all pass; `uv build --wheel --out-dir \"$W\" . && pixi run -q python -m zipfile -l \"$W\"/*.whl | rg \"llm/data/\"` → three lines.\n\n```json:metadata\n{\"files\": [\"CHANGELOG.md\", \"README.md\", \"RELEASING.md\", \"src/emmykit/llm/data/THIRD_PARTY_NOTICES.md\", \"src/emmykit/llm/data/catalogue_snapshot.json\", \"tests/test_llm_snapshot.py\"], \"verifyCommand\": \"pixi run -q python -m pytest tests/test_llm_snapshot.py -q -p no:cacheprovider\", \"acceptanceCriteria\": [\"The snapshot passes `validate_catalogue_file` and contains at least `openai`, `anthropic` and `mistral`.\", \"Under the packaged policy in strict mode, every surviving snapshot row has an allowlisted host and lab and matches no denied pattern. If `apply_policy` raises `PolicyConflictError` on the real data, stop and report the conflicting rows to the owner; do not weaken the policy or the test.\", \"`THIRD_PARTY_NOTICES.md` carries models.dev's copyright line and full MIT permission text, copied from its repository's `LICENSE`.\", \"A wheel built from the tree contains all three files under `emmykit/llm/data/`.\", \"`RELEASING.md` has a step, before the version bump, to regenerate the snapshot and run the suite.\", \"The snapshot is under 500 KB (the pre-commit limit).\"], \"modelTier\": \"standard\"}\n```",
       "blockedBy": [
         12
@@ -135,5 +135,5 @@
       ]
     }
   ],
-  "lastUpdated": "2026-12-24T17:33:48+00:00"
+  "lastUpdated": "2026-12-24T17:35:34+00:00"
 }
