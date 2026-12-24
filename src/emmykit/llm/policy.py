@@ -204,16 +204,31 @@ def _check_override_key(key: str, source: str) -> None:
 
 
 def _normalize(text: str) -> str:
-    """Fold look-alike characters, case and dashes, for denied matching."""
+    """Fold look-alike characters, case and separators, for denied matching.
+
+    Applies NFKC and casefolding, then turns every Unicode dash (category
+    ``Pd``), the minus sign (U+2212), the underscore and every whitespace
+    character into ``-``.
+
+    Args:
+        text: A name, lab or pattern.
+
+    Returns:
+        The folded text.
+    """
     folded = unicodedata.normalize("NFKC", text).casefold()
-    return "".join("-" if unicodedata.category(c) == "Pd" else c for c in folded)
+    return "".join(
+        "-" if unicodedata.category(c) == "Pd" or c in "_\u2212" or c.isspace() else c
+        for c in folded
+    )
 
 
 def judge(entry: CatalogueEntry, policy: ClearedPolicy) -> Verdict:
     """Decide whether a row is cleared.
 
-    The denied lists ignore case, dash style and Unicode compatibility forms,
-    so none of those can disable them. The allowlists are exact.
+    The denied lists ignore case and Unicode compatibility forms, and read
+    every dash, the minus sign, the underscore and whitespace as the same
+    separator, so none of those can disable them. The allowlists are exact.
 
     Args:
         entry: The row to judge.

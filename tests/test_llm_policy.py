@@ -643,3 +643,54 @@ def test_policy_file_refuses_a_blank_variable() -> None:
     """Fails if a set-but-empty variable quietly means the packaged policy."""
     with pytest.raises(PolicyError, match=f"{POLICY_ENV} is set but empty"):
         policy_file(environ={POLICY_ENV: " "})
+
+
+def _mistral_row(model_id: str, display_name: str = "m") -> CatalogueEntry:
+    """A row whose host and lab are cleared, so only its names can refuse it."""
+    return CatalogueEntry(
+        host="mistral", model_id=model_id, display_name=display_name, lab="mistral"
+    )
+
+
+@pytest.mark.parametrize(
+    "model_id",
+    ["yi_34b", "yi\u2212large", "YI_LARGE"],
+    ids=["underscore", "minus-sign", "capitals-underscore"],
+)
+def test_separator_style_does_not_evade_a_pattern(model_id: str) -> None:
+    """Fails if an underscore or a minus sign is not read as the dash in "yi-"."""
+    verdict = judge(_mistral_row(model_id), POLICY)
+    assert (verdict.cleared, verdict.reason) == (False, "denied name pattern")
+
+
+@pytest.mark.parametrize("display_name", ["Yi 34B", "Yi\t34B"], ids=["space", "tab"])
+def test_whitespace_does_not_evade_a_pattern(display_name: str) -> None:
+    """Fails if only the space, or no whitespace at all, is folded to a dash."""
+    verdict = judge(_mistral_row("m1", display_name), POLICY)
+    assert (verdict.cleared, verdict.reason) == (False, "denied name pattern")
+
+
+@pytest.mark.parametrize(
+    ("model_id", "display_name"),
+    [
+        ("mistral-large-4", "m"),
+        ("tongyi_x", "m"),
+        ("m2", "Sky Imager 2"),
+    ],
+)
+def test_a_pattern_inside_a_token_does_not_refuse(
+    model_id: str, display_name: str
+) -> None:
+    """Fails if folding joins tokens or a pattern matches inside or across one."""
+    assert judge(_mistral_row(model_id, display_name), POLICY).cleared
+
+
+@pytest.mark.parametrize("lab", ["alibaba_cloud", "alibaba cloud"])
+def test_separator_style_does_not_evade_a_denied_lab(lab: str) -> None:
+    """Fails if names are folded but labs are compared with their separators."""
+    policy = _policy(
+        cleared_labs=frozenset({"alibaba_cloud", "alibaba cloud"}),
+        denied_labs=frozenset({"alibaba-cloud"}),
+    )
+    verdict = judge(_openai_row("m", lab), policy)
+    assert (verdict.cleared, verdict.reason) == (False, "lab denied")
