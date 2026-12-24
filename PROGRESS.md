@@ -18,9 +18,11 @@ Read this first in every session (see `AGENTS.md`).
 - Inputs: `src/emmykit/llm/__init__.py`; `model_registry/` and `old_conversation/`
   (both untracked, the owner's material — read, do not commit or edit
   without being asked).
-- **Next action:** Task 0 (make `llm` a package) is done; next pending are
-  Task 1 (the scores spike) and Task 3 (the catalogue data model). Two tasks are owner gates: the scores ranking
-  (Task 2) and the cleared policy file (Task 7).
+- **Next action:** the scores spike report
+  (`docs/superpowers/specs/2026-12-24-llm-scores-spike.md`) is ready for the
+  owner's review (Task 2, an owner gate). The next build task is Task 3 (the
+  catalogue data model). The other owner gate is the cleared policy file
+  (Task 7).
 
 ## Deferred items
 
