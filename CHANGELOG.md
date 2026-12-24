@@ -6,6 +6,20 @@ All notable changes to `emmykit` are documented here. Format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** a model's `code_skill` and `general_skill` may now be
+  `None`, meaning unknown, and default to `None` instead of 0.5. The skill
+  strategies rank every model with a known skill above those without one.
+- **Breaking:** `multi_objective` scales each skill to 0–1 across the
+  candidates, and gives a model with an unknown skill the median of the
+  known penalties.
+- **Breaking:** a model whose price is unknown is left out, with the filter
+  reason `unknown_price`, unless the new `LLMConfig.allow_unknown_price` is
+  set. It is then costed at the highest known prices among the candidates.
+- `ModelInfo` has four new fields: `host`, `lab`, `max_output_tokens` and
+  `release_date`.
+
 ## [0.7.0] - 2026-10-19
 
 ### Fixed

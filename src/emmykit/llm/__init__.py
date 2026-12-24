@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import os
+import statistics
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from enum import Enum
@@ -66,6 +67,7 @@ class LLMConfig:
     prefer_low_TTFT:                bool = False  # emphasize time-to-first-token
     prefer_local:                   bool = False  # *prefer* local (not a hard requirement)
     max_estimated_cost:     float | None = None   # hard cap per (assumed_in, assumed_out)
+    allow_unknown_price:            bool = False  # keep models with no known price, costed at the pool's highest
 
     # Optional constraints
     speed_floor:                   float | None = None  # minimum speed (in tokens/sec) (if known)
@@ -81,8 +83,6 @@ class LLMConfig:
     weight_TTFT:                   float = 0.0    # lower penalty when higher TTFT
     weight_speed:                  float = 0.0    # lower penalty when lower speed
     weight_nonlocal_penalty:       float = 0.0    # penalty if prefer_local=True and model is not local
-
-_DEFAULT_MODEL_SKILL:      float =    0.5  # default skill level for models without specific default skill
 
 _DEFAULT_MODEL_CONTEXT:      int =  8_192  # default context window for models without specific context
 
@@ -108,11 +108,15 @@ class ModelInfo:
     # Values without defaults have to be listed before values with defaults.
     runtime:        str | None = None  # e.g., "Ollama", "vLLM"
     parameters:            float = _DEFAULT_MODEL_PARAMETERS  # number of model parameters
-    code_skill:            float = _DEFAULT_MODEL_SKILL  # 0..1, coding-centric capability
-    general_skill:         float = _DEFAULT_MODEL_SKILL  # 0..1, broad/academic capability
+    code_skill:     float | None = None  # 0..1, coding-centric capability; None = unknown
+    general_skill:  float | None = None  # 0..1, broad/academic capability; None = unknown
     TTFT:           float | None = None  # time-to-first-token (seconds); None = unknown
     speed:          float | None = None  # tokens/sec after first token;  None = unknown
-    meta:         dict[str, Any] = field(default_factory=dict)  # diagnostics/etc. not used for selection
+    meta:         dict[str, Any] = field(default_factory=dict)  # diagnostics/etc.; "price_unknown" affects selection
+    host:                    str = ""    # who serves the model
+    lab:              str | None = None  # who trained the model; None = unknown
+    max_output_tokens: int | None = None  # None = unknown
+    release_date:     str | None = None  # None = unknown
 
     def __post_init__(self) -> None:
         """Post-initialization checks."""
@@ -768,17 +772,17 @@ class LLMs:
             return min(cands, key=lambda m: m.estimate_cost(ctx.tokens_in, ctx.tokens_out))
 
         def code_skill_then_price(cands: Sequence[ModelInfo], ctx: SelectionContext) -> ModelInfo:
-            """Highest code skill, then cheapest among those."""
-            def key(m: ModelInfo) -> tuple[float, float]:
+            """Highest code skill, then cheapest among those. Unknown skill ranks last."""
+            def key(m: ModelInfo) -> tuple[bool, float, float]:
                 """Key function for code_skill-then-price strategy."""
-                return (-m.code_skill, m.estimate_cost(ctx.tokens_in, ctx.tokens_out))
+                return (m.code_skill is None, -(m.code_skill or 0.0), m.estimate_cost(ctx.tokens_in, ctx.tokens_out))
             return min(cands, key=key)
 
         def general_skill_then_price(cands: Sequence[ModelInfo], ctx: SelectionContext) -> ModelInfo:
-            """Highest general skill, then cheapest among those."""
-            def key(m: ModelInfo) -> tuple[float, float]:
+            """Highest general skill, then cheapest among those. Unknown skill ranks last."""
+            def key(m: ModelInfo) -> tuple[bool, float, float]:
                 """Key function for general_skill-then-price strategy."""
-                return (-m.general_skill, m.estimate_cost(ctx.tokens_in, ctx.tokens_out))
+                return (m.general_skill is None, -(m.general_skill or 0.0), m.estimate_cost(ctx.tokens_in, ctx.tokens_out))
             return min(cands, key=key)
 
         def lowest_TTFT(cands: Sequence[ModelInfo], ctx: SelectionContext) -> ModelInfo:
@@ -823,6 +827,23 @@ class LLMs:
             speeds    = [m.speed for m in cands if m.speed is not None]
             max_speed = max(speeds) if speeds else 1.0
 
+            def skill_penalty(values: list[float | None]) -> Callable[[float | None], float]:
+                """Return a penalty function scaled to the pool's known values of one skill."""
+                known = [v for v in values if v is not None]
+                if not known:
+                    return lambda v: 0.0
+                low, high = min(known), max(known)
+
+                def scaled(v: float) -> float:
+                    """Penalty for a known value: 0 for the pool's best, 1 for its worst."""
+                    return 1.0 - ((v - low) / (high - low) if high > low else 1.0)
+
+                median = statistics.median(scaled(v) for v in known)
+                return lambda v: median if v is None else scaled(v)
+
+            code_penalty    = skill_penalty([m.code_skill    for m in cands])
+            general_penalty = skill_penalty([m.general_skill for m in cands])
+
             def key(m: ModelInfo) -> float:
                 """Key function for multi-objective optimization."""
                 # Hard caps first: if user set max cost, filter; if all filtered, caller will fallback
@@ -843,8 +864,8 @@ class LLMs:
                 else:
                     speed_pen = 1.0  # unknown speed
 
-                code_pen = 1.0 - (m.code_skill    if m.code_skill    is not None else _DEFAULT_MODEL_SKILL)
-                gen_pen  = 1.0 - (m.general_skill if m.general_skill is not None else _DEFAULT_MODEL_SKILL)
+                code_pen = code_penalty(m.code_skill)
+                gen_pen  = general_penalty(m.general_skill)
                 nonlocal_pen = 0.0 if m.is_local else 1.0
 
                 # Optional floor on speed (soft penalty, not exclusion)
@@ -901,7 +922,20 @@ class LLMs:
             extras={"config": cfg},
         )
         eff, reasons_map = self._filter_candidates(raw_candidates, ctx)
-        if cfg.max_estimated_cost is not None:
+        # An unknown price is not a price of zero: leave the model out, or cost it at the pool's highest.
+        if not cfg.allow_unknown_price:
+            for m in raw_candidates:
+                if m.meta.get("price_unknown"):
+                    reasons_map[m.name].append("unknown_price")
+            eff = [m for m in eff if not m.meta.get("price_unknown")]
+        else:
+            priced   = [m for m in eff if not m.meta.get("price_unknown")]
+            max_in   = max((m.input_cost_per_token  for m in priced), default=0.0)
+            max_out  = max((m.output_cost_per_token for m in priced), default=0.0)
+            eff      = [replace(m, input_cost_per_token=max_in, output_cost_per_token=max_out, meta=dict(m.meta))
+                        if m.meta.get("price_unknown") else m
+                        for m in eff]
+        if cfg.max_estimated_cost is not None and eff:
             capped = [
                 m for m in eff
                 if m.estimate_cost(cfg.assumed_prompt_tokens, cfg.assumed_output_tokens) <= cfg.max_estimated_cost
@@ -1492,10 +1526,10 @@ class LLMs:
         # ---- pull skills / speed from defaults if present; fallback safely ----
         code_skill = self._score_override(cfg, model, "code")
         if code_skill is None:
-            code_skill = float(entry.get("code_skill", _DEFAULT_MODEL_SKILL))
+            code_skill = entry.get("code_skill")
         general_skill = self._score_override(cfg, model, "general")
         if general_skill is None:
-            general_skill = float(entry.get("general_skill", _DEFAULT_MODEL_SKILL))
+            general_skill = entry.get("general_skill")
         TTFT       = entry.get("TTFT")
         speed      = entry.get("speed")
         parameters = entry.get("parameters", _DEFAULT_MODEL_PARAMETERS)
@@ -1516,8 +1550,8 @@ class LLMs:
             cleared=cleared,
             parameters=parameters,
             runtime=runtime,
-            code_skill=float(code_skill),
-            general_skill=float(general_skill),
+            code_skill=None if code_skill is None else float(code_skill),
+            general_skill=None if general_skill is None else float(general_skill),
             TTFT=TTFT,
             speed=speed,
             meta=meta,
