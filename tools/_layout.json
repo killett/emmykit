@@ -33,5 +33,5 @@
   "html_files": ["combine_html_files","remove_prefix_from_filename","remove_prefix_from_html_title"],
   "llm": ["LLMConfig","LLMs","ModelInfo","SelectionContext","SelectionStrategy","StrategyFn","_DEFAULT_MODEL_PARAMETERS","_DEFAULT_MODEL_RPM","_DEFAULT_MODEL_TPM_IN","_DEFAULT_MODEL_TPM_OUT"],
   "llm.local": ["LocalEndpoint","discover_local","http_get_json"],
-  "llm.policy": ["ClearedPolicy","NotClearedError","PolicyConflictError","PolicyError","Verdict","apply_policy","judge","load_policy","unclassified_labs","unknown_override_hosts","unmatched_overrides"]
+  "llm.policy": ["ClearedPolicy","NotClearedError","PolicyConflictError","PolicyError","Verdict","apply_policy","judge","load_policy","policy_file","unclassified_labs","unknown_override_hosts","unmatched_overrides"]
 }

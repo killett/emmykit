@@ -19,6 +19,7 @@ from emmykit.llm.policy import (
     apply_policy,
     judge,
     load_policy,
+    policy_file,
     unclassified_labs,
     unknown_override_hosts,
     unmatched_overrides,
@@ -595,19 +596,23 @@ def test_a_blank_environment_variable_is_an_error(value: str) -> None:
 
 
 def test_overrides_for_unknown_hosts_are_listed_sorted() -> None:
-    """Fails if case is ignored, a known host is listed, or a value decides."""
+    """Fails if case is ignored, a known host is listed, or a value decides.
+
+    Local endpoints differ from program to program, so a `local:` key says
+    nothing and must not be listed; a mistyped "Local:" is not one.
+    """
     policy = _policy(
         overrides={
             "openai/gpt-6-sol": False,
             "opnai/gpt-6-sol": True,
             "Openai/gpt-6-sol": False,
             "local:llamacpp/org/model": True,
-            "local:other/org/model": False,
+            "Local:llamacpp/org/model": False,
         }
     )
-    assert unknown_override_hosts(policy, ["openai", "local:llamacpp"]) == [
+    assert unknown_override_hosts(policy, ["openai"]) == [
+        "Local:llamacpp/org/model",
         "Openai/gpt-6-sol",
-        "local:other/org/model",
         "opnai/gpt-6-sol",
     ]
 
@@ -616,3 +621,25 @@ def test_a_single_known_host_string_is_one_host() -> None:
     """Fails if a string is searched, so "openai" also makes a host "ai" known."""
     policy = _policy(overrides={"ai/m": False, "openai/m": False})
     assert unknown_override_hosts(policy, "openai") == ["ai/m"]
+
+
+@pytest.mark.parametrize(
+    ("path", "environ", "expected"),
+    [
+        (Path("arg.toml"), {POLICY_ENV: "env.toml"}, Path("arg.toml")),
+        (Path("arg.toml"), {POLICY_ENV: ""}, Path("arg.toml")),
+        (None, {POLICY_ENV: "env.toml"}, Path("env.toml")),
+        (None, {}, DEFAULT_POLICY_PATH),
+    ],
+)
+def test_policy_file_names_the_file_in_force(
+    path: Path | None, environ: dict[str, str], expected: Path
+) -> None:
+    """Fails if the order is not argument, then variable, then packaged file."""
+    assert policy_file(path, environ=environ) == expected
+
+
+def test_policy_file_refuses_a_blank_variable() -> None:
+    """Fails if a set-but-empty variable quietly means the packaged policy."""
+    with pytest.raises(PolicyError, match=f"{POLICY_ENV} is set but empty"):
+        policy_file(environ={POLICY_ENV: " "})

@@ -84,6 +84,35 @@ class Verdict:
     conflict: str | None = None
 
 
+def policy_file(
+    path: Path | None = None, *, environ: Mapping[str, str] = os.environ
+) -> Path:
+    """Find the policy file in force, without reading it.
+
+    Args:
+        path: Policy file to use. Defaults to the file named by
+            ``EMMYKIT_LLM_POLICY``, else the packaged one.
+        environ: Environment variables.
+
+    Returns:
+        The file that ``load_policy`` would read.
+
+    Raises:
+        PolicyError: ``EMMYKIT_LLM_POLICY`` is needed and is set but blank.
+    """
+    if path is not None:
+        return path
+    chosen = environ.get(POLICY_ENV)
+    if chosen is None:
+        return DEFAULT_POLICY_PATH
+    if not chosen.strip():
+        raise PolicyError(
+            f"{POLICY_ENV} is set but empty; unset it to use the packaged "
+            "policy, or name a policy file"
+        )
+    return Path(chosen)
+
+
 def load_policy(
     path: Path | None = None, *, environ: Mapping[str, str] = os.environ
 ) -> ClearedPolicy:
@@ -103,14 +132,7 @@ def load_policy(
             type, an empty or padded list item or a badly formed override key,
             or names a lab in both lab lists.
     """
-    if path is None:
-        chosen = environ.get(POLICY_ENV)
-        if chosen is not None and not chosen.strip():
-            raise PolicyError(
-                f"{POLICY_ENV} is set but empty; unset it to use the packaged "
-                "policy, or name a policy file"
-            )
-        path = DEFAULT_POLICY_PATH if chosen is None else Path(chosen)
+    path = policy_file(path, environ=environ)
     source = str(path)
     _logger.info("Using the cleared policy in %s", source)
     try:
@@ -342,14 +364,16 @@ def unmatched_overrides(catalogue: Catalogue, policy: ClearedPolicy) -> list[str
 def unknown_override_hosts(
     policy: ClearedPolicy, known_hosts: Collection[str]
 ) -> list[str]:
-    """List the overrides whose host is not known at all.
+    """List the overrides whose remote host is not known at all.
 
     Such a key is most likely mistyped, which would silently disable a refusal.
+    Local endpoints are configured per program, so a shared policy may rightly
+    name one that this program lacks: keys starting ``local:`` are skipped.
 
     Args:
         policy: The policy in force.
-        known_hosts: Identifiers of every host that could be meant, active or
-            not. One string means that one host.
+        known_hosts: Identifiers of every remote host that could be meant,
+            active or not. One string means that one host.
 
     Returns:
         The override keys, sorted.
@@ -357,7 +381,9 @@ def unknown_override_hosts(
     if isinstance(known_hosts, str):
         known_hosts = (known_hosts,)
     return sorted(
-        key for key in policy.overrides if key.partition("/")[0] not in known_hosts
+        key
+        for key in policy.overrides
+        if not key.startswith("local:") and key.partition("/")[0] not in known_hosts
     )
 
 

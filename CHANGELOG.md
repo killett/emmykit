@@ -32,10 +32,13 @@ All notable changes to `emmykit` are documented here. Format follows
 - **Breaking:** with `only_cleared_models`, what may be used is decided by a
   policy file that lists allowed hosts and labs. Models it refuses are not
   loaded, and a policy that contradicts itself raises `PolicyConflictError`.
+  An edited or newly chosen policy file takes effect at the next
+  `apply_config()`.
 - **Breaking:** `LLMConfig.vllm_base_url` defaults to `None`, and
   `$VLLM_BASE_URL` is read when the config is applied. No vLLM server is
   assumed.
 - A model's context window is 0 when unknown, instead of 8,192.
+- With `allow_local_models=False`, no local server is contacted.
 - `provider_filter` also accepts host ids, such as `"openai"`.
 - If `apply_config()` cannot load its models, nothing stays selected.
 - The availability probe sends its one-token request to every remote

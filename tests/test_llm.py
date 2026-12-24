@@ -7,6 +7,7 @@ fails, so a test that reached the network would notice.
 
 from __future__ import annotations
 
+import os
 import re
 import socket
 import sqlite3
@@ -25,7 +26,7 @@ import pytest
 from emmykit import llm
 from emmykit.llm import LLMConfig, LLMs, LocalEndpoint, PolicyConflictError
 from emmykit.llm.catalogue import Catalogue
-from emmykit.llm.policy import DEFAULT_POLICY_PATH, load_policy
+from emmykit.llm.policy import DEFAULT_POLICY_PATH, PolicyError, load_policy
 from tests._llm_samples import sample_catalogue
 
 # Restrict selection to OpenAI, and skip the availability probe, so a set API
@@ -704,11 +705,11 @@ def test_an_override_for_a_known_but_inactive_host_is_accepted(tmp_path: Path) -
     assert models.provider == "OpenAI"
 
 
-def test_the_policy_is_loaded_once_per_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_an_unchanged_policy_file_is_loaded_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Fails if each `apply_config` reads the file again, or a new path is ignored."""
-    loads: list[Path | None] = []
+    loads: list[Path] = []
 
-    def load(path: Path | None = None, **kwargs: Any) -> Any:
+    def load(path: Path, **kwargs: Any) -> Any:
         loads.append(path)
         return load_policy(path, **kwargs)
 
@@ -720,8 +721,85 @@ def test_the_policy_is_loaded_once_per_path(tmp_path: Path, monkeypatch: pytest.
     models.apply_config(LLMConfig(**STRICT, policy_path=policy))
     models.refresh_selection()
 
-    assert loads == [None, policy]
+    assert loads == [DEFAULT_POLICY_PATH, policy]
     assert "openai/gpt-5-mini" not in models.model_info
+
+
+def test_a_changed_policy_variable_takes_effect_on_the_next_apply(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fails if the first policy stays in force after $EMMYKIT_LLM_POLICY names another."""
+    models = _llms()
+    models.apply_config(LLMConfig(**STRICT))
+    assert models.model == "openai/gpt-5-mini"
+
+    monkeypatch.setenv("EMMYKIT_LLM_POLICY", str(_policy_file(tmp_path, '"openai/gpt-5-mini" = false')))
+    models.apply_config(LLMConfig(**STRICT))
+    assert "openai/gpt-5-mini" not in _considered(models)
+    assert models.model == "openai/gpt-6-luna"
+
+
+def test_a_corrected_policy_file_works_on_the_same_instance(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fails if a conflict is remembered after the file that caused it is fixed."""
+    monkeypatch.setenv("MISTRAL_API_KEY", "k")
+    config = LLMConfig(**STRICT, policy_path=_policy_file(tmp_path, '"mistral/zai-glm-5-4" = true'))
+    models = _llms()
+    with pytest.raises(PolicyConflictError):
+        models.apply_config(config)
+
+    _policy_file(tmp_path, "")
+    models.apply_config(config)
+    assert models.model == "mistral/mistral-small-2603"
+
+
+@pytest.mark.parametrize("same", ["size", "mtime"])
+def test_an_edited_policy_file_is_read_again(tmp_path: Path, same: str) -> None:
+    """Fails if an edit that keeps the file's size, or its modification time, goes unnoticed."""
+    policy = _policy_file(tmp_path, '"openai/gpt-5-mini" = true ')
+    before = policy.stat()
+    config = LLMConfig(**STRICT, policy_path=policy)
+    models = _llms()
+    models.apply_config(config)
+    assert models.model == "openai/gpt-5-mini"
+
+    _policy_file(tmp_path, '"openai/gpt-5-mini" = false' + (" " if same == "mtime" else ""))
+    mtime = before.st_mtime_ns if same == "mtime" else before.st_mtime_ns + 1
+    os.utime(policy, ns=(mtime, mtime))
+    assert (policy.stat().st_size == before.st_size) is (same == "size")
+    models.apply_config(config)
+    assert "openai/gpt-5-mini" not in _considered(models)
+
+
+@pytest.mark.parametrize("fault", ["conflict", "malformed", "missing", "blank-variable"])
+def test_a_failed_load_leaves_no_policy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str) -> None:
+    """Fails if a later check could judge a model by the previous config's policy."""
+    models = _llms()
+    models.apply_config(LLMConfig(**STRICT))
+    assert models._policy is not None
+
+    policy: Path | None = _policy_file(tmp_path, '"Openai/x" = true' if fault == "conflict" else "not toml")
+    if fault == "missing":
+        policy = tmp_path / "absent.toml"
+    if fault == "blank-variable":
+        policy = None
+        monkeypatch.setenv("EMMYKIT_LLM_POLICY", "")
+    with pytest.raises(PolicyError):
+        models.apply_config(LLMConfig(**STRICT, policy_path=policy))
+
+    assert models._policy is None
+    assert models._policy_cache is None
+
+
+def test_an_override_for_a_local_endpoint_of_another_program_is_accepted(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Fails if a shared policy stops a program that doesn't configure that endpoint."""
+    policy = _policy_file(tmp_path, '"local:llamacpp/x" = false')
+    models = _llms()
+    models.apply_config(LLMConfig(**STRICT, policy_path=policy))
+    assert models.model == "openai/gpt-5-mini"
+    models.apply_config(LLMConfig(**LENIENT, policy_path=policy))
+    assert "local:llamacpp/x" not in caplog.text
 
 
 # --- local endpoints -----------------------------------------------------------
@@ -810,6 +888,37 @@ def test_two_endpoints_with_one_name_are_refused() -> None:
     other = replace(LLAMACPP, base_url="http://localhost:9090")
     with pytest.raises(ValueError, match="llamacpp"):
         _llms().apply_config(LLMConfig(**LENIENT, local_endpoints=[LLAMACPP, other]))
+
+
+@pytest.mark.parametrize("shorthand", ["variable", "setting"])
+def test_an_explicit_vllm_endpoint_wins_over_the_shorthand(
+    monkeypatch: pytest.MonkeyPatch, shorthand: str
+) -> None:
+    """Fails if the two clash, or the shorthand's address or missing labs are used."""
+    if shorthand == "variable":
+        monkeypatch.setenv("VLLM_BASE_URL", "http://short:8000")
+    asked: list[str] = []
+    models = _llms()
+    monkeypatch.setattr(models, "_http_get_json", _serving("m", "n", asked=asked))
+    models.apply_config(LLMConfig(
+        **STRICT, vllm_base_url="http://short:8000" if shorthand == "setting" else None,
+        local_endpoints=[LocalEndpoint(name="vllm", base_url="http://explicit:8000", models={"m": "meta"})]))
+
+    assert asked == ["http://explicit:8000/v1/models"]
+    assert "local:vllm/m" in models.model_info
+
+
+def test_disallowing_local_models_contacts_no_server(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fails if a server is asked anyway; its denied name would then stop strict mode."""
+    monkeypatch.setenv("VLLM_BASE_URL", "http://env:8000")
+    asked: list[str] = []
+    models = _llms()
+    monkeypatch.setattr(models, "_http_get_json", _serving("qwen-local", asked=asked))
+    endpoint = replace(LLAMACPP, models={"qwen-local": "meta"})
+    models.apply_config(LLMConfig(**STRICT, allow_local_models=False, local_endpoints=[endpoint]))
+
+    assert asked == []
+    assert {entry["host"] for entry in models.model_info.values()} == {"openai"}
 
 
 def test_local_json_goes_through_the_proxy_free_fetcher(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -24,6 +24,7 @@ from emmykit.llm.policy import (
     Verdict,
     apply_policy,
     load_policy,
+    policy_file,
     unknown_override_hosts,
 )
 from emmykit.llm.refresh import default_cache_dir, load_catalogue
@@ -48,7 +49,7 @@ class LLMConfig:
     only_local_models:      bool = False
     allow_local_models:     bool = True
 
-    vllm_base_url:      str | None = None                   # None = $VLLM_BASE_URL if set, else no vLLM endpoint
+    vllm_base_url:      str | None = None                   # None = $VLLM_BASE_URL if set; unused if local_endpoints has a "vllm"
     local_endpoints:    list[LocalEndpoint] = field(default_factory=list)
     hosts:              Sequence[str] | None = None         # host ids; None = every host with credentials
     catalogue_refresh:  str | None = None                   # "auto" or "never"; None = $EMMYKIT_LLM_REFRESH, else "auto"
@@ -216,7 +217,8 @@ class LLMs:
         self._strategies:                  dict[str, StrategyFn] = {}
         self._last_strategy:                                 str = str(SelectionStrategy.CHEAPEST.value)
         self._catalogue:                        Catalogue | None = catalogue  # every host, before any restriction
-        self._policies:           dict[Path | None, ClearedPolicy] = {}  # by LLMConfig.policy_path
+        # The last policy read, with the path, modification time and size of its file.
+        self._policy_cache: tuple[tuple[Path, int, int], ClearedPolicy] | None = None
         self._discovered: dict[tuple[Any, ...], tuple[HostInfo, list[CatalogueEntry], float]] = {}
         # What the last config loaded; see _load_models().
         self._entries:                   dict[str, CatalogueEntry] = {}
@@ -267,6 +269,7 @@ class LLMs:
             # Fail closed: models loaded under an earlier, laxer config must not outlive this one.
             self._config = replace(config)
             self._set_loaded({}, {}, {}, {})
+            self._policy = self._policy_cache = None
             self._forget_unloaded_models()
             raise
         self._config      = cfg
@@ -882,13 +885,11 @@ class LLMs:
                 refresh=cfg.catalogue_refresh or os.environ.get("EMMYKIT_LLM_REFRESH") or "auto",
                 now=datetime.now(UTC),
             )
-        if cfg.policy_path not in self._policies:
-            self._policies[cfg.policy_path] = load_policy(cfg.policy_path)
-        policy    = self._policies[cfg.policy_path]
-        endpoints = self._configured_endpoints(cfg)
+        policy    = self._policy_in_force(cfg)
+        endpoints = self._configured_endpoints(cfg) if cfg.allow_local_models else {}
 
         # A mistyped host would silently disable a refusal.
-        unknown = unknown_override_hosts(policy, {*self._catalogue.hosts, *endpoints})
+        unknown = unknown_override_hosts(policy, self._catalogue.hosts.keys())
         if unknown and cfg.only_cleared_models:
             raise PolicyConflictError(f"The cleared policy in {policy.source} overrides models on unknown hosts: "
                                       + ", ".join(unknown))
@@ -920,6 +921,20 @@ class LLMs:
         self._set_loaded(dict(loaded.entries), dict(loaded.hosts),
                          {name: verdicts[name] for name in loaded.entries}, endpoints)
 
+    def _policy_in_force(self, cfg: LLMConfig) -> ClearedPolicy:
+        """Return the cleared policy, reading its file again only when the file in force has changed."""
+        cached, self._policy_cache = self._policy_cache, None  # stays empty if anything below raises
+        path = policy_file(cfg.policy_path)
+        try:
+            stat = path.stat()  # before reading, so an edit made meanwhile is noticed next time
+            key  = (path.resolve(), stat.st_mtime_ns, stat.st_size)
+        except OSError:
+            return load_policy(path)  # raises the PolicyError that says what is wrong
+        if cached is None or cached[0] != key:
+            cached = (key, load_policy(path))
+        self._policy_cache = cached
+        return cached[1]
+
     def _set_loaded(self, entries: dict[str, CatalogueEntry], hosts: dict[str, HostInfo],
                     verdicts: dict[str, Verdict], endpoints: dict[str, LocalEndpoint]) -> None:
         """Replace the loaded models, and the model_info view of them."""
@@ -938,16 +953,15 @@ class LLMs:
             self._selected = None
 
     def _configured_endpoints(self, cfg: LLMConfig) -> dict[str, LocalEndpoint]:
-        """Return the config's local endpoints by host id, including the vLLM shorthand."""
+        """Return the config's local endpoints by host id; the vLLM shorthand yields to one named "vllm"."""
         configured = list(cfg.local_endpoints)
         vllm_url   = os.environ.get("VLLM_BASE_URL") if cfg.vllm_base_url is None else cfg.vllm_base_url
-        if vllm_url:
+        if vllm_url and all(endpoint.name != "vllm" for endpoint in configured):
             configured.append(LocalEndpoint(name="vllm", base_url=vllm_url))
         endpoints: dict[str, LocalEndpoint] = {}
         for endpoint in configured:
             if endpoint.host_id in endpoints:
-                raise ValueError(f"Two local endpoints are named {endpoint.name!r} "
-                                 "(vllm_base_url and $VLLM_BASE_URL add one named 'vllm')")
+                raise ValueError(f"Two local endpoints are named {endpoint.name!r}")
             endpoints[endpoint.host_id] = endpoint
         return endpoints
 
