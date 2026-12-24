@@ -1,0 +1,209 @@
+"""Data types for the catalogue of LLM hosts and models.
+
+A *host* is somewhere requests are sent (a provider's API or a local server).
+A *row* is one model as offered by one host, named ``host/model_id``. A value
+that no source states is ``None``; nothing here invents a default for it.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Collection, Iterable, Mapping
+from dataclasses import dataclass, replace
+from datetime import datetime
+
+
+class AmbiguousModelError(ValueError):
+    """A bare model id is offered by more than one host."""
+
+
+@dataclass(frozen=True)
+class HostInfo:
+    """A place that serves models.
+
+    Attributes:
+        id: Host identifier, such as ``"openai"`` or ``"local:<name>"``.
+        name: Display name, such as ``"OpenAI"``.
+        env: Names of the environment variables that can hold the credential.
+        api: Base URL, when the source declares one.
+        openai_compatible: Whether the host speaks the OpenAI API.
+        is_local: Whether the host is a server the user runs.
+    """
+
+    id: str
+    name: str
+    env: tuple[str, ...] = ()
+    api: str | None = None
+    openai_compatible: bool = False
+    is_local: bool = False
+
+
+@dataclass(frozen=True)
+class CatalogueEntry:
+    """One model as offered by one host.
+
+    Attributes:
+        host: Identifier of the host offering the model.
+        model_id: The host's own identifier for the model; may contain ``/``.
+        display_name: Human-readable model name.
+        family: Model family.
+        canonical: ``"lab/model"`` as given by the source.
+        lab: Resolved lab; ``None`` means unknown.
+        lab_source: How the lab was resolved: ``"canonical"``, ``"family"``
+            or ``"declared"``.
+        release_date: ISO date of release.
+        context: Context window in tokens.
+        max_output: Output limit in tokens.
+        price_input: Input price in USD per token.
+        price_output: Output price in USD per token.
+        type: Kind of model; ``None`` or ``"chat"`` means chat.
+        status: ``"deprecated"``, ``"beta"``, ``"alpha"`` or ``None``.
+        accepts_temperature: Whether the model accepts a temperature.
+        open_weights: Whether the weights are published.
+        output_modalities: Kinds of output the model produces.
+        is_local: Whether the model is served locally.
+        parameters: Parameter count of the model.
+    """
+
+    host: str
+    model_id: str
+    display_name: str
+    family: str | None = None
+    canonical: str | None = None
+    lab: str | None = None
+    lab_source: str | None = None
+    release_date: str | None = None
+    context: int | None = None
+    max_output: int | None = None
+    price_input: float | None = None
+    price_output: float | None = None
+    type: str | None = None
+    status: str | None = None
+    accepts_temperature: bool | None = None
+    open_weights: bool | None = None
+    output_modalities: tuple[str, ...] = ("text",)
+    is_local: bool = False
+    parameters: float | None = None
+
+    @property
+    def name(self) -> str:
+        """The canonical name, ``host/model_id``."""
+        return f"{self.host}/{self.model_id}"
+
+    @property
+    def is_chat(self) -> bool:
+        """Whether this is a chat model that produces text."""
+        return self.type in (None, "chat") and "text" in self.output_modalities
+
+    @property
+    def is_deprecated(self) -> bool:
+        """Whether the source marks the model as deprecated."""
+        return self.status == "deprecated"
+
+    @property
+    def price_known(self) -> bool:
+        """Whether the cost of a request is known.
+
+        A local model always qualifies. A remote one needs both prices, at
+        least one above zero: a pair of zeros means the source does not know.
+        """
+        if self.is_local:
+            return True
+        if self.price_input is None or self.price_output is None:
+            return False
+        return self.price_input > 0 or self.price_output > 0
+
+
+@dataclass(frozen=True)
+class Catalogue:
+    """The known hosts and model rows.
+
+    Attributes:
+        hosts: Hosts keyed by identifier.
+        entries: Rows keyed by canonical name.
+        family_labs: Lab for each model family.
+        fetched_at: When the data was fetched.
+        layer: Where the data came from: ``"cache"``, ``"stale-cache"``,
+            ``"snapshot"`` or ``"memory"``.
+    """
+
+    hosts: Mapping[str, HostInfo]
+    entries: Mapping[str, CatalogueEntry]
+    family_labs: Mapping[str, str]
+    fetched_at: datetime | None = None
+    layer: str = "memory"
+
+    def resolve(self, name: str) -> CatalogueEntry:
+        """Find the row for a canonical name or an unambiguous bare model id.
+
+        Args:
+            name: ``host/model_id``, or a ``model_id`` offered by one host.
+
+        Returns:
+            The matching row. An exact canonical name wins over a bare id.
+
+        Raises:
+            AmbiguousModelError: Several hosts offer the bare id.
+            KeyError: No row matches.
+        """
+        if name in self.entries:
+            return self.entries[name]
+        matches = [entry for entry in self.entries.values() if entry.model_id == name]
+        if not matches:
+            raise KeyError(name)
+        if len(matches) > 1:
+            names = ", ".join(sorted(entry.name for entry in matches))
+            raise AmbiguousModelError(
+                f"Model id {name!r} is offered by several hosts; use one of: {names}"
+            )
+        return matches[0]
+
+    def restrict(self, host_ids: Collection[str]) -> Catalogue:
+        """Return a new catalogue limited to some hosts.
+
+        Args:
+            host_ids: Identifiers of the hosts to keep.
+
+        Returns:
+            A catalogue with only those hosts and their rows.
+        """
+        return replace(
+            self,
+            hosts={key: host for key, host in self.hosts.items() if key in host_ids},
+            entries={
+                key: row for key, row in self.entries.items() if row.host in host_ids
+            },
+        )
+
+    def extended(
+        self, hosts: Iterable[HostInfo], entries: Iterable[CatalogueEntry]
+    ) -> Catalogue:
+        """Return a new catalogue with more hosts and rows.
+
+        Args:
+            hosts: Hosts to add; one with an existing identifier replaces it.
+            entries: Rows to add; one with an existing name replaces it.
+
+        Returns:
+            The enlarged catalogue.
+        """
+        return replace(
+            self,
+            hosts={**self.hosts, **{host.id: host for host in hosts}},
+            entries={**self.entries, **{row.name: row for row in entries}},
+        )
+
+
+def credentials_present(host: HostInfo, environ: Mapping[str, str]) -> bool:
+    """Say whether a host can be used with the given environment.
+
+    Args:
+        host: The host to check.
+        environ: Environment variables, such as ``os.environ``.
+
+    Returns:
+        ``True`` for a local host, or when at least one of the host's
+        credential variables is set to a non-blank value.
+    """
+    return host.is_local or any(
+        environ.get(variable, "").strip() for variable in host.env
+    )
