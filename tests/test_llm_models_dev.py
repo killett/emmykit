@@ -219,10 +219,7 @@ def test_wrongly_typed_text_flags_and_modalities_are_unknown() -> None:
     unknown = (
         "name",
         "family",
-        "canonical",
         "release_date",
-        "type",
-        "status",
         "temperature",
         "open_weights",
         "output",
@@ -320,3 +317,121 @@ def test_exactly_half_the_previous_rows_is_still_accepted() -> None:
     _keep_rows(under, 7)
     with pytest.raises(CatalogueDataError, match="rows"):
         validate_catalogue_file(under, previous=good)
+
+
+@pytest.mark.parametrize(
+    "canonical", ["deepseek-r9", 7, "/x", "deepseek/", "", ["openai/gpt-5-mini"]]
+)
+def test_an_unreadable_canonical_id_does_not_fall_back_to_the_family(
+    canonical: Any,
+) -> None:
+    """Fails if a lab the source may have named is replaced by the family's lab."""
+    sample = models_dev_sample()
+    sample["openai"]["models"]["gpt-5-mini"]["canonical_model_id"] = canonical
+    data = reduce_models_dev(sample, fetched_at=FETCHED)
+    assert data["family_labs"]["gpt-mini"] == "openai"
+    row = parse_catalogue_file(data, layer="memory").resolve("openai/gpt-5-mini")
+    assert (row.lab, row.lab_source) == (None, None)
+
+
+def test_a_null_canonical_id_still_falls_back_to_the_family() -> None:
+    """Fails if an explicit null is treated as an unreadable id."""
+    sample = models_dev_sample()
+    sample["openai"]["models"]["gpt-5-mini"]["canonical_model_id"] = None
+    data = reduce_models_dev(sample, fetched_at=FETCHED)
+    row = parse_catalogue_file(data, layer="memory").resolve("openai/gpt-5-mini")
+    assert (row.lab, row.lab_source) == ("openai", "family")
+
+
+def test_a_canonical_id_without_a_model_is_no_evidence_for_its_family() -> None:
+    """Fails if ``"lab/"`` adds a second lab to a family and empties its mapping."""
+    sample = models_dev_sample()
+    sample["mirror"]["models"]["mystery-1"].update(
+        family="gpt-mini", canonical_model_id="otherlab/"
+    )
+    data = reduce_models_dev(sample, fetched_at=FETCHED)
+    assert data["family_labs"]["gpt-mini"] == "openai"
+
+
+@pytest.mark.parametrize("kind", [7, False, ["embedding"], {"kind": "chat"}])
+def test_an_unreadable_type_is_not_a_chat_row(kind: Any) -> None:
+    """Fails if a type that cannot be read is taken as absent, meaning chat."""
+    sample = models_dev_sample()
+    sample["openai"]["models"]["gpt-6-sol"]["type"] = kind
+    data = reduce_models_dev(sample, fetched_at=FETCHED)
+    row = parse_catalogue_file(data, layer="memory").resolve("openai/gpt-6-sol")
+    assert not row.is_chat
+
+
+@pytest.mark.parametrize("status", [1, True, ["deprecated"], {}])
+def test_an_unreadable_status_is_treated_as_deprecated(status: Any) -> None:
+    """Fails if a status that cannot be read leaves the row a default candidate."""
+    sample = models_dev_sample()
+    sample["openai"]["models"]["gpt-6-sol"]["status"] = status
+    data = reduce_models_dev(sample, fetched_at=FETCHED)
+    row = parse_catalogue_file(data, layer="memory").resolve("openai/gpt-6-sol")
+    assert row.is_deprecated
+
+
+def test_parsing_reads_unreadable_values_in_a_file_the_same_way() -> None:
+    """Fails if the parser turns a hand-damaged value back into "absent"."""
+    data = _reduced()
+    data["hosts"]["openai"]["models"]["gpt-5-mini"].update(
+        canonical=7, type=7, status=7
+    )
+    row = parse_catalogue_file(data, layer="cache").resolve("openai/gpt-5-mini")
+    assert (row.lab, row.is_chat, row.is_deprecated) == (None, False, True)
+
+
+@pytest.mark.parametrize("key", ["canonical_model_id", "family"])
+def test_validation_rejects_a_download_that_yields_no_family_labs(key: str) -> None:
+    """Fails if an upstream rename that empties the lab map replaces a good file."""
+    sample = models_dev_sample()
+    for provider in sample.values():
+        for row in provider["models"].values():
+            row.pop(key, None)
+    data = reduce_models_dev(sample, fetched_at=FETCHED)
+    with pytest.raises(CatalogueDataError, match="family_labs"):
+        validate_catalogue_file(data, previous=_reduced())
+
+
+@pytest.mark.parametrize("host_id", ["openai", "anthropic", "mistral"])
+@pytest.mark.parametrize(
+    ("key", "field"),
+    [("limit", "context"), ("cost", "price"), ("modalities", "text output")],
+)
+def test_validation_rejects_a_required_host_that_lost_a_field(
+    host_id: str, key: str, field: str
+) -> None:
+    """Fails if an upstream key rename replaces a good file with unusable rows."""
+    sample = models_dev_sample()
+    for row in sample[host_id]["models"].values():
+        row.pop(key, None)
+    data = reduce_models_dev(sample, fetched_at=FETCHED)
+    with pytest.raises(CatalogueDataError, match=f"{host_id}.*{field}"):
+        validate_catalogue_file(data, previous=_reduced())
+
+
+@pytest.mark.parametrize(
+    ("stored", "bad", "field"),
+    [
+        ("context", None, "context"),
+        ("price_input", None, "price"),
+        ("price_output", -1.0, "price"),
+        ("output", ["audio"], "text output"),
+    ],
+)
+def test_validation_needs_half_of_a_required_hosts_rows_to_be_usable(
+    stored: str, bad: Any, field: str
+) -> None:
+    """Fails if the threshold is off by one, or one price alone counts as priced."""
+    data = _reduced()
+    rows = list(data["hosts"]["openai"]["models"].values())
+    for row in rows:  # start from six fully usable rows
+        row.update(price_input=1e-06, price_output=0.0)
+    for row in rows[:3]:
+        row[stored] = bad
+    validate_catalogue_file(data)  # exactly half
+    rows[3][stored] = bad
+    with pytest.raises(CatalogueDataError, match=f"openai.*{field}"):
+        validate_catalogue_file(data)
