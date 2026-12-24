@@ -6,6 +6,7 @@ import email.message
 import json
 import logging
 import os
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -37,6 +38,7 @@ NOW = datetime(2026, 12, 25, 12, 0, tzinfo=UTC)
 DAY = timedelta(hours=24)
 OLD = NOW - timedelta(days=2)
 LOGGER = "emmykit.llm.refresh"
+_MODULE = sys.modules[http_fetch.__module__]
 
 
 class _Fetch:
@@ -384,6 +386,73 @@ def test_a_recent_lock_skips_the_refresh_and_an_old_one_does_not(
     assert not lock.exists()
 
 
+def _date_lock(lock: Path, seconds_from_now: float) -> None:
+    """Set the modification time of a lock, or of the link at its path."""
+    stamp = time.time() + seconds_from_now
+    os.utime(lock, (stamp, stamp), follow_symlinks=False)
+
+
+@pytest.mark.parametrize(
+    ("seconds_ahead", "refreshed"),
+    [(3600, True), (60, False)],
+    ids=["hour-ahead", "minute-ahead"],
+)
+def test_a_lock_dated_in_the_future(
+    tmp_path: Path, seconds_ahead: int, refreshed: bool
+) -> None:
+    """Fails if a lock from a wrong clock blocks refreshes, or skew frees one."""
+    lock = tmp_path / LOCK_FILENAME
+    lock.touch()
+    _date_lock(lock, seconds_ahead)
+    fetch = _Fetch(FetchResult(200, _body()))
+    assert refresh_cache(tmp_path, now=NOW, fetch=fetch) is refreshed
+    assert len(fetch.calls) == int(refreshed)
+
+
+def test_an_abandoned_dangling_symlink_lock_is_cleared(tmp_path: Path) -> None:
+    """Fails if the lock's age is read through the link and so never found."""
+    lock = tmp_path / LOCK_FILENAME
+    lock.symlink_to(tmp_path / "nowhere")
+    _date_lock(lock, -121)
+    fetch = _Fetch(FetchResult(200, _body()))
+    assert refresh_cache(tmp_path, now=NOW, fetch=fetch) is True
+    assert not lock.is_symlink()
+    assert not (tmp_path / "nowhere").exists()
+
+
+@pytest.mark.parametrize(
+    "ahead",
+    [timedelta(days=1), timedelta(minutes=5, seconds=1)],
+    ids=["day", "just-over"],
+)
+def test_a_cache_dated_beyond_the_clock_tolerance_is_stale(
+    tmp_path: Path, snapshot: Path, ahead: timedelta
+) -> None:
+    """Fails if a date from a wrong clock stops refreshes until it is reached."""
+    _seed(tmp_path / "c", fetched_at=NOW + ahead)
+    fetch = _Fetch(OSError("down"))
+    cat = _load(tmp_path / "c", snapshot, fetch, refresh="never")
+    assert cat.layer == "stale-cache"
+    assert fetch.calls == []
+    assert _load(tmp_path / "c", snapshot, fetch).layer == "stale-cache"
+    assert len(fetch.calls) == 1
+
+
+@pytest.mark.parametrize(
+    "ahead",
+    [timedelta(minutes=2), timedelta(minutes=5)],
+    ids=["two-minutes", "at-limit"],
+)
+def test_a_cache_dated_within_the_clock_tolerance_is_fresh(
+    tmp_path: Path, snapshot: Path, ahead: timedelta
+) -> None:
+    """Fails if ordinary clock skew between machines forces a download."""
+    _seed(tmp_path / "c", fetched_at=NOW + ahead)
+    fetch = _Fetch(OSError("must not be called"))
+    assert _load(tmp_path / "c", snapshot, fetch).layer == "cache"
+    assert fetch.calls == []
+
+
 @pytest.mark.parametrize(
     ("age", "expected"),
     [(timedelta(days=30), []), (timedelta(days=31), ["31 days"])],
@@ -505,15 +574,35 @@ def test_default_cache_dir_without_variables_is_under_home(
     assert default_cache_dir() == tmp_path / folder / "emmykit" / "llm"
 
 
+class _Clock:
+    """A monotonic clock that only moves when a test moves it."""
+
+    def __init__(self) -> None:
+        """Start at an arbitrary time."""
+        self.now = 1000.0
+
+    def __call__(self) -> float:
+        """Return the time."""
+        return self.now
+
+
 class _Response:
     """A minimal stand-in for what ``urlopen`` returns."""
 
     status = 200
 
-    def __init__(self) -> None:
-        """Serve a small body with an entity tag."""
+    def __init__(
+        self,
+        chunks: tuple[bytes, ...] = (b"body",),
+        clock: _Clock | None = None,
+        seconds_per_chunk: float = 0.0,
+    ) -> None:
+        """Serve a body in chunks, each taking some time, with an entity tag."""
         self.headers = email.message.Message()
         self.headers["ETag"] = '"v9"'
+        self.chunks = list(chunks)
+        self.clock = clock
+        self.seconds_per_chunk = seconds_per_chunk
 
     def __enter__(self) -> Self:
         """Enter the context."""
@@ -522,9 +611,17 @@ class _Response:
     def __exit__(self, *_args: object) -> None:
         """Leave the context."""
 
-    def read(self) -> bytes:
-        """Return the body."""
-        return b"body"
+    def read1(self, _size: int = -1) -> bytes:
+        """Return the next chunk, as one read from the network would."""
+        if not self.chunks:
+            return b""
+        if self.clock:
+            self.clock.now += self.seconds_per_chunk
+        return self.chunks.pop(0)
+
+    def read(self, _size: int = -1) -> bytes:
+        """Return all that is left, as a read that waits for everything would."""
+        return b"".join(iter(self.read1, b""))
 
 
 def _stub_urlopen(
@@ -582,6 +679,58 @@ def test_http_fetch_raises_other_statuses(
     with pytest.raises(urllib.error.HTTPError) as caught:
         http_fetch("https://example.invalid", None, 1.0)
     assert caught.value.code == code
+
+
+def test_http_fetch_returns_a_chunked_body_whole(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Fails if chunks are lost or reordered, or a body at the cap is refused."""
+    monkeypatch.setattr(_MODULE, "FETCH_MAX_BYTES", 6, raising=False)
+    _stub_urlopen(monkeypatch, lambda: _Response((b"ab", b"cd", b"ef")))
+    result = http_fetch("https://example.invalid", None, 1.0)
+    assert result.body == b"abcdef"
+
+
+def test_http_fetch_stops_a_body_over_the_size_cap(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Fails if an endless body is collected in memory without limit."""
+    monkeypatch.setattr(_MODULE, "FETCH_MAX_BYTES", 5, raising=False)
+    response = _Response((b"ab",) * 10)
+    _stub_urlopen(monkeypatch, lambda: response)
+    with pytest.raises(OSError, match="size limit of 5 bytes"):
+        http_fetch("https://example.invalid", None, 1.0)
+    assert len(response.chunks) == 7
+
+
+def test_http_fetch_stops_a_trickled_body_at_the_time_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Fails if a slow server can hold a caller for as long as it likes."""
+    clock = _Clock()
+    monkeypatch.setattr(time, "monotonic", clock)
+    monkeypatch.setattr(_MODULE, "FETCH_TOTAL_SECONDS", 10, raising=False)
+    response = _Response((b"a",) * 10, clock, seconds_per_chunk=4.0)
+    _stub_urlopen(monkeypatch, lambda: response)
+    with pytest.raises(OSError, match="time limit of 10 seconds"):
+        http_fetch("https://example.invalid", None, 1.0)
+    assert len(response.chunks) == 7
+
+
+def test_http_fetch_counts_the_wait_for_the_response_in_the_time_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Fails if the clock starts only when the body starts to arrive."""
+    clock = _Clock()
+    monkeypatch.setattr(time, "monotonic", clock)
+
+    def answer() -> _Response:
+        clock.now += 61
+        return _Response()
+
+    _stub_urlopen(monkeypatch, answer)
+    with pytest.raises(OSError, match="time limit"):
+        http_fetch("https://example.invalid", None, 1.0)
 
 
 def test_http_fetch_lets_a_network_error_through(

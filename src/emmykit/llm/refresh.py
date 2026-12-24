@@ -35,6 +35,11 @@ CACHE_FILENAME: Final = "catalogue.json"
 LOCK_FILENAME: Final = "catalogue.lock"
 LOCK_STALE_SECONDS: Final = 120.0
 FETCH_TIMEOUT_SECONDS: Final = 15.0
+# Under LOCK_STALE_SECONDS, so a download does not outlive its own lock.
+FETCH_TOTAL_SECONDS: Final = 60.0
+FETCH_MAX_BYTES: Final = 64 * 1024 * 1024
+CLOCK_SKEW_TOLERANCE: Final = timedelta(minutes=5)
+_CHUNK_BYTES: Final = 64 * 1024
 STALE_WARNING_AGE: Final = timedelta(days=30)
 SNAPSHOT_PATH: Final = Path(__file__).parent / "data" / "catalogue_snapshot.json"
 SNAPSHOT_HOSTS: Final = ("openai", "anthropic", "mistral", "google", "xai", "groq")
@@ -78,29 +83,63 @@ def default_cache_dir() -> Path:
     return Path(cache) / "emmykit" / "llm"
 
 
+def _read_body(response: Any, deadline: float) -> bytes:
+    """Read a response body within the time and size limits.
+
+    Args:
+        response: An open response from ``urlopen``.
+        deadline: The ``time.monotonic`` value by which it must have arrived.
+
+    Returns:
+        The whole body.
+
+    Raises:
+        OSError: A limit was reached, or reading failed.
+    """
+    body = bytearray()
+    while True:
+        if time.monotonic() > deadline:
+            raise OSError(
+                f"Download exceeded the time limit of {FETCH_TOTAL_SECONDS:g} seconds"
+            )
+        # read1 returns what one network read gives; read would wait to fill
+        # the chunk, and a trickling server could then hold it for hours.
+        chunk = response.read1(_CHUNK_BYTES)
+        if not chunk:
+            return bytes(body)
+        body += chunk
+        if len(body) > FETCH_MAX_BYTES:
+            raise OSError(
+                f"Download exceeded the size limit of {FETCH_MAX_BYTES} bytes"
+            )
+
+
 def http_fetch(url: str, etag: str | None, timeout: float) -> FetchResult:
     """Download a URL, conditionally when an entity tag is given.
 
     Args:
         url: What to download.
         etag: Entity tag of the copy already held, if any.
-        timeout: Seconds to wait for the server.
+        timeout: Seconds to wait for each network operation. The whole download
+            is also limited to ``FETCH_TOTAL_SECONDS``, checked once the
+            response headers are in and then between reads.
 
     Returns:
         The response; status 304 means the held copy is still current.
 
     Raises:
-        OSError: The server cannot be reached or answers with an error status.
+        OSError: The server cannot be reached, answers with an error status, or
+            takes longer or sends more than the limits allow.
     """
     headers = {"User-Agent": "emmykit"}
     if etag:
         headers["If-None-Match"] = etag
     request = urllib.request.Request(url, headers=headers)
+    deadline = time.monotonic() + FETCH_TOTAL_SECONDS
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
-            return FetchResult(
-                response.status, response.read(), response.headers.get("ETag")
-            )
+            body = _read_body(response, deadline)
+            return FetchResult(response.status, body, response.headers.get("ETag"))
     except urllib.error.HTTPError as error:
         if error.code == 304:
             return FetchResult(304)
@@ -209,8 +248,8 @@ def _acquire_lock(lock: Path) -> bool:
         lock: The lock file.
 
     Returns:
-        ``False`` if another process holds a lock younger than
-        ``LOCK_STALE_SECONDS``.
+        ``False`` if another process holds the lock: one dated within
+        ``LOCK_STALE_SECONDS`` of now, on either side.
 
     Raises:
         OSError: The lock file cannot be created.
@@ -221,7 +260,8 @@ def _acquire_lock(lock: Path) -> bool:
             return True
         except FileExistsError:
             with contextlib.suppress(FileNotFoundError):
-                if time.time() - lock.stat().st_mtime < LOCK_STALE_SECONDS:
+                # lstat, so a dangling link has an age too.
+                if abs(time.time() - lock.lstat().st_mtime) < LOCK_STALE_SECONDS:
                     return False
                 lock.unlink()
     return False
@@ -301,7 +341,8 @@ def load_catalogue(
 
     Args:
         cache_dir: The cache folder.
-        max_age: A cache younger than this is fresh.
+        max_age: A cache younger than this is fresh, unless it is dated more
+            than ``CLOCK_SKEW_TOLERANCE`` in the future.
         refresh: ``"auto"`` to refresh a cache that is not fresh, ``"never"``
             to make no request.
         now: The current time, with a time zone.
@@ -323,7 +364,7 @@ def load_catalogue(
     found = _read_cache(path, logging.WARNING)
     catalogue = found[1] if found else None
     age = _age(catalogue, now) if catalogue else None
-    if catalogue and age is not None and age < max_age:
+    if catalogue and age is not None and -CLOCK_SKEW_TOLERANCE <= age < max_age:
         catalogue = replace(catalogue, layer="cache")
     elif refresh == "auto" and refresh_cache(cache_dir, now=now, fetch=fetch):
         updated = _read_cache(path, logging.WARNING)
