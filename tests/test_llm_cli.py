@@ -641,7 +641,24 @@ def test_show_strict_refuses_an_override_on_an_unknown_host(
     captured = capsys.readouterr()
     assert code == 1
     assert "unknown hosts: Openai/gpt-6-sol" in captured.err
+    assert "catalogue layer: memory" in captured.err
+    assert "emmykit.llm refresh" not in captured.err
     assert captured.out == ""
+
+
+def test_show_strict_advises_a_refresh_when_it_has_only_the_snapshot(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Fails if show explains the error less well than LLMs does."""
+    policy = _policy_file(tmp_path, '"togetherai/x" = false')
+    catalogue = replace(sample_catalogue(), layer="snapshot")
+
+    argv = ["show", "--strict", "--policy", str(policy)]
+    assert main(argv, catalogue=catalogue, environ=OPENAI_ONLY, now=NOW) == 1
+
+    err = capsys.readouterr().err
+    assert "catalogue layer: snapshot" in err
+    assert "python -m emmykit.llm refresh" in err
 
 
 def test_the_cache_age_is_the_one_llms_uses(

@@ -23,6 +23,7 @@ from emmykit.llm.policy import (
     PolicyConflictError,
     PolicyError,
     Verdict,
+    _unknown_hosts_error,
     apply_policy,
     load_policy,
     policy_file,
@@ -1055,8 +1056,7 @@ class LLMs:
         # A mistyped host would silently disable a refusal.
         unknown = unknown_override_hosts(policy, self._catalogue.hosts.keys())
         if unknown and cfg.only_cleared_models:
-            raise PolicyConflictError(f"The cleared policy in {policy.source} overrides models on unknown hosts: "
-                                      + ", ".join(unknown))
+            raise _unknown_hosts_error(policy, unknown, self._catalogue.layer)
         for key in unknown:
             logging.warning("The cleared policy in %s overrides %s, whose host is unknown", policy.source, key)
 

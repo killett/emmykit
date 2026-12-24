@@ -768,6 +768,20 @@ def test_an_override_for_an_unknown_host_stops_strict_mode(
     assert "Openai/gpt-6-sol" in caplog.text
 
 
+REFRESH_COMMAND = "python -m emmykit.llm refresh"
+
+
+@pytest.mark.parametrize(("layer", "advised"), [("snapshot", True), ("cache", False), ("stale-cache", False)])
+def test_the_unknown_host_error_says_when_a_refresh_would_help(tmp_path: Path, layer: str, advised: bool) -> None:
+    """Fails if a user with only the snapshot is told of a misspelling, or others to refresh in vain."""
+    policy = _policy_file(tmp_path, '"togetherai/x" = true')
+    models = LLMs(catalogue=replace(sample_catalogue(), layer=layer))
+    with pytest.raises(PolicyConflictError, match="unknown hosts: togetherai/x") as excinfo:
+        models.apply_config(LLMConfig(**STRICT, policy_path=policy))
+    assert f"catalogue layer: {layer}" in str(excinfo.value)
+    assert (REFRESH_COMMAND in str(excinfo.value)) is advised
+
+
 def test_an_override_for_a_known_but_inactive_host_is_accepted(tmp_path: Path) -> None:
     """Fails if a host without a key, or a configured server that is down, counts as unknown."""
     policy = _policy_file(tmp_path, '"mistral/mistral-large-4" = false\n"local:llamacpp/x" = false')

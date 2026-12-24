@@ -402,6 +402,32 @@ def unknown_override_hosts(
     )
 
 
+def _unknown_hosts_error(
+    policy: ClearedPolicy, keys: Collection[str], layer: str
+) -> PolicyConflictError:
+    """Build the error for overrides on hosts that the catalogue does not know.
+
+    Args:
+        policy: The policy in force.
+        keys: The override keys, from ``unknown_override_hosts``.
+        layer: The layer of the catalogue in use. The snapshot has only a few
+            hosts, so with it a key may be right although its host is unknown.
+
+    Returns:
+        The error, to be raised in strict mode.
+    """
+    message = (
+        f"The cleared policy in {policy.source} overrides models on unknown hosts: "
+        f"{', '.join(keys)} (catalogue layer: {layer})"
+    )
+    if layer == "snapshot":
+        message += (
+            ". The bundled snapshot holds only the main hosts; "
+            "`python -m emmykit.llm refresh` loads the full host list"
+        )
+    return PolicyConflictError(message)
+
+
 def unclassified_labs(catalogue: Catalogue, policy: ClearedPolicy) -> list[str]:
     """List the labs in a catalogue that the policy does not mention.
 

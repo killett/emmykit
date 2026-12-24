@@ -20,9 +20,9 @@ from emmykit.llm import LLMConfig, _redirects
 from emmykit.llm.catalogue import Catalogue, CatalogueEntry, active_hosts
 from emmykit.llm.policy import (
     ClearedPolicy,
-    PolicyConflictError,
     PolicyError,
     Verdict,
+    _unknown_hosts_error,
     apply_policy,
     judge,
     load_policy,
@@ -315,10 +315,7 @@ def main(
         # As LLMs does: a mistyped host would silently disable a refusal.
         unknown = unknown_override_hosts(policy, catalogue.hosts)
         if args.strict and unknown:
-            raise PolicyConflictError(
-                f"The cleared policy in {policy.source} overrides models on "
-                "unknown hosts: " + ", ".join(unknown)
-            )
+            raise _unknown_hosts_error(policy, unknown, catalogue.layer)
         return _show(view, view_policy, strict=args.strict)
     # ValueError covers unusable data and a bad EMMYKIT_LLM_REFRESH.
     except (PolicyError, ValueError) as error:
