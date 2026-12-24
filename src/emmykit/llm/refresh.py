@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any, Final
 
 from emmykit.file_io import _replace_atomically
-from emmykit.llm.catalogue import Catalogue
+from emmykit.llm.catalogue import DEFAULT_HOSTS, Catalogue
 from emmykit.llm.models_dev import (
     CatalogueDataError,
     parse_catalogue_file,
@@ -42,7 +42,7 @@ CLOCK_SKEW_TOLERANCE: Final = timedelta(minutes=5)
 _CHUNK_BYTES: Final = 64 * 1024
 STALE_WARNING_AGE: Final = timedelta(days=30)
 SNAPSHOT_PATH: Final = Path(__file__).parent / "data" / "catalogue_snapshot.json"
-SNAPSHOT_HOSTS: Final = ("openai", "anthropic", "mistral", "google", "xai", "groq")
+SNAPSHOT_HOSTS: Final = DEFAULT_HOSTS
 
 _logger = logging.getLogger(__name__)
 

@@ -15,7 +15,7 @@ from typing import Any, Final, Literal, TypeAlias, overload
 
 from emmykit.constants import DEFAULT_ENCODING
 from emmykit.hosts import IS_NASA_COMPUTER
-from emmykit.llm.catalogue import AmbiguousModelError, Catalogue, CatalogueEntry, HostInfo, credentials_present, redirect_variables
+from emmykit.llm.catalogue import AmbiguousModelError, Catalogue, CatalogueEntry, HostInfo, active_hosts, credentials_present, redirect_variables
 from emmykit.llm.local import LocalEndpoint, discover_local, http_get_json
 from emmykit.llm.policy import (
     ClearedPolicy,
@@ -58,7 +58,7 @@ class LLMConfig:
 
     vllm_base_url:      str | None = None                   # None = $VLLM_BASE_URL if set; unused if local_endpoints has a "vllm"
     local_endpoints:    list[LocalEndpoint] = field(default_factory=list)
-    hosts:              Sequence[str] | None = None         # host ids; None = every host with credentials
+    hosts:              Sequence[str] | None = None         # host ids; None = catalogue.DEFAULT_HOSTS. Only hosts with credentials are used
     catalogue_refresh:  str | None = None                   # "auto" or "never"; None = $EMMYKIT_LLM_REFRESH, else "auto"
     catalogue_max_age:  timedelta = timedelta(hours=24)
     cache_dir:          Path | None = None                  # None = refresh.default_cache_dir()
@@ -1033,10 +1033,7 @@ class LLMs:
             logging.warning("The cleared policy in %s overrides %s, whose host is unknown", policy.source, key)
 
         # The policy sees local rows, but not those of hosts that can't be called.
-        active = {host.id for host in self._catalogue.hosts.values() if credentials_present(host, os.environ)}
-        if cfg.hosts is not None:
-            active &= _as_names(cfg.hosts)
-        usable = self._catalogue.restrict(active)
+        usable = self._catalogue.restrict(active_hosts(self._catalogue, os.environ, cfg.hosts))
         for endpoint in endpoints.values():
             host, rows = self._discover(endpoint, cfg.availability_probe_ttl_sec)
             usable     = usable.extended([host], rows)

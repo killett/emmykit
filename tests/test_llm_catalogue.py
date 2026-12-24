@@ -12,6 +12,7 @@ from emmykit.llm.catalogue import (
     Catalogue,
     CatalogueEntry,
     HostInfo,
+    active_hosts,
     credentials_present,
     redirect_variables,
 )
@@ -98,6 +99,41 @@ def test_a_local_host_needs_no_credentials() -> None:
     assert (
         credentials_present(HostInfo(id="local:x", name="x", is_local=True), {}) is True
     )
+
+
+# One variable of the cloud host is set, as AWS_REGION is on many machines.
+_SEVERAL_HOSTS = Catalogue(
+    hosts={
+        host.id: host
+        for host in (
+            HostInfo(id="openai", name="O", env=("OPENAI_API_KEY",)),
+            HostInfo(id="groq", name="G", env=("GROQ_API_KEY",)),
+            HostInfo(id="xai", name="X", env=("XAI_API_KEY",)),
+            HostInfo(id="cloud", name="C", env=("AWS_ACCESS_KEY_ID", "AWS_REGION")),
+        )
+    },
+    entries={},
+    family_labs={},
+)
+_SEVERAL_KEYS = {"OPENAI_API_KEY": "k", "GROQ_API_KEY": "k", "AWS_REGION": "us-east-1"}
+
+
+@pytest.mark.parametrize(
+    ("named", "active"),
+    [
+        (None, {"openai", "groq"}),
+        (["cloud"], {"cloud"}),
+        (["cloud", "openai", "xai", "nowhere"], {"cloud", "openai"}),
+        ("cloud", {"cloud"}),
+        ("cloudy", set()),
+        ([], set()),
+    ],
+)
+def test_only_main_hosts_are_active_unless_others_are_named(
+    named: str | list[str] | None, active: set[str]
+) -> None:
+    """Fails if a stray variable activates a host, or a name works without a key."""
+    assert active_hosts(_SEVERAL_HOSTS, _SEVERAL_KEYS, named) == active
 
 
 @pytest.mark.parametrize(

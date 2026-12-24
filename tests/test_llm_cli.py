@@ -74,7 +74,7 @@ def _with_row(model_id: str, **changes: Any) -> Catalogue:
 
 
 OPENAI_CHECKED = "checked: 5 models on openai\n"
-NOTHING_CHECKED = "nothing checked: no host has credentials; use --all-hosts"
+NOTHING_CHECKED = "nothing checked: no main host has credentials; use --all-hosts"
 
 
 def test_show_lists_each_candidate_with_lab_cleared_flag_and_prices(
@@ -241,6 +241,20 @@ def test_show_all_hosts_ignores_credentials(
 
     assert code == 0
     assert "anthropic/claude-sonnet-5-6" in capsys.readouterr().out
+
+
+def test_show_leaves_out_a_host_that_llms_would_not_use_by_default(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Fails if show and LLMs disagree about which hosts are active."""
+    environ = {**OPENAI_ONLY, "MIRROR_API_KEY": "k"}
+    argv = ["show", "--no-strict"]
+
+    assert main(argv, catalogue=sample_catalogue(), environ=environ, now=NOW) == 0
+
+    out = capsys.readouterr().out
+    assert "openai/gpt-6-sol" in out
+    assert "mirror/" not in out
 
 
 def test_show_help_says_only_remote_hosts_are_shown(
@@ -529,7 +543,7 @@ def test_show_with_no_credentials_hints_at_all_hosts(
 
     captured = capsys.readouterr()
     assert code == 0
-    assert captured.err == "no host has credentials; use --all-hosts\n"
+    assert captured.err == "no main host has credentials; use --all-hosts\n"
     assert captured.out.startswith("catalogue: memory")
 
 

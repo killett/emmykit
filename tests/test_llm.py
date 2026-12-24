@@ -495,6 +495,22 @@ def test_hosts_given_as_one_string_means_that_host(monkeypatch: pytest.MonkeyPat
         models.apply_config(replace(config, hosts="mirror-x"))
 
 
+def test_a_host_outside_the_main_six_is_used_only_when_named(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fails if AWS_REGION, which is no key, makes a cloud's models candidates, or naming the host doesn't."""
+    monkeypatch.setenv("AWS_REGION", "us-east-1")
+    host = HostInfo(id="amazon-bedrock", name="Amazon Bedrock", env=("AWS_ACCESS_KEY_ID", "AWS_REGION"))
+    row = CatalogueEntry(host="amazon-bedrock", model_id="nova", display_name="Nova",
+                         context=100_000, price_input=1e-9, price_output=1e-9)
+    models = LLMs(catalogue=sample_catalogue().extended([host], [row]))
+    config = LLMConfig(**LENIENT)
+    models.apply_config(config)
+    assert models.model == "openai/gpt-5-mini"
+    assert "amazon-bedrock/nova" not in models.model_info
+
+    models.apply_config(replace(config, hosts=["amazon-bedrock"]))
+    assert models.model == "amazon-bedrock/nova"
+
+
 @pytest.mark.parametrize("wanted", ["Mistral", "mistral", ["mistral"]])
 def test_provider_filter_takes_a_display_name_or_a_host_id(
     monkeypatch: pytest.MonkeyPatch, wanted: str | list[str]
@@ -1053,7 +1069,7 @@ def test_a_lenient_look_from_strict_mode_probes_no_uncleared_model(monkeypatch: 
     monkeypatch.setenv("MIRROR_API_KEY", "k")
 
     found = models.alternative_model(strategy="cheapest", only_cleared_models=False, candidate_models=[],
-                                     provider_filter="mirror")
+                                     hosts="mirror")
     assert found.host == "mirror"
     assert asked == []
 
@@ -1072,7 +1088,7 @@ def test_a_laxer_temporary_policy_gets_no_uncleared_model_probed(
     laxer.write_text(re.sub(r"(?m)^cleared_hosts\s*=\s*\[", 'cleared_hosts = ["mirror", ', text), encoding="utf-8")
 
     found = models.alternative_model(strategy="cheapest", policy_path=laxer, candidate_models=[],
-                                     provider_filter="mirror")
+                                     hosts="mirror")
     assert (found.host, found.cleared) == ("mirror", True)
     assert asked == ["openai/gpt-5-mini"]
 
@@ -1143,7 +1159,8 @@ def test_a_bare_id_on_two_active_hosts_is_refused(monkeypatch: pytest.MonkeyPatc
         monkeypatch.setenv(var, "k")
     both = "anthropic/claude-sonnet-5-6, mirror/claude-sonnet-5-6"
     models = _llms()
-    models.apply_config(LLMConfig(**LENIENT, rate_throttle=False))
+    hosts = ["anthropic", "mirror"]
+    models.apply_config(LLMConfig(**LENIENT, rate_throttle=False, hosts=hosts))
     _forbid_sending(monkeypatch, models)
     with pytest.raises(ValueError, match=both):
         models.send_prompt("hi", "sys", model="claude-sonnet-5-6", temperature=0.0)
@@ -1153,7 +1170,7 @@ def test_a_bare_id_on_two_active_hosts_is_refused(monkeypatch: pytest.MonkeyPatc
                                       {"model_scores": {"claude-sonnet-5-6": 0.5}}]
     for setting in settings:
         with pytest.raises(ValueError, match=both):
-            _llms().apply_config(LLMConfig(**LENIENT, **setting))
+            _llms().apply_config(LLMConfig(**LENIENT, hosts=hosts, **setting))
 
 
 def test_filters_and_score_overrides_accept_bare_ids() -> None:
@@ -1198,7 +1215,7 @@ def test_a_canonical_name_does_not_admit_another_hosts_deprecated_row(monkeypatc
     cat = sample_catalogue()
     row = replace(cat.entries["openai/gpt-4o"], host="mirror", model_id="openai/gpt-4o")
     models = LLMs(catalogue=cat.extended([], [row]))
-    models.apply_config(LLMConfig(**LENIENT, model_filter="openai/gpt-4o"))
+    models.apply_config(LLMConfig(**LENIENT, hosts=["openai", "mirror"], model_filter="openai/gpt-4o"))
     assert models.model == "openai/gpt-4o"
     assert "mirror/openai/gpt-4o" not in models.model_info
 
@@ -1371,7 +1388,7 @@ def test_strict_mode_sends_only_loaded_models(monkeypatch: pytest.MonkeyPatch, n
     for var in ("MISTRAL_API_KEY", "MIRROR_API_KEY"):
         monkeypatch.setenv(var, "k")
     models = _llms()
-    models.apply_config(LLMConfig(**STRICT, rate_throttle=False))
+    models.apply_config(LLMConfig(**STRICT, rate_throttle=False, hosts=["openai", "mistral", "anthropic", "mirror"]))
     _forbid_sending(monkeypatch, models)
     with pytest.raises(NotClearedError, match=re.escape(repr(name))):
         models.send_prompt("hi", "sys", model=name, temperature=0.0)
@@ -1660,7 +1677,8 @@ def test_an_ambiguous_name_met_during_failover_reaches_the_caller(monkeypatch: p
     """Fails if it is retried and reported as a failed request."""
     monkeypatch.setenv("ANTHROPIC_API_KEY", "k")
     models = _llms()
-    models.apply_config(LLMConfig(**LENIENT, rate_throttle=False, model_filter="claude-sonnet-5-6"))
+    models.apply_config(LLMConfig(**LENIENT, rate_throttle=False, hosts=["anthropic", "mirror"],
+                                  model_filter="claude-sonnet-5-6"))
     calls: list[str] = []
 
     def send(litellm: object, **kwargs: Any) -> object:

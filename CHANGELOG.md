@@ -22,8 +22,9 @@ All notable changes to `emmykit` are documented here. Format follows
 - `ModelInfo` has four new fields: `host`, `lab`, `max_output_tokens` and
   `release_date`.
 - **Breaking:** `LLMs` takes its models from a catalogue built from
-  models.dev, cached on disk, instead of a table in the code. Only hosts
-  whose API key is set are loaded.
+  models.dev, cached on disk, instead of a table in the code. By default it
+  uses OpenAI, Anthropic, Mistral, Google, xAI and Groq, each only if its
+  API key is set. Any other host has to be named in `LLMConfig.hosts`.
 - **Breaking:** models are named `host/model_id`, such as
   `openai/gpt-5-mini`, in `LLMs.model` and everything `LLMs` returns.
   `send_prompt()`, `tokenize()`, `candidate_models`, `model_filter` and

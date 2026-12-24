@@ -11,6 +11,10 @@ import re
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime
+from typing import Final
+
+# The hosts used by default, and those in the bundled snapshot.
+DEFAULT_HOSTS: Final = ("openai", "anthropic", "mistral", "google", "xai", "groq")
 
 
 class AmbiguousModelError(ValueError):
@@ -244,3 +248,33 @@ def credentials_present(host: HostInfo, environ: Mapping[str, str]) -> bool:
     return host.is_local or any(
         environ.get(variable, "").strip() for variable in host.env
     )
+
+
+def active_hosts(
+    catalogue: Catalogue,
+    environ: Mapping[str, str],
+    named: Collection[str] | None = None,
+) -> set[str]:
+    """Find the hosts whose models may be used.
+
+    One set variable can stand for a whole set of credentials: ``AWS_REGION``
+    alone would make a cloud usable. Hosts other than the main ones therefore
+    have to be named.
+
+    Args:
+        catalogue: The catalogue whose hosts are considered.
+        environ: Environment variables, such as ``os.environ``.
+        named: The hosts to choose from, by default ``DEFAULT_HOSTS``. One
+            string means that one host.
+
+    Returns:
+        The identifiers of those hosts that have credentials.
+    """
+    if isinstance(named, str):
+        named = (named,)
+    wanted = DEFAULT_HOSTS if named is None else named
+    return {
+        host.id
+        for host in catalogue.hosts.values()
+        if host.id in wanted and credentials_present(host, environ)
+    }

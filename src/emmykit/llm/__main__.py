@@ -17,7 +17,7 @@ from pathlib import Path
 
 from emmykit.hosts import IS_NASA_COMPUTER
 from emmykit.llm import LLMConfig, _redirects
-from emmykit.llm.catalogue import Catalogue, CatalogueEntry, credentials_present
+from emmykit.llm.catalogue import Catalogue, CatalogueEntry, active_hosts
 from emmykit.llm.policy import (
     ClearedPolicy,
     PolicyConflictError,
@@ -41,7 +41,7 @@ from emmykit.llm.refresh import (
     write_snapshot,
 )
 
-_NOTHING_IN_VIEW = "no host has credentials; use --all-hosts"
+_NOTHING_IN_VIEW = "no main host has credentials; use --all-hosts"
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -67,7 +67,7 @@ def _parser() -> argparse.ArgumentParser:
     reading.add_argument(
         "--all-hosts",
         action="store_true",
-        help="include hosts whose API key is not set",
+        help="include every host, not only the main ones whose API key is set",
     )
 
     parser = argparse.ArgumentParser(
@@ -143,7 +143,7 @@ def _chat_view(
         catalogue: Everything that is known.
         policy: The policy in force.
         environ: Environment variables that hold the credentials.
-        all_hosts: Keep hosts without credentials too.
+        all_hosts: Keep every host, not only those LLMs uses by default.
 
     Returns:
         The chat rows of the hosts in view, and the policy without the overrides
@@ -151,13 +151,7 @@ def _chat_view(
         misspelt, so they must not be reported as naming no model.
     """
     if not all_hosts:
-        catalogue = catalogue.restrict(
-            {
-                host.id
-                for host in catalogue.hosts.values()
-                if credentials_present(host, environ)
-            }
-        )
+        catalogue = catalogue.restrict(active_hosts(catalogue, environ))
     chat = {name: row for name, row in catalogue.entries.items() if row.is_chat}
     overrides = {
         key: value
