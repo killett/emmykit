@@ -236,6 +236,7 @@ class LLMs:
         self._applied_cleared:                      frozenset[str] = frozenset()  # unlike the above, never a temporary config's
         self._model_info:   Mapping[str, Mapping[str, Any]] = MappingProxyType({})
         self._redirects_warned:                         set[str] = set()  # host ids; see _load_models()
+        self._temperature_warned:                       set[str] = set()  # model names; see _temperature_args()
         self._litellm_ready:                                bool = False  # True when/if LiteLLM client has been imported
         self._litellm_mod:                            Any | None = None
         self._availability_cache:       dict[str, tuple[bool, float]] = {}  # by host id
@@ -743,7 +744,8 @@ class LLMs:
             system_message: The system message to include.
             model:          A canonical name ("openai/gpt-5-mini"), or a bare id that one active host
                             offers. Any other name is sent as given, with a warning.
-            temperature:    Sampling temperature.
+            temperature:    Sampling temperature. Left out, with one warning per model, if the catalogue
+                            says that the model does not accept one.
             max_tokens:     Maximum tokens to generate in the response.
 
         Returns:
@@ -803,8 +805,8 @@ class LLMs:
 
         # ---- Invoke LiteLLM (prefer retries when available) ----
         kwargs = dict(messages=messages,
-                      temperature=temperature,
                       max_tokens=max_tokens,
+                      **self._temperature_args(model, temperature),
                       **self._litellm_call_args(model))
         try:
             self._assert_sendable(model)
@@ -841,8 +843,8 @@ class LLMs:
                         failover_model = alt.name
                     tried_models.add(failover_model)
                     kwargs2 = dict(messages=messages,
-                                   temperature=temperature,
                                    max_tokens=max_tokens,
+                                   **self._temperature_args(failover_model, temperature),
                                    **self._litellm_call_args(failover_model))
                     self._assert_sendable(failover_model)
                     self._assert_local_id_kept(litellm, failover_model, kwargs2)
@@ -898,6 +900,25 @@ class LLMs:
                 "api_key"             : self._endpoints[row.host].api_key or "not-needed",
             }
         return {"model": f"{LITELLM_PROVIDER.get(row.host, row.host)}/{row.model_id}"}
+
+    def _temperature_args(self, name: str, temperature: float) -> dict[str, float]:
+        """
+        Return the temperature as a request argument, or nothing if the model is known not to accept one.
+
+        Args:
+            name:        The model's canonical name.
+            temperature: The temperature asked for.
+
+        Returns:
+            {"temperature": temperature}, or {}, which is logged once per model.
+        """
+        row = self._entries.get(name)
+        if row is None or row.accepts_temperature is not False:  # None = unknown
+            return {"temperature": temperature}
+        if name not in self._temperature_warned:
+            logging.warning("Model %s does not accept a temperature; it is left out of the requests", name)
+            self._temperature_warned.add(name)
+        return {}
 
     def _after_selection(self, model: str, provider: str) -> None:
         """Optional hook for telemetry/logging; default no-op."""
@@ -1261,8 +1282,8 @@ class LLMs:
                 logging.warning("Availability probe: doing 1-token completion for %s", model)
                 kwargs = dict(
                     messages=[{"role": "user", "content": "ping"}],
-                    temperature=0,
                     max_tokens=1,
+                    **self._temperature_args(model, 0),
                     **self._litellm_call_args(model),
                 )
 

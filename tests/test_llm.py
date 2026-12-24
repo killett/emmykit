@@ -1172,6 +1172,68 @@ def test_a_bare_id_and_a_canonical_name_send_the_same_request(sent: tuple[LLMs, 
     assert 0 < calls[0]["max_tokens"] < 200_000  # clamped to the row's context window
 
 
+def _with_temperature(accepts: bool | None) -> LLMs:
+    """Return an `LLMs` whose gpt-5-mini row says `accepts` about a temperature."""
+    cat = sample_catalogue()
+    return LLMs(catalogue=cat.extended([], [replace(cat.entries["openai/gpt-5-mini"], accepts_temperature=accepts)]))
+
+
+def _temperature_warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
+    """Return the logged messages about a temperature."""
+    return [r.getMessage() for r in caplog.records if "temperature" in r.getMessage()]
+
+
+def test_a_temperature_the_model_does_not_accept_is_left_out(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Fails if it is sent, sent as None, or dropped silently or with a warning at every call."""
+    models = _with_temperature(False)
+    models.apply_config(LLMConfig(**CONFIG, rate_throttle=False))
+    calls = _capture(monkeypatch, models)
+    for _ in range(2):
+        models.send_prompt("hi", "sys", model="gpt-5-mini", temperature=0.0, max_tokens=7)
+    messages = [{"role": "system", "content": "sys"}, {"role": "user", "content": "hi"}]
+    assert calls == [{"model": "openai/gpt-5-mini", "messages": messages, "max_tokens": 7}] * 2
+    [warning] = _temperature_warnings(caplog)
+    assert "openai/gpt-5-mini" in warning
+
+
+@pytest.mark.parametrize("accepts", [True, None])
+def test_a_temperature_is_sent_unless_known_to_be_refused(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, accepts: bool | None
+) -> None:
+    """Fails if an unknown is read as a no, or a temperature of 0.0 as none given."""
+    models = _with_temperature(accepts)
+    models.apply_config(LLMConfig(**CONFIG, rate_throttle=False))
+    calls = _capture(monkeypatch, models)
+    models.send_prompt("hi", "sys", model="gpt-5-mini", temperature=0.0)
+    assert [call["temperature"] for call in calls] == [0.0]
+    assert _temperature_warnings(caplog) == []
+
+
+def test_failover_decides_about_the_temperature_for_each_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fails if the second attempt follows the first model's row, or sends one regardless."""
+    models = _with_temperature(False)
+    models.apply_config(LLMConfig(**CONFIG, rate_throttle=False))
+    calls = _capture(monkeypatch, models, failures=1)
+    models.send_prompt("hi", "sys", model="gpt-6-luna", temperature=0.5)
+    assert [(call["model"], call.get("temperature")) for call in calls] == [
+        ("openai/gpt-6-luna", 0.5), ("openai/gpt-5-mini", None)]
+    assert "temperature" not in calls[1]
+
+
+@pytest.mark.parametrize(("accepts", "expected"), [(False, {}), (True, {"temperature": 0})])
+def test_the_paid_probe_leaves_out_a_refused_temperature(
+    monkeypatch: pytest.MonkeyPatch, accepts: bool, expected: dict[str, int]
+) -> None:
+    """Fails if a host is ruled out because its probe was sent a parameter the model rejects."""
+    sent: list[dict[str, Any]] = []
+    fake = types.SimpleNamespace(completion=lambda **kwargs: sent.append(kwargs))
+    monkeypatch.setitem(sys.modules, "litellm", fake)
+    _with_temperature(accepts).apply_config(LLMConfig(**PAID))
+    assert [{key: value for key, value in call.items() if key == "temperature"} for call in sent] == [expected]
+
+
 def test_a_bare_id_on_two_active_hosts_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
     """Fails if one of the two hosts is picked silently, when sending or in the config."""
     for var in ("ANTHROPIC_API_KEY", "MIRROR_API_KEY"):
