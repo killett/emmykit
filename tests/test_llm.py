@@ -595,6 +595,25 @@ def test_catalogue_defaults_come_from_the_environment_when_applied(
     assert [(cache_dir, kwargs["refresh"]) for cache_dir, kwargs in calls] == [(tmp_path, refresh)]
 
 
+@pytest.mark.parametrize(("setting", "online", "refresh", "checks"), [
+    ({}, True, "auto", 1),
+    ({}, False, "never", 1),
+    ({"only_local_models": True}, True, "never", 0),
+])
+def test_the_catalogue_is_not_refreshed_when_offline_or_only_local(
+    monkeypatch: pytest.MonkeyPatch, setting: dict[str, Any], online: bool, refresh: str, checks: int
+) -> None:
+    """Fails if a download is tried with no internet or no use for it, or the connection is checked twice."""
+    calls = _recorded_loads(monkeypatch)
+    checked: list[object] = []
+    monkeypatch.setattr(llm, "is_internet_available", lambda *args, **kwargs: checked.append(args) or online)
+    models = LLMs()
+    monkeypatch.setattr(models, "_http_get_json", _serving("llama-local"))
+    models.apply_config(LLMConfig(**LENIENT, local_endpoints=[LLAMACPP], catalogue_refresh="auto", **setting))
+    assert [kwargs["refresh"] for _, kwargs in calls] == [refresh]
+    assert len(checked) == checks
+
+
 # --- strict mode and the cleared policy ----------------------------------------
 
 STRICT  = {"availability_probe": False, "only_cleared_models": True}

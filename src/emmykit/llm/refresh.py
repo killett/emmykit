@@ -33,9 +33,13 @@ from emmykit.llm.models_dev import (
 MODELS_DEV_URL: Final = "https://models.dev/api.json"
 CACHE_FILENAME: Final = "catalogue.json"
 LOCK_FILENAME: Final = "catalogue.lock"
+FAILED_FILENAME: Final = "catalogue.failed"
+REFRESH_RETRY_AFTER: Final = timedelta(hours=1)
 LOCK_STALE_SECONDS: Final = 120.0
 FETCH_TIMEOUT_SECONDS: Final = 15.0
-# Under LOCK_STALE_SECONDS, so a download does not outlive its own lock.
+# Under LOCK_STALE_SECONDS, so a download normally ends before its lock goes
+# stale. It can still outlive it: the limit is not checked while the server is
+# sending its status line and headers, which it can do as slowly as it likes.
 FETCH_TOTAL_SECONDS: Final = 60.0
 FETCH_MAX_BYTES: Final = 64 * 1024 * 1024
 CLOCK_SKEW_TOLERANCE: Final = timedelta(minutes=5)
@@ -267,10 +271,39 @@ def _acquire_lock(lock: Path) -> bool:
     return False
 
 
+def _record_failure(marker: Path, now: datetime) -> None:
+    """Note when a refresh failed; not being able to is no further problem."""
+    with contextlib.suppress(OSError):
+        _replace_atomically(marker, now.isoformat().encode(), append=False)
+
+
+def _failed_recently(marker: Path, now: datetime) -> bool:
+    """Say whether a refresh failed so recently that it is too early for another.
+
+    Args:
+        marker: The file that ``_record_failure`` writes.
+        now: The current time, with a time zone.
+
+    Returns:
+        ``True`` if the time in the marker is at most ``REFRESH_RETRY_AFTER``
+        ago and at most ``CLOCK_SKEW_TOLERANCE`` ahead. ``False`` if there is
+        no marker, or none that can be read.
+    """
+    try:
+        failed_at = datetime.fromisoformat(marker.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    if failed_at.utcoffset() is None:
+        return False
+    return -CLOCK_SKEW_TOLERANCE <= now - failed_at <= REFRESH_RETRY_AFTER
+
+
 def refresh_cache(
     cache_dir: Path, *, now: datetime, fetch: Fetcher = http_fetch
 ) -> bool:
     """Bring the cached catalogue up to date.
+
+    A failure is recorded in the cache folder, for ``load_catalogue``.
 
     Args:
         cache_dir: The cache folder; created if missing.
@@ -282,6 +315,7 @@ def refresh_cache(
         refreshing it, or if anything failed, which is logged as a warning.
     """
     lock = cache_dir / LOCK_FILENAME
+    marker = cache_dir / FAILED_FILENAME
     try:
         cache_dir.mkdir(parents=True, exist_ok=True)
         if not _acquire_lock(lock):
@@ -294,8 +328,28 @@ def refresh_cache(
                 lock.unlink()
     except Exception as error:  # noqa: BLE001 - a refresh never raises
         _logger.warning("Could not refresh the LLM catalogue: %r", error)
+        _record_failure(marker, now)
         return False
+    with contextlib.suppress(OSError):
+        marker.unlink(missing_ok=True)
     return True
+
+
+def _refresh_if_due(cache_dir: Path, *, now: datetime, fetch: Fetcher) -> bool:
+    """Refresh the cache unless that failed recently.
+
+    Args:
+        cache_dir: The cache folder.
+        now: The current time, with a time zone.
+        fetch: Downloads the document.
+
+    Returns:
+        Whether the cache file was updated.
+    """
+    if _failed_recently(cache_dir / FAILED_FILENAME, now):
+        _logger.debug("LLM catalogue refresh skipped: it failed less than an hour ago")
+        return False
+    return refresh_cache(cache_dir, now=now, fetch=fetch)
 
 
 def _age(catalogue: Catalogue, now: datetime) -> timedelta | None:
@@ -343,8 +397,9 @@ def load_catalogue(
         cache_dir: The cache folder.
         max_age: A cache younger than this is fresh, unless it is dated more
             than ``CLOCK_SKEW_TOLERANCE`` in the future.
-        refresh: ``"auto"`` to refresh a cache that is not fresh, ``"never"``
-            to make no request.
+        refresh: ``"auto"`` to refresh a cache that is not fresh, unless that
+            failed within ``REFRESH_RETRY_AFTER``; ``"never"`` to make no
+            request.
         now: The current time, with a time zone.
         fetch: Downloads the document.
         snapshot_path: The catalogue to use when there is no usable cache.
@@ -366,7 +421,7 @@ def load_catalogue(
     age = _age(catalogue, now) if catalogue else None
     if catalogue and age is not None and -CLOCK_SKEW_TOLERANCE <= age < max_age:
         catalogue = replace(catalogue, layer="cache")
-    elif refresh == "auto" and refresh_cache(cache_dir, now=now, fetch=fetch):
+    elif refresh == "auto" and _refresh_if_due(cache_dir, now=now, fetch=fetch):
         updated = _read_cache(path, logging.WARNING)
         if updated:
             catalogue = replace(updated[1], layer="cache")

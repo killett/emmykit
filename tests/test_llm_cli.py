@@ -693,6 +693,16 @@ def test_refresh_reports_success(
     assert str(tmp_path) in capsys.readouterr().out
 
 
+def test_refresh_tries_although_the_last_attempt_just_failed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Fails if the wait after a failure also holds back an explicit refresh."""
+    argv = ["refresh", "--cache-dir", str(tmp_path)]
+    assert main(argv, fetch=_failing_fetch, now=NOW) == 1
+    assert main(argv, fetch=_sample_fetch, now=NOW) == 0
+    assert (tmp_path / CACHE_FILENAME).exists()
+
+
 def test_refresh_reports_failure_with_exit_1(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

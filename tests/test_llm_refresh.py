@@ -21,9 +21,12 @@ from emmykit.llm.catalogue import Catalogue
 from emmykit.llm.models_dev import CatalogueDataError, reduce_models_dev
 from emmykit.llm.refresh import (
     CACHE_FILENAME,
+    CLOCK_SKEW_TOLERANCE,
+    FAILED_FILENAME,
     FETCH_TIMEOUT_SECONDS,
     LOCK_FILENAME,
     MODELS_DEV_URL,
+    REFRESH_RETRY_AFTER,
     SNAPSHOT_PATH,
     FetchResult,
     default_cache_dir,
@@ -361,6 +364,93 @@ def test_an_interrupt_propagates_and_releases_the_lock(tmp_path: Path) -> None:
     with pytest.raises(KeyboardInterrupt):
         refresh_cache(tmp_path, now=NOW, fetch=_Fetch(KeyboardInterrupt()))
     assert not (tmp_path / LOCK_FILENAME).exists()
+
+
+def _mark(cache_dir: Path, content: bytes) -> None:
+    """Write the marker of a failed refresh as given."""
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    (cache_dir / FAILED_FILENAME).write_bytes(content)
+
+
+def test_a_failed_refresh_is_not_repeated_by_the_next_load(
+    tmp_path: Path, snapshot: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Fails if every process waits for a server that is known to be down."""
+    caplog.set_level(logging.DEBUG, logger=LOGGER)
+    fetch = _Fetch(TimeoutError("timed out"))
+    assert _load(tmp_path / "c", snapshot, fetch).layer == "snapshot"
+    marker = tmp_path / "c" / "catalogue.failed"
+    assert datetime.fromisoformat(marker.read_text()) == NOW
+    caplog.clear()
+
+    assert _load(tmp_path / "c", snapshot, fetch).layer == "snapshot"
+
+    assert len(fetch.calls) == 1
+    [record] = [r for r in caplog.records if r.name == LOGGER]
+    assert record.levelno == logging.DEBUG
+
+
+@pytest.mark.parametrize(
+    ("age", "tried"),
+    [
+        (REFRESH_RETRY_AFTER, 0),
+        (REFRESH_RETRY_AFTER + timedelta(seconds=1), 1),
+        (-CLOCK_SKEW_TOLERANCE, 0),
+        (-CLOCK_SKEW_TOLERANCE - timedelta(seconds=1), 1),
+    ],
+    ids=["at-limit", "over", "skewed", "future"],
+)
+def test_a_failure_is_remembered_for_an_hour(
+    tmp_path: Path, snapshot: Path, age: timedelta, tried: int
+) -> None:
+    """Fails if a refresh is held back too briefly, for good, or by a wrong clock."""
+    assert timedelta(hours=1) == REFRESH_RETRY_AFTER
+    _seed(tmp_path / "c", fetched_at=OLD)
+    _mark(tmp_path / "c", (NOW - age).isoformat().encode())
+    fetch = _Fetch(FetchResult(200, _body()))
+    cat = _load(tmp_path / "c", snapshot, fetch)
+    assert len(fetch.calls) == tried
+    assert cat.layer == ("cache" if tried else "stale-cache")
+
+
+@pytest.mark.parametrize(
+    "content",
+    [b"", b"yesterday", b"\xff\xfe", NOW.replace(tzinfo=None).isoformat().encode()],
+    ids=["empty", "text", "binary", "no-zone"],
+)
+def test_an_unusable_failure_marker_is_ignored(
+    tmp_path: Path, snapshot: Path, content: bytes
+) -> None:
+    """Fails if a damaged marker stops refreshes or raises."""
+    _mark(tmp_path / "c", content)
+    fetch = _Fetch(FetchResult(200, _body()))
+    assert _load(tmp_path / "c", snapshot, fetch).layer == "cache"
+
+
+def test_a_successful_refresh_removes_the_failure_marker(tmp_path: Path) -> None:
+    """Fails if an explicit refresh is held back, or an old failure outlives it."""
+    _mark(tmp_path, NOW.isoformat().encode())
+    fetch = _Fetch(FetchResult(200, _body()))
+    assert refresh_cache(tmp_path, now=NOW, fetch=fetch) is True
+    assert not (tmp_path / FAILED_FILENAME).exists()
+
+
+def test_a_held_lock_is_not_a_failure(tmp_path: Path) -> None:
+    """Fails if another process's download stops this one from trying later."""
+    (tmp_path / LOCK_FILENAME).touch()
+    fetch = _Fetch(OSError("must not be called"))
+    assert refresh_cache(tmp_path, now=NOW, fetch=fetch) is False
+    assert not (tmp_path / FAILED_FILENAME).exists()
+
+
+def test_a_marker_that_cannot_be_written_changes_nothing_else(
+    tmp_path: Path, snapshot: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Fails if a problem with the marker raises or hides the real failure."""
+    (tmp_path / "c" / FAILED_FILENAME).mkdir(parents=True)
+    fetch = _Fetch(OSError("down"))
+    assert _load(tmp_path / "c", snapshot, fetch).layer == "snapshot"
+    assert ["down" in warning for warning in _warnings(caplog)] == [True]
 
 
 def test_a_recent_lock_skips_the_refresh_and_an_old_one_does_not(

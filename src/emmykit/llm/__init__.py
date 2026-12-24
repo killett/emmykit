@@ -1018,7 +1018,9 @@ class LLMs:
             self._catalogue = load_catalogue(
                 cfg.cache_dir or default_cache_dir(),
                 max_age=cfg.catalogue_max_age,
-                refresh=cfg.catalogue_refresh or os.environ.get("EMMYKIT_LLM_REFRESH") or "auto",
+                # Set by _resolve_config() when offline too: a download would only be waited for in vain.
+                refresh="never" if cfg.only_local_models else
+                        cfg.catalogue_refresh or os.environ.get("EMMYKIT_LLM_REFRESH") or "auto",
                 now=datetime.now(UTC),
             )
         policy    = self._policy_in_force(cfg)
@@ -1128,7 +1130,6 @@ class LLMs:
 
         Model names in the result are canonical, except those that match no loaded model.
         """
-        self._load_models(config)
         try:
             if not config.only_local_models and not is_internet_available():
                 logging.warning("Internet not available; forcing only_local_models=True")
@@ -1136,6 +1137,7 @@ class LLMs:
         except Exception as e:
             # Never fail just because connectivity check had an issue
             logging.warning("Ignoring the fact that the internet connectivity check failed: %s", e)
+        self._load_models(config)
         # Candidate models
         cands = list(config.candidate_models) if config.candidate_models else self._default_candidate_models()
         cands = list(dict.fromkeys(self._canonical(m) for m in cands))
