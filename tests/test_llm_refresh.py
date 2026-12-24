@@ -206,18 +206,39 @@ def test_a_failed_refresh_keeps_the_last_good_copy(
     assert not (tmp_path / "c" / LOCK_FILENAME).exists()
 
 
+def _seed_bulk(cache_dir: Path, *, fetched_at: datetime) -> bytes:
+    """Write a cache with many more rows than the sample and return its bytes."""
+    data = _data(fetched_at=fetched_at)
+    row = next(iter(data["hosts"]["openai"]["models"].values()))
+    data["hosts"]["bulk"] = {"models": {f"m{i}": row for i in range(200)}}
+    return _write(cache_dir, json.dumps(data))
+
+
 def test_a_download_with_under_half_the_cached_rows_is_rejected(
     tmp_path: Path, snapshot: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     """Fails if the new file is validated without comparing it to the old one."""
-    data = _data(fetched_at=OLD)
-    row = next(iter(data["hosts"]["openai"]["models"].values()))
-    data["hosts"]["bulk"] = {"models": {f"m{i}": row for i in range(200)}}
-    before = _write(tmp_path / "c", json.dumps(data))
+    before = _seed_bulk(tmp_path / "c", fetched_at=OLD)
     cat = _load(tmp_path / "c", snapshot, _Fetch(FetchResult(200, _body())))
     assert cat.layer == "stale-cache"
     assert (tmp_path / "c" / CACHE_FILENAME).read_bytes() == before
     assert "under half" in _warnings(caplog)[0]
+
+
+@pytest.mark.parametrize(
+    ("age", "accepted"),
+    [(timedelta(days=30), False), (timedelta(days=30, seconds=1), True)],
+    ids=["thirty-days", "older"],
+)
+def test_a_much_smaller_download_replaces_only_a_very_old_cache(
+    tmp_path: Path, age: timedelta, accepted: bool
+) -> None:
+    """Fails if a real drop upstream freezes the cache for good, or is taken at once."""
+    before = _seed_bulk(tmp_path, fetched_at=NOW - age)
+    fetch = _Fetch(FetchResult(200, _body()))
+    assert refresh_cache(tmp_path, now=NOW, fetch=fetch) is accepted
+    assert ("bulk" not in _stored(tmp_path)["hosts"]) is accepted
+    assert ((tmp_path / CACHE_FILENAME).read_bytes() != before) is accepted
 
 
 def test_with_no_cache_and_no_network_the_snapshot_is_used(

@@ -242,7 +242,11 @@ def _update_cache(path: Path, now: datetime, fetch: Fetcher) -> None:
         data = reduce_models_dev(
             _decode_download(result), fetched_at=now, etag=result.etag
         )
-        validate_catalogue_file(data, previous=previous)
+        # The size rule guards against one bad download. It must not keep an old
+        # cache for good if the source really has become much smaller.
+        age = _age(found[1], now) if found else None
+        outdated = age is not None and age > STALE_WARNING_AGE
+        validate_catalogue_file(data, previous=None if outdated else previous)
     _write_file(path, data)
 
 
