@@ -674,6 +674,8 @@ def test_whitespace_does_not_evade_a_pattern(display_name: str) -> None:
     ("model_id", "display_name"),
     [
         ("mistral-large-4", "m"),
+        ("skimi-1", "m"),
+        ("modernier-2", "m"),
         ("tongyi_x", "m"),
         ("m2", "Sky Imager 2"),
     ],
@@ -694,3 +696,56 @@ def test_separator_style_does_not_evade_a_denied_lab(lab: str) -> None:
     )
     verdict = judge(_openai_row("m", lab), policy)
     assert (verdict.cleared, verdict.reason) == (False, "lab denied")
+
+
+@pytest.mark.parametrize(
+    "model_id",
+    [
+        "chatglm3-6b",
+        "codeqwen-1.5-7b",
+        "qwq-32b",
+        "kimi-k2",
+        "hunyuan-large",
+        "ernie-4.5-turbo",
+    ],
+)
+def test_the_packaged_patterns_refuse_further_model_families(model_id: str) -> None:
+    """Fails if a family that "glm" or "qwen" cannot reach has no pattern."""
+    verdict = judge(_mistral_row(model_id), POLICY)
+    assert (verdict.cleared, verdict.reason) == (False, "denied name pattern")
+
+
+def test_the_packaged_denied_name_patterns_are_exactly_these() -> None:
+    """Fails if a pattern is dropped from, added to or moved in the data file."""
+    assert POLICY.denied_name_patterns == (
+        "deepseek",
+        "qwen",
+        "baichuan",
+        "glm",
+        "minimax",
+        "moonshot",
+        "yi-",
+        "stepfun",
+        "abab",
+        "chatglm",
+        "codeqwen",
+        "qwq",
+        "kimi",
+        "hunyuan",
+        "ernie",
+    )
+
+
+def test_an_override_of_true_clears_an_unlisted_host_and_lab() -> None:
+    """Fails if a true override still has to pass the lab allowlist.
+
+    The lab here is known but unlisted, unlike the unknown lab of the row in
+    ``test_an_override_can_clear_and_unclear``.
+    """
+    entry = CatalogueEntry(host="mirror", model_id="m", display_name="m", lab="xai")
+    verdict = judge(entry, _policy(overrides={"mirror/m": True}))
+    assert (verdict.cleared, verdict.reason, verdict.conflict) == (
+        True,
+        "override",
+        None,
+    )

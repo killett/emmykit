@@ -19,8 +19,8 @@ Read this first in every session (see `AGENTS.md`).
   (both untracked, the owner's material — read, do not commit or edit
   without being asked).
 - **Next action:** the owner answered both reviews on 2026-12-24 (see
-  "Cross-cutting decisions"). Apply the policy-file changes the owner
-  accepted, then Task 14 (wrap-up), the whole-branch review, and the plan
+  "Cross-cutting decisions"). The policy-file changes the owner accepted
+  are applied. Next: Task 14 (wrap-up), the whole-branch review, and the plan
   for stage 2. All twelve build tasks of the plan are done and reviewed; the
   work is on branch `llm-catalogue-and-policy`, not merged.
 
