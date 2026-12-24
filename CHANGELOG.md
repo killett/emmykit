@@ -40,6 +40,8 @@ All notable changes to `emmykit` are documented here. Format follows
 - **Breaking:** the hook `LLMs._extra_litellm_args_for` is replaced by
   `_litellm_call_args`, which also returns the model string. Local models
   are sent to their own server through LiteLLM's OpenAI-compatible route.
+  A local model that LiteLLM would request under another id, such as one
+  named `responses/...`, is not sent to, and the next candidate is tried.
 - **Breaking:** `LLMs.model_info` is a read-only property, empty until
   `apply_config()` is called.
 - **Breaking:** with `only_cleared_models`, what may be used is decided by a

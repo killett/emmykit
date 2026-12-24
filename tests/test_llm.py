@@ -1055,6 +1055,38 @@ def test_a_lenient_look_from_strict_mode_probes_no_uncleared_model(monkeypatch: 
     assert asked == []
 
 
+def test_a_laxer_temporary_policy_gets_no_uncleared_model_probed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fails if the probe is judged by the temporary config's verdicts, not the applied one's."""
+    monkeypatch.setenv("MIRROR_API_KEY", "k")
+    asked = _fake_litellm(monkeypatch)
+    models = _llms()
+    models.apply_config(LLMConfig(**PAID, only_cleared_models=True))
+    assert asked == ["openai/gpt-5-mini"]
+    text = DEFAULT_POLICY_PATH.read_text(encoding="utf-8")
+    laxer = tmp_path / "laxer.toml"
+    laxer.write_text(re.sub(r"(?m)^cleared_hosts\s*=\s*\[", 'cleared_hosts = ["mirror", ', text), encoding="utf-8")
+
+    found = models.alternative_model(strategy="cheapest", policy_path=laxer, candidate_models=[],
+                                     provider_filter="mirror")
+    assert (found.host, found.cleared) == ("mirror", True)
+    assert asked == ["openai/gpt-5-mini"]
+
+
+def test_nothing_is_probed_on_the_strength_of_a_config_that_failed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fails if models cleared under an earlier config may still be billed after a strict one fails."""
+    asked = _fake_litellm(monkeypatch)
+    models = _llms()
+    models.apply_config(LLMConfig(**STRICT))
+    with pytest.raises(PolicyError):
+        models.apply_config(LLMConfig(**PAID, only_cleared_models=True, policy_path=tmp_path / "absent.toml"))
+    models.alternative_model(strategy="cheapest", policy_path=None)
+    assert asked == []
+
+
 # --- names and sending ------------------------------------------------------------
 
 @pytest.fixture
@@ -1076,8 +1108,14 @@ def _capture(monkeypatch: pytest.MonkeyPatch, models: LLMs, failures: int = 0) -
         return _chat("ok")
 
     monkeypatch.setattr(models, "_litellm_ready", True)
+    monkeypatch.setattr(models, "_litellm_mod", _routing(lambda model: model.removeprefix("openai/")))
     monkeypatch.setattr(models, "_call_with_backoff", send)
     return calls
+
+
+def _routing(requested: Callable[[str], str]) -> types.SimpleNamespace:
+    """Return a stand-in litellm that would request `requested(model)` from a server."""
+    return types.SimpleNamespace(get_llm_provider=lambda model, **kwargs: (requested(model), "openai", None, None))
 
 
 def _forbid_sending(monkeypatch: pytest.MonkeyPatch, models: LLMs) -> None:
@@ -1173,10 +1211,118 @@ def test_a_local_model_goes_through_the_openai_compatible_route(
     calls = _capture(monkeypatch, models)
     models.send_prompt("hi", "sys", model="local:llamacpp/llama-local", temperature=0.5, max_tokens=7)
     assert calls == [{
-        "model": "llama-local", "custom_llm_provider": "openai",
+        "model": "openai/llama-local", "custom_llm_provider": "openai",
         "api_base": "http://localhost:8080/v1", "api_key": sent_key,
         "messages": [{"role": "system", "content": "sys"}, {"role": "user", "content": "hi"}],
         "temperature": 0.5, "max_tokens": 7}]
+
+
+@pytest.mark.parametrize("served", ["openai/gpt-oss-20b", "m", "meta-llama/Llama-3.1-8B"])
+def test_litellm_asks_a_local_server_for_exactly_the_served_id(monkeypatch: pytest.MonkeyPatch, served: str) -> None:
+    """Fails if the real LiteLLM would strip or change part of the id a local server lists."""
+    litellm = pytest.importorskip("litellm")
+    models = _llms()
+    monkeypatch.setattr(models, "_http_get_json", _serving(served))
+    models.apply_config(LLMConfig(**LENIENT, rate_throttle=False, local_endpoints=[LLAMACPP]))
+    calls = _capture(monkeypatch, models)
+    monkeypatch.setattr(models, "_litellm_mod", litellm)
+    # For a Llama 3 name, LiteLLM's counter would try to download a tokenizer.
+    monkeypatch.setattr(models, "_count_chat_tokens", lambda messages, model: 5)
+    models.send_prompt("hi", "sys", model=f"local:llamacpp/{served}", temperature=0.0)
+
+    [call] = calls
+    route = {key: call[key] for key in ("model", "custom_llm_provider", "api_base")}
+    assert litellm.get_llm_provider(**route)[:2] == (served, "openai")
+
+
+def _local_only(monkeypatch: pytest.MonkeyPatch, *served: str, strict: bool = True, **labs: str) -> LLMs:
+    """Return an `LLMs` whose only host is a vLLM server listing `served`, with some labs declared."""
+    models = _llms()
+    monkeypatch.setattr(models, "_http_get_json", _serving(*served))
+    endpoint = LocalEndpoint(name="vllm", base_url="http://localhost:8000", models=labs or dict.fromkeys(served, "meta"))
+    models.apply_config(LLMConfig(**(STRICT if strict else LENIENT), rate_throttle=False, hosts=[],
+                                  local_endpoints=[endpoint]))
+    return models
+
+
+def test_a_cleared_local_model_is_not_swapped_for_its_uncleared_namesake(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fails if a request checked as `openai/m` reaches the server as its undeclared model `m`."""
+    litellm = pytest.importorskip("litellm")
+    models = _local_only(monkeypatch, "openai/m", "m", **{"openai/m": "openai"})
+    assert set(models.model_info) == {"local:vllm/openai/m"}
+    calls = _capture(monkeypatch, models)
+    monkeypatch.setattr(models, "_litellm_mod", litellm)
+    models.send_prompt("hi", "sys", model="local:vllm/openai/m", temperature=0.0)
+    assert [call["model"] for call in calls] == ["openai/openai/m"]
+
+
+@pytest.mark.parametrize("strict", [True, False])
+def test_a_responses_prefix_is_refused_because_litellm_drops_it(
+    monkeypatch: pytest.MonkeyPatch, strict: bool
+) -> None:
+    """Fails if `responses/x` is sent: `completion` would ask the server's Responses API for `x`.
+
+    `get_llm_provider` does not show this: it returns `responses/x` unchanged.
+    """
+    litellm = pytest.importorskip("litellm")
+    models = _local_only(monkeypatch, "responses/x", "x", strict=strict, **{"responses/x": "meta"})
+    _forbid_sending(monkeypatch, models)
+    monkeypatch.setattr(models, "_litellm_mod", litellm)
+    monkeypatch.setattr(models, "alternative_model", lambda **kwargs: pytest.fail("no other model here is wanted"))
+    monkeypatch.setattr(models, "apply_config", lambda config: _raise(_Down("stop after the first attempt")))
+    with pytest.raises(RuntimeError, match="'local:vllm/responses/x'.*'x'.*cannot be addressed safely"):
+        models.send_prompt("hi", "sys", model="local:vllm/responses/x", temperature=0.0)
+
+
+def _raise(error: Exception) -> None:
+    """Raise `error`, for use in a lambda."""
+    raise error
+
+
+@pytest.mark.parametrize("strict", [True, False])
+def test_a_local_model_litellm_would_rename_is_never_sent(monkeypatch: pytest.MonkeyPatch, strict: bool) -> None:
+    """Fails if a LiteLLM version that asks for another id gets the request, in either mode."""
+    models = _local_only(monkeypatch, "llama-local", strict=strict)
+    _forbid_sending(monkeypatch, models)
+    monkeypatch.setattr(models, "_litellm_mod", _routing(lambda model: "other-id"))
+    with pytest.raises(RuntimeError, match="'local:vllm/llama-local'.*'other-id'.*cannot be addressed safely"):
+        models.send_prompt("hi", "sys", model="llama-local", temperature=0.0)
+
+
+def test_a_local_model_that_cannot_be_addressed_fails_over(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fails if the refusal ends the call, or a failover to such a model skips the guard."""
+    models = _llms()
+    monkeypatch.setattr(models, "_http_get_json", _serving("a", "b"))
+    endpoint = replace(LLAMACPP, models={"a": "meta", "b": "meta"})
+    models.apply_config(LLMConfig(**STRICT, rate_throttle=False, local_endpoints=[endpoint]))
+    calls = _capture(monkeypatch, models)
+    monkeypatch.setattr(models, "_litellm_mod", _routing(lambda model: "other-id"))
+    assert models.send_prompt("hi", "sys", model="a", temperature=0.0) == "ok"
+    assert [call["model"] for call in calls] == ["openai/gpt-5-mini"]  # "b", also free, was refused on the way
+
+
+@pytest.mark.parametrize("missing", [True, False])
+def test_an_unverifiable_local_route_is_refused_only_in_strict_mode(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, missing: bool
+) -> None:
+    """Fails if strict mode sends unchecked, or lenient mode stops working or stays silent."""
+    fake = types.SimpleNamespace()
+    if not missing:
+        fake.get_llm_provider = lambda **kwargs: _raise(KeyError("changed"))
+
+    models = _local_only(monkeypatch, "llama-local")
+    _forbid_sending(monkeypatch, models)
+    monkeypatch.setattr(models, "_litellm_mod", fake)
+    with pytest.raises(RuntimeError, match="'local:vllm/llama-local'.*cannot be addressed safely"):
+        models.send_prompt("hi", "sys", model="llama-local", temperature=0.0)
+
+    models = _local_only(monkeypatch, "llama-local", strict=False)
+    calls = _capture(monkeypatch, models)
+    monkeypatch.setattr(models, "_litellm_mod", fake)
+    caplog.clear()
+    assert models.send_prompt("hi", "sys", model="llama-local", temperature=0.0) == "ok"
+    assert [call["model"] for call in calls] == ["openai/llama-local"]
+    assert "local:vllm/llama-local" in caplog.text
 
 
 def test_a_mapped_host_uses_its_litellm_prefix(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1413,7 +1559,7 @@ def test_failover_sends_a_local_model_with_its_own_arguments(monkeypatch: pytest
     calls = _capture(monkeypatch, models, failures=1)
     assert models.send_prompt("hi", "sys", model="gpt-5-mini", temperature=0.0) == "ok"
     assert calls[0]["model"] == "openai/gpt-5-mini" and "api_base" not in calls[0]
-    assert (calls[1]["model"], calls[1]["api_base"]) == ("llama-local", "http://localhost:8080/v1")
+    assert (calls[1]["model"], calls[1]["api_base"]) == ("openai/llama-local", "http://localhost:8080/v1")
 
 
 @pytest.mark.parametrize("name", ["local:llamacpp/llama-local", "llama-local"])
@@ -1435,7 +1581,7 @@ def test_token_counting_uses_the_litellm_model_string(monkeypatch: pytest.Monkey
     assert models.tokenize("hi", name) == 5
     fake.get_num_tokens = count
     assert models.tokenize("hi", name) == 5
-    assert counted == ["llama-local"] * 3
+    assert counted == ["openai/llama-local"] * 3
 
 
 # --- reply text extraction ----------------------------------------------------

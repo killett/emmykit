@@ -49,6 +49,10 @@ Read this first in every session (see `AGENTS.md`).
   endpoint's key and prompts can pass through a proxy unless `NO_PROXY`
   covers the host. The fix belongs to the stage 3 transport work. (Local
   *discovery* already bypasses proxies.)
+- LiteLLM also honours provider base-URL variables: with `OPENAI_BASE_URL`
+  set, a cleared `openai/...` model is sent to that URL with the OpenAI key,
+  because remote models are given no `api_base`. This is not new; the fix
+  belongs to the stage 3 transport work.
 - From design section 5.2, deferred to the stage 3 plan: filling a missing
   limit or price from LiteLLM's cost map and reading its `deprecation_date`;
   asking the transport whether a host's credentials are present.

@@ -229,6 +229,7 @@ class LLMs:
         self._verdicts:                         dict[str, Verdict] = {}
         self._endpoints:                  dict[str, LocalEndpoint] = {}  # by host id
         self._policy:                         ClearedPolicy | None = None
+        self._applied_cleared:                      frozenset[str] = frozenset()  # unlike the above, never a temporary config's
         self._model_info:   Mapping[str, Mapping[str, Any]] = MappingProxyType({})
         self._litellm_ready:                                bool = False  # True when/if LiteLLM client has been imported
         self._litellm_mod:                            Any | None = None
@@ -274,9 +275,11 @@ class LLMs:
             self._config = replace(config)
             self._set_loaded({}, {}, {}, {})
             self._policy = self._policy_cache = None
+            self._applied_cleared = frozenset()
             self._forget_unloaded_models()
             raise
         self._config      = cfg
+        self._applied_cleared = frozenset(name for name, verdict in self._verdicts.items() if verdict.cleared)
         self._forget_unloaded_models()
 
         # Build pool and context with the resolved cfg
@@ -800,6 +803,7 @@ class LLMs:
                       **self._litellm_call_args(model))
         try:
             self._assert_sendable(model)
+            self._assert_local_id_kept(litellm, model, kwargs)
             resp = self._call_with_backoff(litellm, **kwargs)
             try:
                 self._temp_unavailable_models.clear()
@@ -836,6 +840,7 @@ class LLMs:
                                    max_tokens=max_tokens,
                                    **self._litellm_call_args(failover_model))
                     self._assert_sendable(failover_model)
+                    self._assert_local_id_kept(litellm, failover_model, kwargs2)
                     resp = self._call_with_backoff(litellm, **kwargs2)
                     # success -> clear bans and RETURN immediately
                     try:
@@ -871,13 +876,18 @@ class LLMs:
         return list(self.model_info.keys())
 
     def _litellm_call_args(self, name: str) -> dict[str, Any]:
-        """Return the model string LiteLLM needs for a model, and its server's address if it is local."""
+        """
+        Return the model string LiteLLM needs for a model, and its server's address if it is local.
+
+        If you override this, the arguments must address the named row: strict
+        mode's checks are made against that row, not against what is returned here.
+        """
         row = self._entries.get(name)
         if row is None:  # off-catalogue: as given
             return {"model": name}
         if row.is_local:
             return {
-                "model"               : row.model_id,
+                "model"               : f"openai/{row.model_id}",  # LiteLLM strips one "openai/"
                 "custom_llm_provider" : "openai",
                 "api_base"            : self._hosts[row.host].api,
                 "api_key"             : self._endpoints[row.host].api_key or "not-needed",
@@ -929,6 +939,39 @@ class LLMs:
         if not verdict.cleared:
             raise NotClearedError(f"Model {name!r} is not cleared ({verdict.reason}), "
                                   "and only_cleared_models is set; nothing was sent to it")
+
+    def _assert_local_id_kept(self, litellm_mod: Any, name: str, call_args: Mapping[str, Any]) -> None:
+        """
+        Refuse to send to a local server if LiteLLM would ask it for another model than the one checked.
+
+        Args:
+            litellm_mod: The litellm module that will send the request.
+            name:        The model's canonical name; nothing is checked for a remote model.
+            call_args:   What _litellm_call_args() returned for it.
+
+        Raises:
+            RuntimeError: LiteLLM would request another id, or, in strict mode, can't say which.
+        """
+        row = self._entries.get(name)
+        if row is None or not row.is_local:
+            return
+        if row.model_id.startswith("responses/"):
+            # completion() drops this prefix and calls /v1/responses, which get_llm_provider() doesn't show.
+            requested = row.model_id.split("/")[1]
+        else:
+            try:
+                requested = litellm_mod.get_llm_provider(model=call_args["model"],
+                                                         custom_llm_provider=call_args["custom_llm_provider"],
+                                                         api_base=call_args["api_base"])[0]
+            except Exception as e:
+                problem = f"LiteLLM can't say which id it would request from the server for {name!r} ({e!r})"
+                if (self._config or LLMConfig()).only_cleared_models:
+                    raise RuntimeError(f"{problem}, so this local model cannot be addressed safely") from e
+                logging.warning("%s; sending anyway", problem)
+                return
+        if requested != row.model_id:
+            raise RuntimeError(f"For {name!r}, LiteLLM would request {requested!r} from the server instead of "
+                               f"{row.model_id!r}, so this local model cannot be addressed safely")
 
     def _load_models(self, cfg: LLMConfig) -> None:
         """
@@ -1153,10 +1196,11 @@ class LLMs:
         if cached and (now - cached[1] < ttl):
             return bool(cached[0])
 
-        # The loaded rows can be those of a laxer temporary config (alternative_model).
+        # The loaded rows and verdicts can be those of a laxer temporary config (alternative_model),
+        # but a request is only sent to what the applied config clears.
         rows = [row for name, row in self._entries.items()
                 if row.host == host and row.is_chat and row.price_known
-                and (self._verdicts[name].cleared or not cfg.only_cleared_models)]
+                and (name in self._applied_cleared or not cfg.only_cleared_models)]
         if not rows:
             return True
         model = min(rows, key=lambda row: (row.price_input  or 0.0) * cfg.assumed_prompt_tokens
