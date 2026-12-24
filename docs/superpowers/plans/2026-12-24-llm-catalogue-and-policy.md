@@ -757,7 +757,10 @@ def load_policy(path: Path | None = None, *, environ: Mapping[str, str] = os.env
 def judge(entry: CatalogueEntry, policy: ClearedPolicy) -> Verdict: ...
 def apply_policy(catalogue: Catalogue, policy: ClearedPolicy, *, strict: bool) -> tuple[Catalogue, dict[str, Verdict]]: ...
 def unclassified_labs(catalogue: Catalogue, policy: ClearedPolicy) -> list[str]: ...   # sorted; in neither lab list
+def unmatched_overrides(catalogue: Catalogue, policy: ClearedPolicy) -> list[str]: ...  # sorted keys; host has rows, no row has that name
 ```
+
+Added during review (see the ledger rulings): override keys are validated at load (`host/model_id`, never a bare `local/` prefix); an unmatched override is a conflict in strict mode and a warning otherwise; list items must be non-empty and unpadded; the host token `local` clears only rows with `is_local`; fields and patterns are NFKC-normalized, case-folded and dash-folded before matching; a set-but-empty `EMMYKIT_LLM_POLICY` is an error.
 
 `load_policy` uses `path`, else `$EMMYKIT_LLM_POLICY`, else the packaged file, and logs the source at INFO. `judge` applies these rules in order; `reason` is the quoted text:
 
@@ -1092,7 +1095,10 @@ def test_unknown_price_is_left_out_by_default_and_costed_at_the_pool_maximum_on_
 - [ ] `LLMs(catalogue=...)` uses the given catalogue; `LLMs()` loads one with `load_catalogue` from `LLMConfig.cache_dir` (or `default_cache_dir()`), `catalogue_max_age` and `catalogue_refresh`, once per instance.
 - [ ] Only hosts whose credentials are present are loaded, further limited by `LLMConfig.hosts`; each configured local endpoint's rows are added. `hosts` given as one string means that one host id, never a substring match (`hosts="openai"` must not admit a host called `ai`).
 - [ ] Only chat rows are candidates; a deprecated row is a candidate only when named in `candidate_models` or `model_filter`, with a warning.
-- [ ] With `only_cleared_models=True` an uncleared model is absent from `model_info`, `list_candidates()` and `describe_selection()`; with `False` it is present with `cleared` false.
+- [ ] With `only_cleared_models=True` an uncleared model is absent from `model_info`, `list_candidates()` and `describe_selection()`; with `False` it is present with `cleared` false. In strict mode the verdicts of dropped rows are not kept anywhere a caller can read.
+- [ ] Local rows are merged into the catalogue before `apply_policy` runs, and the catalogue is restricted to the active hosts first, so a conflict on a host without credentials cannot stop the machine.
+- [ ] The policy is loaded once per `LLMs` instance for a given `policy_path` (it logs the file in force on every load).
+- [ ] An override whose host is unknown altogether (not a host id anywhere in the unrestricted catalogue, and not a configured local endpoint's host id) raises `PolicyConflictError` in strict mode and logs a warning otherwise: a mistyped host must not silently disable a refusal. Add `unknown_override_hosts(policy: ClearedPolicy, known_hosts: Collection[str]) -> list[str]` (sorted keys) to `policy.py` for this.
 - [ ] `LLMs.model_info` is a read-only mapping in the old shape, keyed by canonical name; assigning into it raises `TypeError`.
 - [ ] `ModelInfo` fields come from the row: canonical `name`, the host's display name as `provider`, `host`, `lab`, `context_window` (0 when unknown), prices, `max_output_tokens`, `release_date`; a row with an unknown price carries `meta["price_unknown"] = True`.
 - [ ] `describe_selection()["catalogue"]` is `{"layer": ..., "fetched_at": <ISO string or None>}`.
@@ -1196,6 +1202,7 @@ def test_describe_selection_reports_where_the_catalogue_came_from():
 def test_without_an_injected_catalogue_the_cache_layers_are_used(tmp_path, monkeypatch): ...
 #   patch emmykit.llm.load_catalogue to record its kwargs and return sample_catalogue();
 #   LLMConfig(cache_dir=tmp_path, catalogue_refresh="never") -> called once with those values across two apply_config calls
+def test_an_override_for_an_unknown_host_stops_strict_mode(tmp_path, monkeypatch): ... # policy file with [overrides] "Openai/gpt-6-sol" = false; only_cleared_models=True -> PolicyConflictError naming "Openai/gpt-6-sol"; with False -> a warning naming it
 def test_a_local_model_is_cleared_only_when_declared(monkeypatch): ... # only_cleared_models=True, endpoint serving "llama-local" (declared "meta") and "other" (undeclared): model_info has only "local:llamacpp/llama-local"
 def test_a_declared_lab_on_a_denied_name_stops_strict_mode(monkeypatch): ... # only_cleared_models=True, endpoint declaring {"qwen-local": "meta"} -> apply_config raises PolicyConflictError naming "local:llamacpp/qwen-local"
 ```
@@ -1329,8 +1336,8 @@ def test_token_counting_uses_the_litellm_model_string(monkeypatch): ...  # fake 
 - [ ] `refresh` runs `refresh_cache` and exits 0 on success, 1 on failure, saying which.
 - [ ] `refresh --snapshot [PATH]` runs `write_snapshot` to `PATH` (default `SNAPSHOT_PATH`) and exits 1 with the error on failure.
 - [ ] `show` prints one aligned row per chat model on the active hosts: canonical name, lab (or `?`), `yes`/`no` for cleared, input and output price per million tokens to two decimals (or `?`), context, maximum output, release date; then a line `catalogue: <layer>, fetched <date or unknown>` and `policy: <source>`. `--all-hosts` ignores credentials. `--strict` / `--no-strict` choose strict mode; the default is `IS_NASA_COMPUTER`, as for `LLMs`.
-- [ ] Every command takes `--cache-dir PATH` (default `default_cache_dir()`); `show` and `check` take `--refresh {auto,never}` (default `$EMMYKIT_LLM_REFRESH`, else `auto`). Both are ignored when a catalogue is injected.
-- [ ] `check` exits 1 and prints the cause when there is a policy conflict, a lab on an active host that is on neither list, or data older than 30 days; otherwise prints `ok` and exits 0.
+- [ ] Every command takes `--cache-dir PATH` (default `default_cache_dir()`); `show` and `check` take `--refresh {auto,never}` (default `$EMMYKIT_LLM_REFRESH`, else `auto`) and `--policy PATH` (default: `load_policy()`'s own choice). The first two are ignored when a catalogue is injected.
+- [ ] `check` exits 1 and prints the cause when there is a policy conflict, an override that names no model on a host that has rows (`unmatched_overrides`), an override whose host is unknown to the whole catalogue (`unknown_override_hosts`), a lab on an active host that is on neither list, or data older than 30 days; otherwise prints `ok` and exits 0.
 - [ ] An unknown command exits 2 (argparse).
 
 **Verify:** `pixi run -q python -m pytest tests/test_llm_cli.py -q -p no:cacheprovider` → all pass; `pixi run -q python -m emmykit.llm --help` exits 0.
@@ -1363,6 +1370,8 @@ def test_show_all_hosts_ignores_credentials(capsys): ...            # ["show", "
 def test_check_is_ok_when_every_lab_is_classified(capsys): ...      # environ OPENAI only -> exit 0, out == "ok\n"
 def test_check_fails_and_names_an_unclassified_lab(capsys): ...     # add an "xai" lab row on openai -> exit 1, "xai" in out
 def test_check_fails_on_data_older_than_thirty_days(capsys): ...    # now = FETCHED + 31 days -> exit 1, "31 days" in out
+def test_check_fails_on_an_override_that_names_no_model(tmp_path, capsys): ...   # --policy file with "openai/GPT-6-sol" = false -> exit 1, the key in out
+def test_check_fails_on_an_override_for_an_unknown_host(tmp_path, capsys): ...   # "Openai/gpt-6-sol" = false -> exit 1, the key in out
 def test_refresh_reports_failure_with_exit_1(tmp_path, capsys): ...   # ["refresh", "--cache-dir", str(tmp_path)], fetch raises OSError -> 1
 def test_refresh_snapshot_writes_the_file(tmp_path): ...            # ["refresh", "--snapshot", str(path)], fetch returns the sample
 ```
