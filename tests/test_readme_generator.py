@@ -257,3 +257,29 @@ def test_numeric_constants_show_their_value(obj: object, annotation: str | None,
     `not isinstance(obj, bool) is False`, which is True only for bools.
     """
     assert generate_readme._synthesize_const_summary("X", obj, annotation) == summary
+
+
+def test_module_path_finds_files_packages_and_submodules(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A module name maps to a.py, pkg/__init__.py or pkg/sub.py.
+
+    Fails if only flat `<module>.py` files are understood.
+    """
+    (tmp_path / "pkg").mkdir()
+    for rel in ("a.py", "pkg/__init__.py", "pkg/sub.py"):
+        (tmp_path / rel).write_text("")
+    monkeypatch.setattr(generate_readme, "SRC_DIR", tmp_path)
+
+    assert generate_readme._module_path("a") == tmp_path / "a.py"
+    assert generate_readme._module_path("pkg") == tmp_path / "pkg" / "__init__.py"
+    assert generate_readme._module_path("pkg.sub") == tmp_path / "pkg" / "sub.py"
+    with pytest.raises(FileNotFoundError, match="no source file for module 'missing'"):
+        generate_readme._module_path("missing")
+
+
+def test_llm_source_links_point_into_the_package() -> None:
+    """Fails if a link still names src/emmykit/llm.py, which no longer exists."""
+    readme = build_readme()
+    assert f"{GITHUB_BASE}/src/emmykit/llm/__init__.py#L" in readme
+    assert f"{GITHUB_BASE}/src/emmykit/llm.py" not in readme

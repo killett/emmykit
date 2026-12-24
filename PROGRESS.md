@@ -15,11 +15,11 @@ Read this first in every session (see `AGENTS.md`).
 - Later stages (2 scores, 3 transport and client, 4 limiter, 5 optional
   extras) each get their own plan when their inputs exist: the owner's
   accepted scoring rule, and the fixtures from the owner's live smoke script.
-- Inputs: `src/emmykit/llm.py`; `model_registry/` and `old_conversation/`
+- Inputs: `src/emmykit/llm/__init__.py`; `model_registry/` and `old_conversation/`
   (both untracked, the owner's material — read, do not commit or edit
   without being asked).
-- **Next action:** execute the plan from its first pending task (Task 0:
-  make `llm` a package). Two tasks are owner gates: the scores ranking
+- **Next action:** Task 0 (make `llm` a package) is done; next pending are
+  Task 1 (the scores spike) and Task 3 (the catalogue data model). Two tasks are owner gates: the scores ranking
   (Task 2) and the cleared policy file (Task 7).
 
 ## Deferred items
