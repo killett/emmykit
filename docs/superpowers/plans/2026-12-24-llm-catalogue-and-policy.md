@@ -918,7 +918,7 @@ This task blocks only Task 14.
 **Acceptance Criteria:**
 - [ ] `discover_local` asks `<base_url>/v1/models` (one slash, whatever the base URL ends with) and returns one local row per served id.
 - [ ] A row's lab is the endpoint's declaration for that exact id, else `None`.
-- [ ] Context comes from `max_model_len` (vLLM) or `meta.n_ctx_train` (llama.cpp); parameters from `meta.n_params`; anything missing or non-positive is `None`. Prices are `0.0`.
+- [ ] Context comes from `max_model_len` (vLLM), else from llama.cpp's `/props` (`default_generation_settings.n_ctx`) when exactly one model is served, else it is `None`; `meta.n_ctx_train` is a training context and is never used. Parameters come from `meta.n_params`. Anything missing or non-positive is `None`. Prices are `0.0`. (Amended during review; see the ledger rulings.)
 - [ ] An unreachable server, a non-mapping answer, a missing `data` list, and items without a string `id` yield no rows for those items and no exception.
 - [ ] An endpoint name that is empty or contains `/` or `:` raises `ValueError`.
 
@@ -935,9 +935,12 @@ class LocalEndpoint:
     api_key: str | None = None
     # property host_id -> f"local:{name}"
 
-def http_get_json(url: str, timeout: float) -> Any | None: ...      # None on any failure
-def discover_local(endpoint: LocalEndpoint, *, get_json: Callable[[str, float], Any | None] = http_get_json,
+def http_get_json(url: str, timeout: float, headers: Mapping[str, str] | None = None) -> Any | None: ...
+    # None on any failure; never uses an environment proxy; the key never reaches a log
+def discover_local(endpoint: LocalEndpoint, *,
+                   get_json: Callable[[str, float, Mapping[str, str] | None], Any | None] = http_get_json,
                    timeout: float = 2.0) -> tuple[HostInfo, list[CatalogueEntry]]: ...
+    # sends "Authorization: Bearer <api_key>" when the endpoint has a key; accepts a base URL with or without /v1
 ```
 
 The `HostInfo` is `HostInfo(id=endpoint.host_id, name=endpoint.name, is_local=True, openai_compatible=True, api=<base_url>/v1)`.
@@ -1087,7 +1090,7 @@ def test_unknown_price_is_left_out_by_default_and_costed_at_the_pool_maximum_on_
 
 **Acceptance Criteria:**
 - [ ] `LLMs(catalogue=...)` uses the given catalogue; `LLMs()` loads one with `load_catalogue` from `LLMConfig.cache_dir` (or `default_cache_dir()`), `catalogue_max_age` and `catalogue_refresh`, once per instance.
-- [ ] Only hosts whose credentials are present are loaded, further limited by `LLMConfig.hosts`; each configured local endpoint's rows are added.
+- [ ] Only hosts whose credentials are present are loaded, further limited by `LLMConfig.hosts`; each configured local endpoint's rows are added. `hosts` given as one string means that one host id, never a substring match (`hosts="openai"` must not admit a host called `ai`).
 - [ ] Only chat rows are candidates; a deprecated row is a candidate only when named in `candidate_models` or `model_filter`, with a warning.
 - [ ] With `only_cleared_models=True` an uncleared model is absent from `model_info`, `list_candidates()` and `describe_selection()`; with `False` it is present with `cleared` false.
 - [ ] `LLMs.model_info` is a read-only mapping in the old shape, keyed by canonical name; assigning into it raises `TypeError`.
@@ -1123,7 +1126,7 @@ cache_dir:          Path | None = None                  # None = refresh.default
 policy_path:        Path | None = None                  # None = $EMMYKIT_LLM_POLICY, else packaged
 ```
 
-A `model_info` value has the keys `provider`, `host`, `lab`, `context`, `code_skill`, `general_skill`, `TTFT`, `speed`, `local`, `runtime`, `cleared`, `parameters`, `rate_limit`. `runtime` is `"openai-compatible"` for a local row, else `None`. `rate_limit` is today's default constants with `scope: "provider"` for a remote row and all zeros with `scope: "model"` for a local row. Internal state other tasks use: `self._entries: dict[str, CatalogueEntry]`, `self._hosts: dict[str, HostInfo]`, `self._verdicts: dict[str, Verdict]`, `self._endpoints: dict[str, LocalEndpoint]` (by host id), `self._policy: ClearedPolicy`. `LLMs._http_get_json(url, timeout=2.0)` stays as a thin call to `local.http_get_json` and is what `discover_local` is given.
+A `model_info` value has the keys `provider`, `host`, `lab`, `context`, `code_skill`, `general_skill`, `TTFT`, `speed`, `local`, `runtime`, `cleared`, `parameters`, `rate_limit`. `runtime` is `"openai-compatible"` for a local row, else `None`. `rate_limit` is today's default constants with `scope: "provider"` for a remote row and all zeros with `scope: "model"` for a local row. Internal state other tasks use: `self._entries: dict[str, CatalogueEntry]`, `self._hosts: dict[str, HostInfo]`, `self._verdicts: dict[str, Verdict]`, `self._endpoints: dict[str, LocalEndpoint]` (by host id), `self._policy: ClearedPolicy`. `LLMs._http_get_json(url, timeout=2.0, headers=None)` stays as a thin call to `local.http_get_json(url, timeout, headers)` and is what `discover_local` is given as `get_json`; the old urllib body, which used environment proxies, is deleted. `llm/__init__.py` imports `catalogue`, `refresh`, `policy` and `local` at module level, so `tests/test_public_api.py::test_every_submodule_imports` covers them.
 
 **Steps:**
 
@@ -1137,7 +1140,7 @@ def _llms() -> LLMs:
   - `test_alternative_model_scores_with_its_own_overrides`: add
     `model_scores={"openai/gpt-6-sol": {"code": 0.9}, "openai/gpt-6-luna": {"code": 0.5}, "openai/gpt-5-mini": {"code": 0.2}}` to both configs; the default choice is `openai/gpt-5-mini`, the overridden one `openai/gpt-6-sol`.
   - `test_refresh_after_reconnecting_no_longer_forces_local_models`: configure
-    `local_endpoints=[LocalEndpoint(name="llamacpp", base_url="http://localhost:8080", models={"llama-local": "meta"})]` and patch `models._http_get_json` to return `{"data": [{"id": "llama-local"}]}` for a URL ending `/v1/models`. (Do not reuse `qwen-local` here: `qwen` is a denied pattern, so a declared lab on that id is a policy conflict.)
+    `local_endpoints=[LocalEndpoint(name="llamacpp", base_url="http://localhost:8080", models={"llama-local": "meta"})]` and patch `models._http_get_json` with a function `(url, timeout=2.0, headers=None)` that returns `{"data": [{"id": "llama-local"}]}` for a URL ending `/v1/models` and `None` for anything else (discovery also asks `/props`). (Do not reuse `qwen-local` here: `qwen` is a denied pattern, so a declared lab on that id is a policy conflict.)
   - `test_missing_litellm_makes_a_model_unavailable_not_the_process_exit`: set `availability_probe_allow_costly=True` and probe `"openai/gpt-5-mini"`.
   - `test_paid_availability_probe_makes_one_attempt`: drop the `get_model_info` patch; expect `attempts == ["openai/gpt-5-mini"]`.
 
@@ -1182,6 +1185,7 @@ def test_lenient_mode_keeps_uncleared_models_flagged(monkeypatch):
     assert models.model_info["mistral/mistral-large-4"]["cleared"] is True
 
 def test_hosts_setting_narrows_the_active_hosts(monkeypatch): ...      # both keys set, hosts=["anthropic"] -> only anthropic rows
+def test_hosts_given_as_one_string_means_that_host(monkeypatch): ...   # MIRROR and MISTRAL keys set, hosts="mistral", only_cleared_models=False -> hosts in model_info == {"mistral"}; and Catalogue.restrict("mistral") keeps only that host
 def test_model_info_is_read_only():
     models = _llms(); models.apply_config(LLMConfig(**CONFIG))
     with pytest.raises(TypeError):
@@ -1223,7 +1227,8 @@ def test_a_declared_lab_on_a_denied_name_stops_strict_mode(monkeypatch): ... # o
 - [ ] `candidate_models`, `model_filter` and `model_scores` keys accept either form.
 - [ ] A bare id offered by two active hosts raises `ValueError` naming both canonical names, from `send_prompt` and from `apply_config`.
 - [ ] A remote row is sent with `model=f"{prefix}/{model_id}"`, where `prefix` is the host id unless `LITELLM_PROVIDER` maps it (`{"google": "gemini"}`).
-- [ ] A local row is sent with `model=<served id>`, `custom_llm_provider="openai"`, `api_base=<base_url>/v1` and `api_key=<endpoint key or "not-needed">`.
+- [ ] A local row is sent with `model=<served id>`, `custom_llm_provider="openai"`, `api_base` equal to the local host's `HostInfo.api` (already normalized by `discover_local`) and `api_key=<endpoint key or "not-needed">`.
+- [ ] `PROGRESS.md` records, under "Deferred items", that the LiteLLM send path honours proxy environment variables, so a local endpoint's key and prompts can pass through a proxy unless `NO_PROXY` covers the host; the fix belongs to the stage 3 transport.
 - [ ] A name that matches no row is sent as given with a warning containing `not in the catalogue`; with `only_cleared_models=True` it raises `NotClearedError` and nothing is sent.
 - [ ] With `only_cleared_models=True`, a model whose verdict is not cleared at send time raises `NotClearedError` before any request, on the first attempt and on every failover attempt.
 - [ ] Token counting passes the LiteLLM model string, not the canonical name.
