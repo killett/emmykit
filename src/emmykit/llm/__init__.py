@@ -1648,13 +1648,16 @@ class LLMs:
         Return token count for a chat payload.
         Prefers litellm.token_counter(messages=...) to include role/markup overhead,
         otherwise falls back to self.tokenize() on joined text with a tiny overhead.
+        A local model always gets the fallback; see tokenize().
         """
         model = self._canonical(model)
+        row   = self._entries.get(model)
+        local = row is not None and row.is_local
 
         # 1) Prefer litellm's chat-aware counter
         try:
             import importlib
-            litellm = getattr(self, "_litellm_mod", None) or importlib.import_module("litellm")  # type: ignore
+            litellm = None if local else getattr(self, "_litellm_mod", None) or importlib.import_module("litellm")  # type: ignore
             token_counter = getattr(litellm, "token_counter", None)
             if callable(token_counter):
                 res = token_counter(model=self._litellm_call_args(model)["model"], messages=messages)
@@ -1706,6 +1709,9 @@ class LLMs:
         2) tiktoken with OpenAI-family heuristics (o200k_base vs cl100k_base)
         3) Rough heuristic fallback
 
+        A local model always gets the rough heuristic: the libraries may download
+        a tokenizer, which stalls when the internet is down.
+
         Args:
             text: The input text to tokenize.
             model: The model to use for tokenization, by canonical name or bare id (optional).
@@ -1722,6 +1728,9 @@ class LLMs:
         if model is None:
             model = self._selected.name if self._selected else ""
         model         = self._canonical(model)
+        row           = self._entries.get(model)
+        if row is not None and row.is_local:
+            return self._rough_token_count(text)
         litellm_model = self._litellm_call_args(model)["model"]
 
         entry    = self.model_info.get(model, {})
@@ -1799,6 +1808,19 @@ class LLMs:
             )
 
         # --- 3) Rough heuristic fallback (no libs / no server tokenizer) ---
+        return self._rough_token_count(text)
+
+    @staticmethod
+    def _rough_token_count(text: str) -> int:
+        """
+        Estimate a token count without any library.
+
+        Args:
+            text: The text to count; not empty.
+
+        Returns:
+            The number of words and punctuation marks, at least 1.
+        """
         import math
         import re
         s = text if isinstance(text, str) else str(text)

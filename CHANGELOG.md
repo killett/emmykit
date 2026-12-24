@@ -42,6 +42,8 @@ All notable changes to `emmykit` are documented here. Format follows
   are sent to their own server through LiteLLM's OpenAI-compatible route.
   A local model that LiteLLM would request under another id, such as one
   named `responses/...`, is not sent to, and the next candidate is tried.
+- Tokens for a local model are estimated without LiteLLM or tiktoken, which
+  may try to download a tokenizer and stall when the internet is down.
 - **Breaking:** `LLMs.model_info` is a read-only property, empty until
   `apply_config()` is called.
 - **Breaking:** with `only_cleared_models`, what may be used is decided by a

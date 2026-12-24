@@ -1562,9 +1562,10 @@ def test_failover_sends_a_local_model_with_its_own_arguments(monkeypatch: pytest
     assert (calls[1]["model"], calls[1]["api_base"]) == ("openai/llama-local", "http://localhost:8080/v1")
 
 
-@pytest.mark.parametrize("name", ["local:llamacpp/llama-local", "llama-local"])
+@pytest.mark.parametrize("name", ["google/gemini-x", "gemini-x"])
 def test_token_counting_uses_the_litellm_model_string(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
-    """Fails if LiteLLM is asked to count for a canonical name, which it does not know."""
+    """Fails if LiteLLM is asked to count for a canonical name, which it does not know, or not at all."""
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
     counted: list[str] = []
 
     def count(*, model: str, **kwargs: object) -> int:
@@ -1573,15 +1574,38 @@ def test_token_counting_uses_the_litellm_model_string(monkeypatch: pytest.Monkey
 
     fake = types.SimpleNamespace(token_counter=count)
     monkeypatch.setitem(sys.modules, "litellm", fake)
-    models = _llms()
-    monkeypatch.setattr(models, "_http_get_json", _serving("llama-local"))
-    models.apply_config(LLMConfig(**STRICT, local_endpoints=[LLAMACPP]))
+    host = HostInfo(id="google", name="Google", env=("GEMINI_API_KEY",))
+    row = CatalogueEntry(host="google", model_id="gemini-x", display_name="Gemini X",
+                         price_input=1e-6, price_output=1e-6)
+    models = LLMs(catalogue=sample_catalogue().extended([host], [row]))
+    models.apply_config(LLMConfig(**LENIENT, hosts="google"))
 
     assert models._count_chat_tokens([{"role": "user", "content": "hi"}], name) == 5
     assert models.tokenize("hi", name) == 5
     fake.get_num_tokens = count
     assert models.tokenize("hi", name) == 5
-    assert counted == ["openai/llama-local"] * 3
+    assert counted == ["gemini/gemini-x"] * 3
+
+
+def test_counting_for_a_local_model_uses_no_library(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fails if a tokenizer that may be downloaded is used: offline, that stalls the local fallback."""
+    def refuse(*args: object, **kwargs: object) -> None:
+        pytest.fail("a local count must not use a library")  # no `Exception`, so nothing swallows it
+
+    models = _local_only(monkeypatch, "Meta-Llama-3-8B")
+    calls = _capture(monkeypatch, models)
+    models._litellm_mod.token_counter = models._litellm_mod.get_num_tokens = refuse
+    monkeypatch.setitem(sys.modules, "litellm", models._litellm_mod)
+    monkeypatch.setitem(sys.modules, "tiktoken", types.SimpleNamespace(get_encoding=refuse, encoding_for_model=refuse))
+    counted: list[int] = []
+    monkeypatch.setattr(models, "_throttle_if_needed", lambda **kwargs: counted.append(kwargs["tokens_in"]))
+
+    # Each word and each punctuation mark counts as one.
+    assert models.tokenize("some text", model="local:vllm/Meta-Llama-3-8B") == 2
+    assert models.tokenize("some text") == 2  # the selected model, which is the local one
+    models.send_prompt("Hello, world!", "Be brief.", model="Meta-Llama-3-8B", temperature=0.0)
+    assert counted == [7]
+    assert len(calls) == 1
 
 
 # --- reply text extraction ----------------------------------------------------

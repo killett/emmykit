@@ -53,6 +53,9 @@ Read this first in every session (see `AGENTS.md`).
   set, a cleared `openai/...` model is sent to that URL with the OpenAI key,
   because remote models are given no `api_base`. This is not new; the fix
   belongs to the stage 3 transport work.
+- Tokens for a local model are only estimated, by counting words and
+  punctuation. A better count (the server's own tokenize endpoint) belongs
+  to the stage 3 transport work.
 - From design section 5.2, deferred to the stage 3 plan: filling a missing
   limit or price from LiteLLM's cost map and reading its `deprecation_date`;
   asking the transport whether a host's credentials are present.
