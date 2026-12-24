@@ -25,6 +25,7 @@ from emmykit.llm.policy import (
     Verdict,
     _unknown_hosts_error,
     apply_policy,
+    judge,
     load_policy,
     policy_file,
     unknown_override_hosts,
@@ -965,6 +966,10 @@ class LLMs:
         if not (self._config or LLMConfig()).only_cleared_models:
             return
         verdict = self._verdicts.get(name) if name in self._entries else None
+        if verdict is None and self._is_deprecated_but_cleared(name):
+            raise NotClearedError(f"Model {name!r} is deprecated, so it is not among the loaded models, and "
+                                  "only_cleared_models is set; nothing was sent to it. Naming it in "
+                                  "LLMConfig.candidate_models or model_filter makes it a candidate")
         if verdict is None:
             raise NotClearedError(f"Model {name!r} is not among the loaded, cleared models, "
                                   "and only_cleared_models is set; nothing was sent to it")
@@ -975,6 +980,21 @@ class LLMs:
         if redirect:
             raise NotClearedError(f"Requests for {name!r} would not go to its cleared host, because {redirect} is set, "
                                   "and only_cleared_models is set; nothing was sent to it")
+
+    def _is_deprecated_but_cleared(self, name: str) -> bool:
+        """
+        Say whether being deprecated is all that kept a model of an active host from being loaded.
+
+        Args:
+            name: A canonical name, or a bare model id.
+        """
+        if self._catalogue is None or self._policy is None:
+            return False
+        try:
+            row = self._catalogue.restrict(self._hosts.keys()).resolve(name)
+        except (KeyError, AmbiguousModelError):
+            return False
+        return row.is_deprecated and row.is_chat and judge(row, self._policy).cleared
 
     def _redirect_of(self, name: str, litellm_mod: Any) -> str:
         """

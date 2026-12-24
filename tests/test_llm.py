@@ -1511,6 +1511,38 @@ def test_strict_mode_sends_only_loaded_models(monkeypatch: pytest.MonkeyPatch, n
         models.send_prompt("hi", "sys", model=name, temperature=0.0)
 
 
+def _refusal(monkeypatch: pytest.MonkeyPatch, name: str, models: LLMs, **config: Any) -> str:
+    """Return the message with which strict mode refuses to send to `name`."""
+    models.apply_config(LLMConfig(**STRICT, rate_throttle=False, **config))
+    _forbid_sending(monkeypatch, models)
+    with pytest.raises(NotClearedError) as excinfo:
+        models.send_prompt("hi", "sys", model=name, temperature=0.0)
+    return str(excinfo.value)
+
+
+@pytest.mark.parametrize("name", ["openai/gpt-4o", "gpt-4o"])
+def test_the_refusal_of_a_deprecated_model_says_how_to_use_it(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+    """Fails if the message leaves the user to think that the policy refused the model."""
+    message = _refusal(monkeypatch, name, _llms())
+    assert repr(name) in message
+    for part in ("deprecated", "candidate_models", "model_filter"):
+        assert part in message
+
+
+@pytest.mark.parametrize("name", ["mistral/old", "openai/old-embedding", "anthropic/old", "openai/gpt-nope"])
+def test_the_advice_is_given_only_where_it_would_work(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+    """Fails if naming a model is advised although its lab, type or missing key would still rule it out."""
+    monkeypatch.setenv("MISTRAL_API_KEY", "k")
+    cat = sample_catalogue()
+    old = replace(cat.entries["openai/gpt-4o"], model_id="old")
+    rows = [replace(old, host="mistral", lab="zhipuai"),
+            replace(old, model_id="old-embedding", type="embedding"),
+            replace(old, host="anthropic", lab="anthropic")]
+    message = _refusal(monkeypatch, name, LLMs(catalogue=cat.extended([], rows)))
+    assert repr(name) in message
+    assert "candidate_models" not in message
+
+
 def test_strict_mode_refuses_before_loading_litellm_or_logging_a_request(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

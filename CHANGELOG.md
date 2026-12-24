@@ -26,6 +26,26 @@ All notable changes to `emmykit` are documented here. Format follows
   models.dev, cached on disk, instead of a table in the code. By default it
   uses OpenAI, Anthropic, Mistral, Google, xAI and Groq, each only if its
   API key is set. Any other host has to be named in `LLMConfig.hosts`.
+- **Breaking:** models that models.dev marks as deprecated, such as
+  `openai/gpt-4o`, are candidates only when named in `candidate_models` or
+  `model_filter`. With `only_cleared_models`, naming one only in
+  `send_prompt()` raises `NotClearedError`, which says so.
+- **Breaking:** `TTFT` and `speed` are unknown for every model, so
+  `lowest_TTFT`, `fastest`, `speed_floor` and `prefer_low_TTFT` change
+  nothing for now.
+- By default the first `apply_config()` of a process may download
+  `https://models.dev/api.json` and write a cache file under the user cache
+  folder, at most once a day. `LLMConfig(catalogue_refresh="never")` or
+  `EMMYKIT_LLM_REFRESH=never` turns that off. After a failed download, none
+  is tried for an hour, except by `python -m emmykit.llm refresh`. None is
+  tried without an internet connection or with `only_local_models`.
+- **Breaking:** a model whose context window is known to be smaller than
+  `assumed_prompt_tokens` plus `assumed_output_tokens` is left out, with the
+  filter reason `context_too_small`.
+- `send_prompt()` and the availability probe leave out the temperature for a
+  model that is known not to accept one, with one warning per model.
+- Each failed request and failover attempt is logged as a warning with the
+  model and the error.
 - **Breaking:** models are named `host/model_id`, such as
   `openai/gpt-5-mini`, in `LLMs.model` and everything `LLMs` returns.
   `send_prompt()`, `tokenize()`, `candidate_models`, `model_filter` and
@@ -53,6 +73,12 @@ All notable changes to `emmykit` are documented here. Format follows
   loaded, and a policy that contradicts itself raises `PolicyConflictError`.
   An edited or newly chosen policy file takes effect at the next
   `apply_config()`.
+- **Breaking:** with `only_cleared_models`, a host is left out, with a
+  warning, while an environment variable such as `OPENAI_BASE_URL` or
+  `ANTHROPIC_API_BASE` changes the address its requests go to.
+  `send_prompt()` checks again, and raises `NotClearedError` for a remote
+  model if such a variable or `litellm.api_base` is set. Without
+  `only_cleared_models`, such a variable only causes a warning.
 - **Breaking:** `LLMConfig.vllm_base_url` defaults to `None`, and
   `$VLLM_BASE_URL` is read when the config is applied. No vLLM server is
   assumed.
@@ -74,7 +100,18 @@ All notable changes to `emmykit` are documented here. Format follows
 - `python -m emmykit.llm` has three commands: `refresh` updates the cached
   model catalogue (or writes a snapshot), `show` lists the chat models of the
   remote hosts and whether each is cleared, and `check` reports problems in
-  the cleared policy and the data.
+  the cleared policy and the data, models that have lost their lab, and
+  hosts that an environment variable redirects.
+- Three environment variables: `EMMYKIT_LLM_REFRESH` (`auto` or `never`),
+  `EMMYKIT_LLM_POLICY` (the cleared-policy file) and
+  `EMMYKIT_LLM_CACHE_DIR` (the folder of the cached catalogue).
+- `refresh --snapshot` needs complete data only for OpenAI, Anthropic and
+  Mistral; the other hosts of the snapshot need at least one model.
+- A download with fewer than half the models of the cached catalogue is
+  refused only while the cached one is at most 30 days old.
+- An override in the policy for a host that the catalogue lacks is reported
+  with the catalogue layer in use, and with the advice to refresh when that
+  is only the bundled snapshot.
 - `LLMs(catalogue=...)`, and the `LLMConfig` fields `local_endpoints`,
   `hosts`, `catalogue_refresh`, `catalogue_max_age`, `cache_dir` and
   `policy_path`.

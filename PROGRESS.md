@@ -25,10 +25,11 @@ and reviewed on branch `llm-catalogue-and-policy`, which is not merged.
   script.
 - Inputs: `src/emmykit/llm/`; `old_conversation/` (untracked, the owner's
   material — read, do not commit or edit without being asked).
-- **Next action:** finish the whole-branch review of
-  `llm-catalogue-and-policy` (its brief and diff packages are in the
-  git-ignored folder `.superpowers/sdd/2026-12-24-llm-catalogue-and-policy/`,
-  whose `progress.md` is the execution ledger): one round of fixes, then
+- **Next action:** the fixes for the whole-branch review of
+  `llm-catalogue-and-policy` are committed (the review, the brief and
+  `fix-wave-report.md` are in the git-ignored folder
+  `.superpowers/sdd/2026-12-24-llm-catalogue-and-policy/`, whose
+  `progress.md` is the execution ledger). Have them reviewed, then
   copy the ledger's rulings into the stage 1 plan. Then carry out the
   stage 2 plan on the same branch.
 
