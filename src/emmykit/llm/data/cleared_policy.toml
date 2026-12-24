@@ -1,0 +1,31 @@
+# The cleared policy for emmykit.llm.
+#
+# A model is cleared when its host is in cleared_hosts, its originating lab is
+# known and in cleared_labs, and nothing below in the denied lists matches it.
+# Anything not listed is NOT cleared. This file is maintained by hand and is
+# never written by code. To use your own, point EMMYKIT_LLM_POLICY at a file
+# with these same keys; it replaces this one entirely.
+
+# Who may be called. "local" covers every local endpoint.
+cleared_hosts = ["openai", "anthropic", "mistral", "local"]
+
+# Originating labs whose models may be used (models.dev lab ids).
+cleared_labs = ["openai", "anthropic", "mistral", "google", "meta", "microsoft", "ibm", "bigcode"]
+
+# A tripwire, not the gate: the allowlists above already exclude these.
+# Carried over from the provider list in model_registry.py, with the lab ids
+# models.dev uses for the same organisations added beside the original
+# spellings (zhipuai, moonshotai; sensenova for SenseTime; kwaipilot for
+# Kuaishou).
+denied_labs = [
+    "alibaba", "alibaba-cloud", "qwen", "deepseek", "baichuan",
+    "zhipu", "zhipuai", "minimax", "moonshot", "moonshotai",
+    "01-ai", "yi", "stepfun", "sensetime", "sensenova",
+    "iflytek", "baidu", "tencent", "kuaishou", "kwaipilot",
+]
+
+# Matched at the start of a token in a model's id, name, family or canonical id.
+denied_name_patterns = ["deepseek", "qwen", "baichuan", "glm", "minimax", "moonshot", "yi-", "stepfun", "abab"]
+
+# Per-model exceptions, by canonical name: "host/model_id" = true or false.
+[overrides]
