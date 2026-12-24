@@ -1754,6 +1754,41 @@ def test_a_policy_or_name_error_on_the_first_attempt_starts_no_failover(
     assert models._temp_unavailable_models == set()
 
 
+def _attempts_logged(caplog: pytest.LogCaptureFixture) -> list[str]:
+    """Return the warnings about failed requests."""
+    return [r.getMessage() for r in caplog.records if r.levelname == "WARNING" and "failed" in r.getMessage()]
+
+
+def test_every_failed_attempt_is_logged(monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
+    """Fails if a call that another model answered leaves no trace of the failures, or the prompt is logged."""
+    models = _llms()
+    models.apply_config(LLMConfig(**CONFIG, rate_throttle=False))
+    calls = _capture(monkeypatch, models, failures=2)
+    assert models.send_prompt("a private question", "a private role", model="gpt-5-mini", temperature=0.0) == "ok"
+    assert [call["model"] for call in calls] == ["openai/gpt-5-mini", "openai/gpt-6-luna", "openai/gpt-6-sol"]
+    logged = _attempts_logged(caplog)
+    assert len(logged) == 2
+    for message, name in zip(logged, ["openai/gpt-5-mini", "openai/gpt-6-luna"]):
+        assert name in message and "_Down: down" in message
+    assert "private" not in caplog.text
+
+
+def test_running_out_of_models_is_not_logged_as_a_models_failure(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Fails if an attempt that found no model blames the last one tried, or raises while logging."""
+    models = _llms()
+    models.apply_config(LLMConfig(**CONFIG, rate_throttle=False, model_filter="gpt-5-mini"))
+    _capture(monkeypatch, models, failures=10)
+    with pytest.raises(RuntimeError, match="iterative failover also failed"):
+        models.send_prompt("hi", "sys", model="gpt-5-mini", temperature=0.0)
+    first, *others = _attempts_logged(caplog)
+    assert "openai/gpt-5-mini" in first
+    assert len(others) == 5
+    for message in others:
+        assert "no model" in message and "RuntimeError: No candidates" in message
+
+
 def test_an_ambiguous_name_met_during_failover_reaches_the_caller(monkeypatch: pytest.MonkeyPatch) -> None:
     """Fails if it is retried and reported as a failed request."""
     monkeypatch.setenv("ANTHROPIC_API_KEY", "k")

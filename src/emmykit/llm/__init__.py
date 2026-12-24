@@ -820,6 +820,7 @@ class LLMs:
         except (PolicyError, AmbiguousModelError):
             raise  # for the caller to settle; no other model may stand in
         except Exception as e:
+            logging.warning("The request to %s failed: %s: %s", model, type(e).__name__, e)
             # Mark the current model as temporarily unavailable for re-selection
             try:
                 self._temp_unavailable_models.add(model)
@@ -835,6 +836,7 @@ class LLMs:
             tried_models: set[str] = {model}
             max_attempts = 5
             for _ in range(max_attempts):
+                attempted: str | None = None  # for the log; stays None if no model is left to try
                 try:
                     self.apply_config(base_cfg)
                     failover_model = self.model or model
@@ -842,6 +844,7 @@ class LLMs:
                         alt = self.alternative_model(strategy=self._last_strategy)
                         failover_model = alt.name
                     tried_models.add(failover_model)
+                    attempted = failover_model
                     kwargs2 = dict(messages=messages,
                                    max_tokens=max_tokens,
                                    **self._temperature_args(failover_model, temperature),
@@ -860,6 +863,7 @@ class LLMs:
                     raise
                 except Exception as e5:
                     last_exc = e5
+                    logging.warning("Failover attempt with %s failed: %s: %s", attempted or "no model", type(e5).__name__, e5)
                     try:
                         self._temp_unavailable_models.add(failover_model)
                         prov2 = (self.model_info.get(failover_model, {}) or {}).get("provider")
