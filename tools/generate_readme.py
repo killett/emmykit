@@ -64,6 +64,8 @@ LAYER_ORDER: list[tuple[int, str]] = [
     (7, "media"),
     (7, "html_files"),
     (8, "llm"),
+    (8, "llm.local"),
+    (8, "llm.policy"),
 ]
 
 # `module: (descriptive subtitle, 1-2 sentence intro)`.
@@ -157,8 +159,12 @@ MODULE_DESCRIPTIONS: dict[str, tuple[str, str]] = {
     "html_files":       ("HTML filename munging + multi-file combination",
                          "Strip a leading prefix from filenames or `<title>` tags, and concatenate multiple HTML files into one."),
     "llm":              ("LLM wrapper, config dataclasses, model selection",
-                         "The 2 000-LOC `LLMs` class wraps `litellm`/`tiktoken` with `LLMConfig`/`ModelInfo` dataclasses, a `SelectionStrategy` enum, "
+                         "The `LLMs` class takes its models from an open-data catalogue and your local servers, and wraps `litellm`/`tiktoken` with `LLMConfig`/`ModelInfo` dataclasses, a `SelectionStrategy` enum, "
                          "and lazy backoff via tenacity."),
+    "llm.local":        ("Local model servers",
+                         "Describe a llama.cpp, vLLM or other OpenAI-compatible server that `LLMs` may use."),
+    "llm.policy":       ("Which models are cleared for use",
+                         "Errors raised when the cleared policy contradicts itself or refuses a model."),
 }
 
 

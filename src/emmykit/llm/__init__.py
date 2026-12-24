@@ -4,14 +4,29 @@ from __future__ import annotations
 import logging
 import os
 import statistics
-from collections.abc import Callable, Sequence
+import time
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime, timedelta
 from enum import Enum
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any, Literal, TypeAlias, overload
 
 from emmykit.constants import DEFAULT_ENCODING
 from emmykit.hosts import IS_NASA_COMPUTER
+from emmykit.llm.catalogue import Catalogue, CatalogueEntry, HostInfo, credentials_present
+from emmykit.llm.local import LocalEndpoint, discover_local, http_get_json
+from emmykit.llm.policy import (
+    ClearedPolicy,
+    NotClearedError,  # noqa: F401 — re-exported
+    PolicyConflictError,
+    Verdict,
+    apply_policy,
+    load_policy,
+    unknown_override_hosts,
+)
+from emmykit.llm.refresh import default_cache_dir, load_catalogue
 from emmykit.network import is_internet_available
 
 class SelectionStrategy(str, Enum):
@@ -33,8 +48,13 @@ class LLMConfig:
     only_local_models:      bool = False
     allow_local_models:     bool = True
 
-    ollama_base_url:         str = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
-    vllm_base_url:           str = os.getenv("VLLM_BASE_URL",   "http://localhost:8000")
+    vllm_base_url:      str | None = None                   # None = $VLLM_BASE_URL if set, else no vLLM endpoint
+    local_endpoints:    list[LocalEndpoint] = field(default_factory=list)
+    hosts:              Sequence[str] | None = None         # host ids; None = every host with credentials
+    catalogue_refresh:  str | None = None                   # "auto" or "never"; None = $EMMYKIT_LLM_REFRESH, else "auto"
+    catalogue_max_age:  timedelta = timedelta(hours=24)
+    cache_dir:          Path | None = None                  # None = refresh.default_cache_dir()
+    policy_path:        Path | None = None                  # None = $EMMYKIT_LLM_POLICY, else packaged
 
     rate_throttle:          bool = True   # If true, throttle requests to avoid rate limits.
     rate_headroom:         float =  0.90  # e.g., use only 90% of limits to avoid bursts
@@ -71,8 +91,8 @@ class LLMConfig:
 
     # Optional constraints
     speed_floor:                   float | None = None  # minimum speed (in tokens/sec) (if known)
-    model_filter:    str | Sequence[str] | None = None  # only use these (e.g., ["gpt-4o", "mistral-large-2"])
-    provider_filter: str | Sequence[str] | None = None  # only use these (e.g., "Anthropic", "OpenAI")
+    model_filter:    str | Sequence[str] | None = None  # only use these canonical names (e.g., ["openai/gpt-4o"])
+    provider_filter: str | Sequence[str] | None = None  # only use these display names or host ids (e.g., "Anthropic", "openai")
 
     # --- weights for the composite score (lower = better) ---
     # If a weight remains 0 but a corresponding prefer_* flag is True,
@@ -83,8 +103,6 @@ class LLMConfig:
     weight_TTFT:                   float = 0.0    # lower penalty when higher TTFT
     weight_speed:                  float = 0.0    # lower penalty when lower speed
     weight_nonlocal_penalty:       float = 0.0    # penalty if prefer_local=True and model is not local
-
-_DEFAULT_MODEL_CONTEXT:      int =  8_192  # default context window for models without specific context
 
 _DEFAULT_MODEL_PARAMETERS: float =   9E99  # default number of parameters for models without specific parameter count
 
@@ -98,15 +116,15 @@ _DEFAULT_MODEL_TPM_OUT:      int =  8_000  # default output tokens-per-minute fo
 class ModelInfo:
     """Information about a candidate Large Language Model (LLM)."""
     name:                    str
-    provider:                str  # e.g., "OpenAI", "Anthropic", "Mistral", "IBM"
-    context_window:          int  # in+out, in tokens
+    provider:                str  # the host's display name, e.g., "OpenAI", "Anthropic", "Mistral"
+    context_window:          int  # in+out, in tokens; 0 = unknown
     input_cost_per_token:  float  # $/token (normalized)
     output_cost_per_token: float  # $/token (normalized)
     available:              bool  # Is env/api key/endpoint reachable (best effort)?
-    is_local:               bool  # True for Ollama, vLLM, or similar
+    is_local:               bool  # True for a llama.cpp, vLLM or similar server
     cleared:                bool  # True if "cleared" for use at NASA on open-source code.
     # Values without defaults have to be listed before values with defaults.
-    runtime:        str | None = None  # e.g., "Ollama", "vLLM"
+    runtime:        str | None = None  # "openai-compatible" for a local model
     parameters:            float = _DEFAULT_MODEL_PARAMETERS  # number of model parameters
     code_skill:     float | None = None  # 0..1, coding-centric capability; None = unknown
     general_skill:  float | None = None  # 0..1, broad/academic capability; None = unknown
@@ -122,7 +140,7 @@ class ModelInfo:
         """Post-initialization checks."""
         # Enforce runtime only when relevant.
         if self.is_local and not self.runtime:
-            raise ValueError(f"runtime is required when is_local=True for model '{self.name}' (e.g., 'Ollama', 'vLLM').")
+            raise ValueError(f"runtime is required when is_local=True for model '{self.name}' (e.g., 'openai-compatible').")
 
     def estimate_cost(self, tokens_in: int, tokens_out: int) -> float:
         """Estimate cost for a given input/output token count."""
@@ -140,534 +158,55 @@ class SelectionContext:
 
 StrategyFn: TypeAlias = Callable[[Sequence[ModelInfo], SelectionContext], ModelInfo]
 
+def _as_names(value: str | Sequence[str] | None) -> set[str]:
+    """Return a setting that is one name or several as a set; one string is one name."""
+    if value is None:
+        return set()
+    return {value} if isinstance(value, str) else set(value)
+
+def _old_shape(row: CatalogueEntry, provider: str, cleared: bool) -> Mapping[str, Any]:
+    """Return a catalogue row as a read-only `LLMs.model_info` value."""
+    if row.is_local:  # unlimited
+        rate_limit = {"scope": "model", "rpm": 0, "tpm_in": 0, "tpm_out": 0}
+    else:
+        rate_limit = {"scope"   : "provider",
+                      "rpm"     : _DEFAULT_MODEL_RPM,
+                      "tpm_in"  : _DEFAULT_MODEL_TPM_IN,
+                      "tpm_out" : _DEFAULT_MODEL_TPM_OUT}
+    return MappingProxyType({
+        "provider"      : provider,
+        "host"          : row.host,
+        "lab"           : row.lab,
+        "context"       : row.context or 0,
+        "code_skill"    : None,
+        "general_skill" : None,
+        "TTFT"          : None,
+        "speed"         : None,
+        "local"         : row.is_local,
+        "runtime"       : "openai-compatible" if row.is_local else None,
+        "cleared"       : cleared,
+        "parameters"    : row.parameters or _DEFAULT_MODEL_PARAMETERS,
+        "rate_limit"    : MappingProxyType(rate_limit),
+    })
+
 class LLMs:
     """
     Choose an LLM by cost, skill and availability, and send it prompts through LiteLLM.
 
+    - Takes its candidates from the model catalogue and local servers, under the cleared policy
     - Routes via LiteLLM
     - Builds ModelInfo list, filters by availability/context
     - Applies registered/built-in selection strategy
     - Exposes stable send_prompt(...)
     """
-    # ----------------------------
-    # Default model preferences
-    # ----------------------------
+    def __init__(self, *, catalogue: Catalogue | None = None) -> None:
+        """
+        Initialize LLMs manager. Call apply_config() before use.
 
-    model_info: dict[str, dict[str, Any]] = {
-
-        ##################################
-        # OpenAI
-        ##################################
-
-        "gpt-3.5-turbo": {
-            "provider"      : "OpenAI",
-            "context"       : 16_385,
-            "code_skill"    : 0.60,
-            "local"         : False,
-            "cleared"       : True,
-            "parameters"    : _DEFAULT_MODEL_PARAMETERS,
-            "rate_limit"    : {"scope"   : "provider",
-                               "rpm"     : _DEFAULT_MODEL_RPM,
-                               "tpm_in"  : _DEFAULT_MODEL_TPM_IN,
-                               "tpm_out" : _DEFAULT_MODEL_TPM_OUT},
-        },
-
-        "gpt-4o-mini": {
-            "provider"      : "OpenAI",
-            "context"       : 128_000,
-            "code_skill"    : 0.80,     # improved smalls trend; near 4.1-mini on many evals [S6]
-            "local"         : False,
-            "cleared"       : True,
-            "parameters"    : _DEFAULT_MODEL_PARAMETERS,
-            "rate_limit"    : {"scope"   : "provider",
-                               "rpm"     : _DEFAULT_MODEL_RPM,
-                               "tpm_in"  : _DEFAULT_MODEL_TPM_IN,
-                               "tpm_out" : _DEFAULT_MODEL_TPM_OUT},
-        },
-
-        "gpt-4o": {
-            "provider"      : "OpenAI",
-            "context"       : 128_000,
-            "code_skill"    : 0.93,     # strong coding; multiple evals (Aider diff, SWE gains) [S6]
-            "local"         : False,
-            "cleared"       : True,
-            "parameters"    : _DEFAULT_MODEL_PARAMETERS,
-            "rate_limit"    : {"scope"   : "provider",
-                               "rpm"     : _DEFAULT_MODEL_RPM,
-                               "tpm_in"  : _DEFAULT_MODEL_TPM_IN,
-                               "tpm_out" : _DEFAULT_MODEL_TPM_OUT},
-        },
-
-        "gpt-4.1": {
-            "provider"      : "OpenAI",
-            "context"       : 1_000_000,  # [S5,S6]
-            "code_skill"    : 0.94,       # OpenAI shows +21% vs 4o on SWE-bench Verified [S6]
-            "general_skill" : 0.92,       # MMLU 90.2%, GPQA Diamond 66.3% [S6]
-            "TTFT"          : 15.0,       # ~15s TTFT at 128k; ~60s at 1M (OpenAI) [S7]
-            "speed"         : 124.0,      # ArtificialAnalysis provider aggregate [S2]
-            "local"         : False,
-            "cleared"       : True,
-            "parameters"    : _DEFAULT_MODEL_PARAMETERS,
-            "rate_limit"    : {"scope"   : "provider",
-                               "rpm"     : _DEFAULT_MODEL_RPM,
-                               "tpm_in"  : _DEFAULT_MODEL_TPM_IN,
-                               "tpm_out" : _DEFAULT_MODEL_TPM_OUT},
-        },
-
-        "gpt-4.1-mini": {
-            "provider"      : "OpenAI",
-            "context"       : 1_000_000,  # [S6] (OpenAI says 4.1 family supports up to 1M)
-            "code_skill"    : 0.82,       # "beats 4o on many evals"; keep slightly above 4o-mini [S6]
-            "speed"         : 75.8,       # AA aggregate (time-varying)
-            "local"         : False,
-            "cleared"       : True,
-            "parameters"    : _DEFAULT_MODEL_PARAMETERS,
-            "rate_limit"    : {"scope"   : "provider",
-                               "rpm"     : _DEFAULT_MODEL_RPM,
-                               "tpm_in"  : _DEFAULT_MODEL_TPM_IN,
-                               "tpm_out" : _DEFAULT_MODEL_TPM_OUT},
-        },
-
-        "gpt-4.1-nano": {
-            "provider"      : "OpenAI",
-            "context"       : 1_000_000,  # [S6]
-            "code_skill"    : 0.65,       # small, but 1M ctx and better than 4o-mini on some evals [S6]
-            "TTFT"          : 5.0,        # "often <5s" for 128k inputs (OpenAI) [S7]
-            "local"         : False,
-            "cleared"       : True,
-            "parameters"    : _DEFAULT_MODEL_PARAMETERS,
-            "rate_limit"    : {"scope"   : "provider",
-                               "rpm"     : _DEFAULT_MODEL_RPM,
-                               "tpm_in"  : _DEFAULT_MODEL_TPM_IN,
-                               "tpm_out" : _DEFAULT_MODEL_TPM_OUT},
-        },
-
-        "o1-mini": {
-            "provider"      : "OpenAI",
-            "context"       : 128_000,  # context per OpenAI docs; o3/o4-mini are 200k [S28]
-            "code_skill"    : 0.86,     # strong reasoning; coding solid but slower TTFT [S14,S7]
-            "local"         : False,
-            "cleared"       : True,
-            "parameters"    : _DEFAULT_MODEL_PARAMETERS,
-            "rate_limit"    : {"scope"   : "provider",
-                               "rpm"     : _DEFAULT_MODEL_RPM,
-                               "tpm_in"  : _DEFAULT_MODEL_TPM_IN,
-                               "tpm_out" : _DEFAULT_MODEL_TPM_OUT},
-        },
-
-        "o3-mini": {
-            "provider"      : "OpenAI",
-            "context"       : 200_000,  # [S28]
-            "code_skill"    : 0.88,     # faster TTFT than o1-mini; coding near o1 mini [S12,S6]
-            "general_skill" : 0.89,     # strong reasoning for size [S6,S7]
-            "TTFT"          : 8.0,      # AA & coverage: higher latency than smalls, but improved vs o1 [S14,S7]
-            "speed"         : 163.0,    # AA [S12]
-            "local"         : False,
-            "cleared"       : True,
-            "parameters"    : _DEFAULT_MODEL_PARAMETERS,
-            "rate_limit"    : {"scope"   : "provider",
-                               "rpm"     : _DEFAULT_MODEL_RPM,
-                               "tpm_in"  : _DEFAULT_MODEL_TPM_IN,
-                               "tpm_out" : _DEFAULT_MODEL_TPM_OUT},
-        },
-
-        "o4-mini": {
-            "provider"      : "OpenAI",
-            "context"       : 200_000,  # [S28]
-            "code_skill"    : 0.90,     # newer small reasoning; top small-code in AA index
-            "local"         : False,
-            "cleared"       : True,
-            "parameters"    : _DEFAULT_MODEL_PARAMETERS,
-            "rate_limit"    : {"scope"   : "provider",
-                               "rpm"     : _DEFAULT_MODEL_RPM,
-                               "tpm_in"  : _DEFAULT_MODEL_TPM_IN,
-                               "tpm_out" : _DEFAULT_MODEL_TPM_OUT},
-        },
-
-        "gpt-5": {
-            "provider"      : "OpenAI",
-            "context"       : 400_000,  # API total context, 128k max output (OpenAI) [S1]
-            "code_skill"    : 0.96,     # frontier; AA shows top "intelligence index" class [S1,S21]
-            "general_skill" : 0.95,     # AA Intelligence Index leader tier [S1,S21]
-            "local"         : False,
-            "cleared"       : True,
-            "parameters"    : _DEFAULT_MODEL_PARAMETERS,
-            "rate_limit"    : {"scope"   : "provider",
-                               "rpm"     : _DEFAULT_MODEL_RPM,
-                               "tpm_in"  : _DEFAULT_MODEL_TPM_IN,
-                               "tpm_out" : _DEFAULT_MODEL_TPM_OUT},
-        },
-
-        ##################################
-        # Anthropic
-        ##################################
-
-        "claude-3-haiku-20240307": {
-            "provider"      : "Anthropic",
-            "context"       : 200_000,  # Anthropic docs & launch note (200k at launch) [S60]
-            "code_skill"    : 0.70,
-            "local"         : False,
-            "cleared"       : True,
-            "parameters"    : _DEFAULT_MODEL_PARAMETERS,
-            "rate_limit"    : {"scope"   : "provider",
-                               "rpm"     : _DEFAULT_MODEL_RPM,
-                               "tpm_in"  : 50_000,
-                               "tpm_out" : 10_000},
-        },
-
-        "claude-3-sonnet-20240229": {
-            "provider"      : "Anthropic",
-            "context"       : 200_000,  # Claude 3 family launched with 200k context [S60]
-            "code_skill"    : 0.88,     # balanced capability/perf; below 3 Opus, well above Haiku
-            "local"         : False,
-            "cleared"       : True,
-            "parameters"    : _DEFAULT_MODEL_PARAMETERS,
-            "rate_limit"    : {"scope"   : "provider",
-                               "rpm"     : _DEFAULT_MODEL_RPM,
-                               "tpm_in"  : _DEFAULT_MODEL_TPM_IN,
-                               "tpm_out" : _DEFAULT_MODEL_TPM_OUT},
-        },
-
-        "claude-3-opus-20240229": {
-            "provider"      : "Anthropic",
-            "context"       : 200_000,  # Claude 3 family launched with 200k context [S60]
-            "code_skill"    : 0.91,     # strong reasoning/coding; below Claude 4 era, above 3 Sonnet
-            "local"         : False,
-            "cleared"       : True,
-            "parameters"    : _DEFAULT_MODEL_PARAMETERS,
-            "rate_limit"    : {"scope"   : "provider",
-                               "rpm"     : _DEFAULT_MODEL_RPM,
-                               "tpm_in"  : 20_000,
-                               "tpm_out" : 4_000},
-        },
-
-        "claude-3-5-sonnet-20240620": {
-            "provider"      : "Anthropic",
-            "context"       : 200_000,  # GA with 200k; launch & cloud listings [S61,S62]
-            "code_skill"    : 0.92,
-            "local"         : False,
-            "cleared"       : True,
-            "parameters"    : _DEFAULT_MODEL_PARAMETERS,
-            "rate_limit"    : {"scope"   : "provider",
-                               "rpm"     : _DEFAULT_MODEL_RPM,
-                               "tpm_in"  : 40_000,
-                               "tpm_out" : _DEFAULT_MODEL_TPM_OUT},
-        },
-
-        "claude-3-7-sonnet-20250219": {
-            "provider"      : "Anthropic",
-            "context"       : 200_000,  # [S21,S26,S27] (Sonnet 4 has 1M, not 3.7) [S20]
-            "code_skill"    : 0.93,     # leads/near-top on SWE-bench Verified [S13,S16]
-            "general_skill" : 0.90,     # hybrid reasoning; strong OSWorld & agentic [S16]
-            "TTFT"          : 1.16,     # launch + AA metrics [S16,S36]
-            "speed"         : 65.5,     # AA [S36]
-            "local"         : False,
-            "cleared"       : True,
-            "parameters"    : _DEFAULT_MODEL_PARAMETERS,
-            "rate_limit"    : {"scope"   : "provider",
-                               "rpm"     : _DEFAULT_MODEL_RPM,
-                               "tpm_in"  : 20_000,
-                               "tpm_out" : _DEFAULT_MODEL_TPM_OUT},
-        },
-
-        "claude-sonnet-4-20250514": {
-            "provider"      : "Anthropic",
-            "context"       : 1_000_000,  # Sonnet 4 supports 1M (Aug 12, 2025) [S50]
-            "code_skill"    : 0.94,       # strong coding & reasoning; successor to 3.7 Sonnet [S52,S53]
-            "general_skill" : 0.91,
-            "local"         : False,
-            "cleared"       : True,
-            "parameters"    : _DEFAULT_MODEL_PARAMETERS,
-            "rate_limit"    : {"scope"   : "provider",
-                               "rpm"     : _DEFAULT_MODEL_RPM,
-                               "tpm_in"  : _DEFAULT_MODEL_TPM_IN,
-                               "tpm_out" : _DEFAULT_MODEL_TPM_OUT},
-        },
-
-        "claude-opus-4-20250514": {
-            "provider"      : "Anthropic",
-            "context"       : 200_000,  # Opus 4 default 200k ctx (launch) [S52,S55]
-            "code_skill"    : 0.95,     # frontier coding/agents positioning at launch [S52,S55]
-            "general_skill" : 0.94,
-            "local"         : False,
-            "cleared"       : True,
-            "parameters"    : _DEFAULT_MODEL_PARAMETERS,
-            "rate_limit"    : {"scope"   : "provider",
-                               "rpm"     : _DEFAULT_MODEL_RPM,
-                               "tpm_in"  : _DEFAULT_MODEL_TPM_IN,
-                               "tpm_out" : _DEFAULT_MODEL_TPM_OUT},
-        },
-
-        "claude-opus-4-1-20250805": {
-            "provider"      : "Anthropic",
-            "context"       : 200_000,  # Opus 4.1 docs & Bedrock pages list 200k ctx [S49,S56]
-            "code_skill"    : 0.95,     # upgrade vs Opus 4 on agentic coding & reasoning [S49]
-            "general_skill" : 0.94,
-            "local"         : False,
-            "cleared"       : True,
-            "parameters"    : _DEFAULT_MODEL_PARAMETERS,
-            "rate_limit"    : {"scope"   : "provider",
-                               "rpm"     : _DEFAULT_MODEL_RPM,
-                               "tpm_in"  : _DEFAULT_MODEL_TPM_IN,
-                               "tpm_out" : _DEFAULT_MODEL_TPM_OUT},
-        },
-
-        "claude-sonnet-4-5-20250929": {
-            "provider"      : "Anthropic",
-            "context"       : 1_000_000,  # 1M context variant referenced; models overview [S47,S50]
-            "code_skill"    : 0.95,       # SOTA on SWE-bench Verified; 30+ hr autonomous runs [S47]; strong agentic + computer-use gains [S58,S59]
-            "general_skill" : 0.94,
-            "local"         : False,
-            "cleared"       : True,
-            "parameters"    : _DEFAULT_MODEL_PARAMETERS,
-            "rate_limit"    : {"scope"   : "provider",
-                               "rpm"     : _DEFAULT_MODEL_RPM,
-                               "tpm_in"  : _DEFAULT_MODEL_TPM_IN,
-                               "tpm_out" : _DEFAULT_MODEL_TPM_OUT},
-        },
-
-        ##################################
-        # Mistral
-        ##################################
-
-        "mistral-large-2": {
-            "provider"      : "Mistral",
-            "context"       : 128_000,  # product pages and summaries [S9,S23]
-            "code_skill"    : 0.90,     # claims match GPT-4o on coding; multiple writeups [S11,S17]
-            "general_skill" : 0.86,     # broad improvements vs Large 1; multilingual [S9]
-            "local"         : False,
-            "cleared"       : True,
-            "parameters"    : _DEFAULT_MODEL_PARAMETERS,
-            "rate_limit"    : {"scope"   : "provider",
-                               "rpm"     : _DEFAULT_MODEL_RPM,
-                               "tpm_in"  : _DEFAULT_MODEL_TPM_IN,
-                               "tpm_out" : _DEFAULT_MODEL_TPM_OUT},
-        },
-
-        "mistral-medium-2505": {
-            "provider"      : "Mistral",
-            "context"       : 128_000,  # [S8]
-            "code_skill"    : 0.82,     # below Large, above earlier Mediums; frontier multi [S8]
-            "local"         : False,
-            "cleared"       : True,
-            "parameters"    : _DEFAULT_MODEL_PARAMETERS,
-            "rate_limit"    : {"scope"   : "provider",
-                               "rpm"     : _DEFAULT_MODEL_RPM,
-                               "tpm_in"  : _DEFAULT_MODEL_TPM_IN,
-                               "tpm_out" : _DEFAULT_MODEL_TPM_OUT},
-        },
-
-        "codestral-25.01": {
-            "provider"      : "Mistral",
-            "context"       : 256_000,  # Mistral docs list Codestral 25.01/25.08 at 256k [S8,S10]
-            "code_skill"    : 0.86,     # upgraded Codestral; ~2x speed & strong HE/MBPP [S10,S9]
-            "local"         : False,
-            "cleared"       : True,
-            "parameters"    : _DEFAULT_MODEL_PARAMETERS,
-            "rate_limit"    : {"scope"   : "provider",
-                               "rpm"     : _DEFAULT_MODEL_RPM,
-                               "tpm_in"  : _DEFAULT_MODEL_TPM_IN,
-                               "tpm_out" : _DEFAULT_MODEL_TPM_OUT},
-        },
-
-        "codestral-25.08": {
-            "provider"      : "Mistral",
-            "context"       : 256_000,  # [S8]
-            "code_skill"    : 0.88,     # latest Codestral (summer 2025) [S8]
-            "local"         : False,
-            "cleared"       : True,
-            "parameters"    : _DEFAULT_MODEL_PARAMETERS,
-            "rate_limit"    : {"scope"   : "provider",
-                               "rpm"     : _DEFAULT_MODEL_RPM,
-                               "tpm_in"  : _DEFAULT_MODEL_TPM_IN,
-                               "tpm_out" : _DEFAULT_MODEL_TPM_OUT},
-        },
-
-        ##################################
-        # Local (Ollama)
-        ##################################
-
-        "ollama/qwen2.5-coder:1.5b-base": {
-            "provider"      : "Alibaba Cloud",
-            "context"       : 32_768,
-            "code_skill"    : 0.41,    # ~41 average across 9 langs for 1.5B *base* [S3]
-            "local"         : True,
-            "runtime"       : "Ollama",
-            "parameters"    : 1.5E9,
-            "cleared"       : False,  # Not cleared for use at NASA.
-            "rate_limit"    : {"scope": "model", "rpm": 0, "tpm_in": 0, "tpm_out": 0},  # unlimited
-        },
-
-        "ollama/qwen2.5-coder:3b-base": {
-            "provider"      : "Alibaba Cloud",
-            "context"       : 32_768,
-            "code_skill"    : 0.48,    # ~48 average across 9 langs for 3B *base* [S3]
-            "local"         : True,
-            "runtime"       : "Ollama",
-            "parameters"    : 3.0E9,
-            "cleared"       : False,  # Not cleared for use at NASA.
-            "rate_limit"    : {"scope": "model", "rpm": 0, "tpm_in": 0, "tpm_out": 0},  # unlimited
-        },
-
-        "ollama/codegemma:2b-code": {
-            "provider"      : "Google",
-            "context"       : 8_192,   # [S38, S39]
-            "code_skill"    : 0.311,   # HumanEval pass@1 = 31.1% (official model card)
-            "local"         : True,
-            "runtime"       : "Ollama",
-            "parameters"    : 2.0E9,
-            "cleared"       : True,
-            "rate_limit"    : {"scope": "model", "rpm": 0, "tpm_in": 0, "tpm_out": 0},  # unlimited
-        },
-
-        "ollama/starcoder2:3b": {
-            "provider"      : "BigCode",
-            "context"       : 16_384,  # StarCoder2 smalls default 16k
-            "code_skill"    : 0.317,   # ~31.7% pass@1 typical; ~31.1 avg across langs in Qwen2.5 tbl [S3,S30]
-            "local"         : True,
-            "runtime"       : "Ollama",
-            "parameters"    : 3.0E9,
-            "cleared"       : True,
-            "rate_limit"    : {"scope": "model", "rpm": 0, "tpm_in": 0, "tpm_out": 0},  # unlimited
-        },
-
-        "ollama/granite-code:3b": {
-            "provider"      : "IBM",
-            "context"       : 128_000,  # IBM Granite-3B-Code-Instruct-128K [S18]
-            "code_skill"    : 0.262,    # [S40, S41]
-            "local"         : True,
-            "runtime"       : "Ollama",
-            "parameters"    : 3.0E9,
-            "cleared"       : True,
-            "rate_limit"    : {"scope": "model", "rpm": 0, "tpm_in": 0, "tpm_out": 0},  # unlimited
-        },
-
-        "ollama/phi3.5:3.8b": {
-            "provider"      : "Microsoft",
-            "context"       : 128_000,  # Microsoft release/Foundry catalog [S34]
-            "code_skill"    : 0.56,     # mid-estimate: reports cluster ~0.50–0.63 HE for 3.5-mini [S31,S33]
-            "general_skill" : 0.69,     # Phi-3 mini MMLU ~69%; 3.5 mini similar+ [S32]
-            "local"         : True,
-            "runtime"       : "Ollama",
-            "parameters"    : 3.8E9,
-            "cleared"       : True,
-            "rate_limit"    : {"scope": "model", "rpm": 0, "tpm_in": 0, "tpm_out": 0},  # unlimited
-        },
-
-        "ollama/mistral:7b-instruct-q4_0": {
-            "provider"      : "Mistral",
-            "context"       : 8_192,     # conservative default; some builds enable up to ~32k
-            "code_skill"    : 0.52,      # solid general LLM; decent coding for 7B instruct
-            "general_skill" : 0.64,      # typical bench range for Mistral-7B-Instruct [S42, S43, S44]
-            "local"         : True,
-            "runtime"       : "Ollama",
-            "parameters"    : 7.0E9,
-            "cleared"       : True,
-            "rate_limit"    : {"scope": "model", "rpm": 0, "tpm_in": 0, "tpm_out": 0},  # unlimited
-        },
-
-        "ollama/llama3:8b": {
-            "provider"      : "Meta",
-            "context"       : 8_192,
-            "code_skill"    : 0.55,   # aligns w/ public mid-tier code results
-            "general_skill" : 0.66,   # Llama3-8B MMLU ballpark; public reports ~66–67% [S35]
-            "local"         : True,
-            "runtime"       : "Ollama",
-            "parameters"    : 8.0E9,
-            "cleared"       : True,
-            "rate_limit"    : {"scope": "model", "rpm": 0, "tpm_in": 0, "tpm_out": 0},  # unlimited
-        },
-
-        "ollama/llama3.1:8b-instruct-q4_0": {
-            "provider"      : "Meta",
-            "context"       : 128_000,   # Llama 3.1 8B supports 128k
-            "code_skill"    : 0.58,      # slight bump vs Llama 3 8B; quantized
-            "general_skill" : 0.70,      # stronger reasoning/knowledge vs 3.0 [S45, S46]
-            "local"         : True,
-            "runtime"       : "Ollama",
-            "parameters"    : 8.0E9,
-            "cleared"       : True,
-            "rate_limit"    : {"scope": "model", "rpm": 0, "tpm_in": 0, "tpm_out": 0},  # unlimited
-        },
-    }
-
-    ##################################
-    # References
-    ##################################
-    #  S1 — OpenAI: Introducing GPT-5 for developers — https://openai.com/index/introducing-gpt-5-for-developers/
-    #  S2 — Artificial Analysis: GPT-4.1 (speed/latency/TPS aggregates) — https://artificialanalysis.ai/models/gpt-4-1
-    #  S3 — Aider LLM Leaderboards (Polyglot code-editing benchmark) — https://aider.chat/docs/leaderboards/
-    #  S4 — OpenAI: Introducing GPT-5 (overview/benchmarks) — https://openai.com/index/introducing-gpt-5/
-    #  S5 — OpenAI: Introducing GPT-4.1 in the API (capabilities & SWE-bench Verified) — https://openai.com/index/gpt-4-1/
-    #  S6 — OpenAI: GPT-4.1 long-context details (up to 1M tokens) — https://openai.com/index/gpt-4-1/#long-context
-    #  S7 — Artificial Analysis: GPT-4.1 (Providers view; TTFT/output speed) — https://artificialanalysis.ai/models/gpt-4-1/providers
-    #  S8 — Mistral Docs: Models Overview (incl. mistral-medium-2505/2508, codestral-2508) — https://docs.mistral.ai/getting-started/models/models_overview/
-    #  S9 — Mistral Blog: "Large Enough" (Mistral Large 2; 128k context, positioning) — https://mistral.ai/news/mistral-large-2407
-    # S10 — Mistral Blog: Codestral 25.01 announcement — https://mistral.ai/news/codestral-2501
-    # S11 — Artificial Analysis: Mistral Large 2 (quality/price/speed aggregates) — https://artificialanalysis.ai/models/mistral-large-2
-    # S12 — Artificial Analysis: o3-mini (speed/latency metrics) — https://artificialanalysis.ai/models/o3-mini
-    # S13 — OpenAI: Introducing o3 and o4-mini (reasoning series) — https://openai.com/index/introducing-o3-and-o4-mini/
-    # S14 — TextCortex review: o3-mini vs o1-mini (relative response speed) — https://textcortex.com/post/openai-o3-mini-review
-    # S15 — Mistral Docs: Codestral 2508 (latest Codestral release entry) — https://docs.mistral.ai/getting-started/models/models_overview/#codestral-2508
-    # S16 — Anthropic News: Claude 3.7 Sonnet launch/overview — https://www.anthropic.com/news/claude-3-7-sonnet
-    # S17 — AWS Blog: Mistral Large 2 now in Bedrock (confirms 128k context) — https://aws.amazon.com/blogs/machine-learning/mistral-large-2-is-now-available-in-amazon-bedrock/
-    # S18 — IBM Granite-3B-Code-Instruct model card (context/perf references) — https://huggingface.co/ibm-granite/granite-3b-code-instruct
-    # S19 — OpenAI: New tools & features in the Responses API (o3/o4-mini integration; 2025) — https://openai.com/index/new-tools-and-features-in-the-responses-api/
-    # S20 — Anthropic News: Claude Opus 4.1 (SWE-bench Verified 74.5%) — https://www.anthropic.com/news/claude-opus-4-1
-    # S21 — OpenAI: GPT-5 (coding focus; SWE-bench methodology note) — https://openai.com/index/introducing-gpt-5/
-    # S22 — The Verge: GPT-4.1 in ChatGPT (rollout; context & coding improvements) — https://www.theverge.com/news/667507/openai-chatgpt-gpt-4-1-ai-model-general-availability
-    # S23 — NVIDIA NIM Ref: Mistral Large 2 Instruct (128k context confirmation) — https://docs.api.nvidia.com/nim/reference/mistralai-mistral-large-2-instruct
-    # S24 — OpenAI Blog: GPT-4o mini (128k context & pricing) — https://openai.com/index/gpt-4o-mini-advancing-cost-efficient-intelligence/
-    # S25 — OpenAI Docs: o4-mini model page — https://platform.openai.com/docs/models/o4-mini
-    # S26 — Qwen2.5-Coder technical report (benchmarks overview) — https://arxiv.org/abs/2501.03012
-    # S27 — HF Model Card: Qwen2.5-Coder-3B-Base — https://huggingface.co/Qwen/Qwen2.5-Coder-3B
-    # S28 — OpenAI Help: o3 & o4-mini context (200k) — https://help.openai.com/en/articles/9855712-openai-o1-models-faq-chatgpt-enterprise-and-edu
-    # S29 — StarCoder2 paper (model details; evals) — https://arxiv.org/abs/2402.19173
-    # S30 — HF Model Card: BigCode/StarCoder2-3B — https://huggingface.co/bigcode/starcoder2-3b
-    # S31 — Phi-3 Technical Report (MMLU 69% etc.) — https://arxiv.org/abs/2404.14219
-    # S32 — Meta Llama 3 models overview (general capability references) — https://www.llama.com/models/llama-3/
-    # S33 — HF Model Card: microsoft/Phi-3-mini-128k-instruct (3.8B; 128k ctx) — https://huggingface.co/microsoft/Phi-3-mini-128k-instruct
-    # S34 — NVIDIA NIM / HF: Phi-3.5-MoE (128k ctx; MoE details) — https://docs.api.nvidia.com/nim/reference/microsoft-phi-3_5-moe
-    # S35 — HF Model Card: meta-llama/Meta-Llama-3-8B (8k ctx; base references) — https://huggingface.co/meta-llama/Meta-Llama-3-8B
-    # S36 — Artificial Analysis: Claude 3.7 Sonnet (standard/thinking; TTFT & TPS) — https://artificialanalysis.ai/models/claude-3-7-sonnet / https://artificialanalysis.ai/models/claude-3-7-sonnet-thinking
-    # S37 — OpenAI Community - https://community.openai.com/t/what-is-the-token-context-window-size-of-the-gpt-4-o1-preview-model/954321
-    # S38 - https://huggingface.co/google/codegemma-2b
-    # S39 - https://arxiv.org/pdf/2406.11409
-    # S40 - https://huggingface.co/ibm-granite/granite-3b-code-instruct-128k/blame/main/README.md
-    # S41 - https://www.ibm.com/docs/en/watsonx/w-and-w/2.2.0?topic=models-granite-3b-code-instruct-v2-model-card
-    # S42 - MMLU-CF leaderboard — row "Mistral-7B-instruct-v0.3" (MMLU 5-shot 60.3; MMLU-CF 5-shot 50.7; also 0-shot values) - https://github.com/microsoft/MMLU-CF
-    # S43 - Evaluating Code Quality from Quantized LLMs — reports Mistral Instruct 7B HumanEval+ pass@1 ≈ 25% (notes the EvalPlus variant) - https://arxiv.org/pdf/2411.10656
-    # S44 - Mistral 7B announcement — qualitative coding claim "approaches CodeLlama 7B performance on code" - https://mistral.ai/news/announcing-mistral-7b
-    # S45 - Meta Llama 3.1 8B Instruct model card — instruction-tuned benchmarks incl. MMLU 69.4, HumanEval 72.6, MBPP++ 72.8 - https://huggingface.co/meta-llama/Llama-3.1-8B-Instruct
-    # S46 - Llama 3.1 8B Instruct eval details dataset — per-task results backing the model card table - https://huggingface.co/datasets/meta-llama/Llama-3.1-8B-Instruct-evals
-    # S47 — Anthropic: Introducing Claude Sonnet 4.5 — https://www.anthropic.com/news/claude-sonnet-4-5
-    # S48 — Anthropic: Claude 3.5 Haiku page (availability/pricing) — https://www.anthropic.com/claude/haiku
-    # S49 — Anthropic News: Claude Opus 4.1 — https://www.anthropic.com/news/claude-opus-4-1
-    # S50 — Claude Docs: Models overview (Sonnet 4 & 4.5 1M context header) — https://docs.claude.com/en/docs/about-claude/models/overview
-    # S51 — Google Vertex AI: Claude Sonnet 4 (release date) — https://cloud.google.com/vertex-ai/generative-ai/docs/partner-models/claude/sonnet-4
-    # S52 — Anthropic: Introducing Claude 4 (Opus 4 & Sonnet 4 launch) — https://www.anthropic.com/news/claude-4
-    # S53 — OpenRouter: Claude Sonnet 4 (capabilities & benchmarks) — https://openrouter.ai/anthropic/claude-sonnet-4
-    # S54 — Google Vertex AI: Claude 3.5 Haiku (release date listing) — https://cloud.google.com/vertex-ai/generative-ai/docs/partner-models/claude/haiku-3-5
-    # S55 — AWS Blog: Introducing Claude 4 in Amazon Bedrock (200k ctx) — https://aws.amazon.com/blogs/aws/claude-opus-4-anthropics-most-powerful-model-for-coding-is-now-in-amazon-bedrock/
-    # S56 — AWS Bedrock model page: Anthropic (Opus 4.1, 200k ctx) — https://aws.amazon.com/bedrock/anthropic/
-    # S57 — AWS Blog: Claude Sonnet 4.5 in Amazon Bedrock — https://aws.amazon.com/blogs/aws/introducing-claude-sonnet-4-5-in-amazon-bedrock-anthropics-most-intelligent-model-best-for-coding-and-complex-agents/
-    # S58 — The Verge: Anthropic releases Claude Sonnet 4.5 (30-hour agents, coding) — https://www.theverge.com/ai-artificial-intelligence/787524/anthropic-releases-claude-sonnet-4-5-in-latest-bid-for-ai-agents-and-coding-supremacy
-    # S59 — Reuters: Anthropic launches Claude 4.5 (enterprise focus; 30-hour autonomy) — https://www.reuters.com/business/retail-consumer/anthropic-launches-claude-45-touts-better-abilities-targets-business-customers-2025-09-29/
-    # S60 — Anthropic: Claude 3 family launch (200k context at launch) — https://www.anthropic.com/news/claude-3-family
-    # S61 — Anthropic: Claude 3.5 Sonnet announcement (Jun 21, 2024) — https://www.anthropic.com/news/claude-3-5-sonnet
-    # S62 — Google Cloud Blog: Claude 3.5 Sonnet on Vertex AI (Jun 20, 2024) — https://cloud.google.com/blog/products/ai-machine-learning/announcing-anthropics-claude-3-5-sonnet-on-vertex-ai-providing-more-choice-for-enterprises
-
-    # Provider -> required env var
-    _provider_env: dict[str, str] = {
-        "OpenAI"    : "OPENAI_API_KEY",
-        "Anthropic" : "ANTHROPIC_API_KEY",
-        "Mistral"   : "MISTRAL_API_KEY",
-    }
-
-    _vllm_aliases = ("vllm", "vllm-openai", "vllm_compatible")
-
-    def __init__(self) -> None:
-        """Initialize LLMs manager. Call apply_config() before use."""
+        Args:
+            catalogue: The catalogue to take models from. By default the first
+                apply_config() loads one from the cache layers.
+        """
         self._config:                           LLMConfig | None = None
         self._base_config:                      LLMConfig | None = None  # re-apply after failure/reconnect
         self._temp_unavailable_models:                  set[str] = set()  # transient banlist after failures
@@ -676,11 +215,25 @@ class LLMs:
         self._candidates_after_filter:           list[ModelInfo] = []
         self._strategies:                  dict[str, StrategyFn] = {}
         self._last_strategy:                                 str = str(SelectionStrategy.CHEAPEST.value)
-        self._pricing_cache: dict[str, tuple[float, float, int]] = {}
+        self._catalogue:                        Catalogue | None = catalogue  # every host, before any restriction
+        self._policies:           dict[Path | None, ClearedPolicy] = {}  # by LLMConfig.policy_path
+        self._discovered: dict[tuple[Any, ...], tuple[HostInfo, list[CatalogueEntry], float]] = {}
+        # What the last config loaded; see _load_models().
+        self._entries:                   dict[str, CatalogueEntry] = {}
+        self._hosts:                           dict[str, HostInfo] = {}
+        self._verdicts:                         dict[str, Verdict] = {}
+        self._endpoints:                  dict[str, LocalEndpoint] = {}  # by host id
+        self._policy:                         ClearedPolicy | None = None
+        self._model_info:   Mapping[str, Mapping[str, Any]] = MappingProxyType({})
         self._litellm_ready:                                bool = False  # True when/if LiteLLM client has been imported
         self._litellm_mod:                            Any | None = None
         self._availability_cache: dict[tuple[str, str], tuple[bool, float]] = {}
         self._register_builtin_strategies()
+
+    @property
+    def model_info(self) -> Mapping[str, Mapping[str, Any]]:
+        """Read-only facts about each loaded model, keyed by canonical name; empty before apply_config()."""
+        return self._model_info
 
     @property
     def selected(self) -> ModelInfo | None:
@@ -700,11 +253,24 @@ class LLMs:
     def apply_config(self, config: LLMConfig) -> None:
         """
         Store config, hydrate defaults, compute candidates, select a model.
+
+        Raises:
+            PolicyConflictError: only_cleared_models is set and the cleared policy contradicts itself.
+            RuntimeError:        No candidate is left.
+            ValueError:          Two local endpoints have the same name.
         """
         # Keep the user-provided config so we can re-apply it later on failure
         self._base_config = replace(config)
-        cfg               = self._resolve_config(config)
+        try:
+            cfg = self._resolve_config(config)
+        except Exception:
+            # Fail closed: models loaded under an earlier, laxer config must not outlive this one.
+            self._config = replace(config)
+            self._set_loaded({}, {}, {}, {})
+            self._forget_unloaded_models()
+            raise
         self._config      = cfg
+        self._forget_unloaded_models()
 
         # Build pool and context with the resolved cfg
         eff, ctx, reasons_map = self._selection_pool(cfg)
@@ -1009,9 +575,14 @@ class LLMs:
         except TypeError as e:
             raise ValueError(f"Invalid override(s): {e}")
         # Re-resolve in case overrides trigger weight injections, etc.
-        tmp_cfg  = self._resolve_config(tmp_cfg)
-        # Build pool (handles forced-local inside)
-        eff, ctx, reasons_map = self._selection_pool(tmp_cfg)
+        loaded = (self._entries, self._hosts, self._verdicts, self._endpoints, self._policy, self._model_info)
+        try:
+            tmp_cfg  = self._resolve_config(tmp_cfg)
+            # Build pool (handles forced-local inside)
+            eff, ctx, reasons_map = self._selection_pool(tmp_cfg)
+        finally:
+            # The temporary config may have loaded other models, such as uncleared ones.
+            (self._entries, self._hosts, self._verdicts, self._endpoints, self._policy, self._model_info) = loaded
         # Pick strategy
         name = strategy.value if isinstance(strategy, SelectionStrategy) else str(strategy)
         fn = self._strategies.get(name)
@@ -1031,6 +602,7 @@ class LLMs:
                 "strategy"     : getattr(self, "_last_strategy", str(cfg.selection_strategy)),
                 "explanation"  : "No selection computed yet. Call apply_config().",
             }
+        catalogue  = self._catalogue
         considered = []
         for mi in self._candidates_after_filter:
             meta: dict[str, Any] = {"filter_reasons": mi.meta.get("filter_reasons", [])}
@@ -1080,6 +652,11 @@ class LLMs:
                 "only_cleared_models" : cfg.only_cleared_models,
             },
             "considered"     : considered,
+            "catalogue"      : {
+                "layer"               : catalogue.layer if catalogue else None,
+                "fetched_at"          : (catalogue.fetched_at.isoformat()
+                                         if catalogue and catalogue.fetched_at else None),
+            },
         }
 
     def _call_with_backoff(self, litellm_mod: Any, **kwargs: Any) -> Any:
@@ -1271,24 +848,11 @@ class LLMs:
     # ====================================================
 
     def _default_candidate_models(self) -> list[str]:
-        """Return a sane default list combining remote + local names."""
+        """Return the names of every loaded model, remote and local."""
         return list(self.model_info.keys())
 
     def _extra_litellm_args_for(self, model: str) -> dict[str, Any]:
-        """
-        Per-model transport args for LiteLLM (e.g., {'api_base': self.ollama_base_url}
-        for "runtime == "Ollama"). Default returns {}.
-        """
-        cfg   = self._config or LLMConfig()
-        entry = self.model_info.get(model, {})
-        runtime = (entry.get("runtime") or "").strip().casefold()
-        if entry.get("local") is True and runtime:
-            if runtime == "ollama":
-                base = (cfg.ollama_base_url or "").rstrip("/")
-                return {"api_base": base} if base else {}
-            if runtime in self._vllm_aliases:
-                base = (cfg.vllm_base_url or "").rstrip("/")
-                return {"api_base": base} if base else {}
+        """Per-model transport args for LiteLLM. Default returns {}."""
         return {}
 
     def _after_selection(self, model: str, provider: str) -> None:
@@ -1299,8 +863,108 @@ class LLMs:
     # internals
     # ====================================================
 
+    def _load_models(self, cfg: LLMConfig) -> None:
+        """
+        Load the models a config allows: those of its active hosts and of its local servers.
+
+        Nothing is changed if this raises. In strict mode (only_cleared_models=True)
+        no trace is kept of a model that the cleared policy refuses.
+
+        Raises:
+            PolicyConflictError: Strict mode is on and the policy contradicts
+                itself, or overrides a model on an unknown host.
+            ValueError: Two local endpoints have the same name.
+        """
+        if self._catalogue is None:
+            self._catalogue = load_catalogue(
+                cfg.cache_dir or default_cache_dir(),
+                max_age=cfg.catalogue_max_age,
+                refresh=cfg.catalogue_refresh or os.environ.get("EMMYKIT_LLM_REFRESH") or "auto",
+                now=datetime.now(UTC),
+            )
+        if cfg.policy_path not in self._policies:
+            self._policies[cfg.policy_path] = load_policy(cfg.policy_path)
+        policy    = self._policies[cfg.policy_path]
+        endpoints = self._configured_endpoints(cfg)
+
+        # A mistyped host would silently disable a refusal.
+        unknown = unknown_override_hosts(policy, {*self._catalogue.hosts, *endpoints})
+        if unknown and cfg.only_cleared_models:
+            raise PolicyConflictError(f"The cleared policy in {policy.source} overrides models on unknown hosts: "
+                                      + ", ".join(unknown))
+        for key in unknown:
+            logging.warning("The cleared policy in %s overrides %s, whose host is unknown", policy.source, key)
+
+        # The policy sees local rows, but not those of hosts that can't be called.
+        active = {host.id for host in self._catalogue.hosts.values() if credentials_present(host, os.environ)}
+        if cfg.hosts is not None:
+            active &= _as_names(cfg.hosts)
+        usable = self._catalogue.restrict(active)
+        for endpoint in endpoints.values():
+            host, rows = self._discover(endpoint, cfg.availability_probe_ttl_sec)
+            usable     = usable.extended([host], rows)
+
+        named      = {*cfg.candidate_models, *_as_names(cfg.model_filter)}
+        candidates = {name: row for name, row in usable.entries.items()
+                      if row.is_chat and (not row.is_deprecated or name in named)}
+        # An override for a row just left out is not misspelt, so it must not be reported as matching no model.
+        overrides  = {key: value for key, value in policy.overrides.items()
+                      if key not in usable.entries or key in candidates}
+        loaded, verdicts = apply_policy(replace(usable, entries=candidates),
+                                        replace(policy, overrides=overrides),
+                                        strict=cfg.only_cleared_models)
+        for name, row in loaded.entries.items():
+            if row.is_deprecated:
+                logging.warning("Model %s is deprecated; it is a candidate only because it was named", name)
+        self._policy = policy
+        self._set_loaded(dict(loaded.entries), dict(loaded.hosts),
+                         {name: verdicts[name] for name in loaded.entries}, endpoints)
+
+    def _set_loaded(self, entries: dict[str, CatalogueEntry], hosts: dict[str, HostInfo],
+                    verdicts: dict[str, Verdict], endpoints: dict[str, LocalEndpoint]) -> None:
+        """Replace the loaded models, and the model_info view of them."""
+        self._entries    = entries
+        self._hosts      = hosts
+        self._verdicts   = verdicts
+        self._endpoints  = endpoints
+        self._model_info = MappingProxyType({
+            name: _old_shape(row, hosts[row.host].name, verdicts[name].cleared) for name, row in entries.items()
+        })
+
+    def _forget_unloaded_models(self) -> None:
+        """Drop the earlier selection and candidates that are no longer loaded."""
+        self._candidates_after_filter = [mi for mi in self._candidates_after_filter if mi.name in self._entries]
+        if self._selected is not None and self._selected.name not in self._entries:
+            self._selected = None
+
+    def _configured_endpoints(self, cfg: LLMConfig) -> dict[str, LocalEndpoint]:
+        """Return the config's local endpoints by host id, including the vLLM shorthand."""
+        configured = list(cfg.local_endpoints)
+        vllm_url   = os.environ.get("VLLM_BASE_URL") if cfg.vllm_base_url is None else cfg.vllm_base_url
+        if vllm_url:
+            configured.append(LocalEndpoint(name="vllm", base_url=vllm_url))
+        endpoints: dict[str, LocalEndpoint] = {}
+        for endpoint in configured:
+            if endpoint.host_id in endpoints:
+                raise ValueError(f"Two local endpoints are named {endpoint.name!r} "
+                                 "(vllm_base_url and $VLLM_BASE_URL add one named 'vllm')")
+            endpoints[endpoint.host_id] = endpoint
+        return endpoints
+
+    def _discover(self, endpoint: LocalEndpoint, ttl: float) -> tuple[HostInfo, list[CatalogueEntry]]:
+        """Ask a local server what it serves, at most once every `ttl` seconds."""
+        # Every field, so a changed declaration or key takes effect at once.
+        key    = (endpoint.host_id, endpoint.base_url, endpoint.api_key, frozenset(endpoint.models.items()))
+        cached = self._discovered.get(key)
+        now    = time.monotonic()
+        if cached is None or now - cached[2] >= ttl:
+            host, rows = discover_local(endpoint, get_json=self._http_get_json)
+            cached     = self._discovered[key] = (host, rows, now)
+        return cached[0], cached[1]
+
     def _resolve_config(self, config: LLMConfig) -> LLMConfig:
-        """Hydrate defaults: candidates, scores (with env JSON merge)."""
+        """Load the models the config allows, and hydrate defaults: candidates, scores (with env JSON merge)."""
+        self._load_models(config)
         try:
             if not config.only_local_models and not is_internet_available():
                 logging.warning("Internet not available; forcing only_local_models=True")
@@ -1319,16 +983,13 @@ class LLMs:
 
         # Provider filter (accepts str or sequence of str)
         if config.provider_filter:
-            allowed_models = ({config.provider_filter}
-                              if isinstance(config.provider_filter, str)
-                              else set(config.provider_filter))
-            cands = [m for m in cands if self.model_info.get(m, {}).get("provider") in allowed_models]
+            allowed_providers = _as_names(config.provider_filter)  # display names or host ids
+            cands = [m for m in cands if allowed_providers & {self.model_info.get(m, {}).get("provider"),
+                                                              self.model_info.get(m, {}).get("host")}]
 
         # Model filter (accepts str or sequence of str)
         if config.model_filter:
-            allowed_models = ({config.model_filter}
-                              if isinstance(config.model_filter, str)
-                              else set(config.model_filter))
+            allowed_models = _as_names(config.model_filter)
             cands = [m for m in cands if m in allowed_models]
 
         # Merge env JSON (if present) into cfg.model_scores; allow both float and {'code','general'} forms
@@ -1388,19 +1049,16 @@ class LLMs:
 
     def _probe_provider_available(self, provider: str, model: str) -> bool:
         """
-        Best-effort, fast, cached probe to avoid DX issues where env var exists
-        but auth/network is actually broken.
+        Say whether a model answers, by a billed 1-token completion with a tiny timeout.
 
-        Strategy:
-        1) Prefer litellm.get_model_info(model) (usually no tokens, very fast).
-        2) Fallback to a 1-token completion with a tiny timeout.
+        Only sent when availability_probe and availability_probe_allow_costly are
+        both on; otherwise the host's credentials are taken as enough.
         Results cached by (provider, model) for availability_probe_ttl_sec.
         """
         cfg = self._config or LLMConfig()
-        if not cfg.availability_probe:
+        if not (cfg.availability_probe and cfg.availability_probe_allow_costly):
             return True
 
-        import time
         now    = time.time()
         key    = (provider, model)
         ttl    = float(getattr(cfg, "availability_probe_ttl_sec", 60.0) or 60.0)
@@ -1413,43 +1071,32 @@ class LLMs:
             # Not _ensure_litellm(), which raises ImportError: without litellm the
             # model is simply unavailable (see the except below).
             import litellm  # type: ignore
-            # 1) Zero-cost-ish metadata path
-            get_info = getattr(litellm, "get_model_info", None)
-            if callable(get_info):
-                try:
-                    # Many providers will validate creds/host here; keep very short timeout if supported
-                    md = get_info(model) or {}
-                    # If we got a dict back without raising, consider it OK
-                    ok = isinstance(md, dict)
-                except Exception as e:
-                    if logging.getLogger().isEnabledFor(logging.DEBUG): logging.debug("availability probe (get_model_info) failed for %s/%s: %s", provider, model, e)
-            # 2) Minimal completion (last resort). Guard with tiny timeout & 1 token.
-            if not ok and (getattr(cfg, "availability_probe_allow_costly", False) is True):
-                try:
-                    logging.warning("Availability probe: doing 1-token completion for %s/%s", provider, model)
-                    kwargs = dict(
-                        model=model,
-                        messages=[{"role": "user", "content": "ping"}],
-                        temperature=0,
-                        max_tokens=1,
-                    )
-                    # Add transport extras (api_base for ollama/vLLM, etc.)
-                    kwargs.update(self._extra_litellm_args_for(model))
+            # Minimal completion. Guard with tiny timeout & 1 token.
+            try:
+                logging.warning("Availability probe: doing 1-token completion for %s/%s", provider, model)
+                kwargs = dict(
+                    model=model,
+                    messages=[{"role": "user", "content": "ping"}],
+                    temperature=0,
+                    max_tokens=1,
+                )
+                # Add transport extras (api_base for a local server, etc.)
+                kwargs.update(self._extra_litellm_args_for(model))
 
-                    # Respect a tiny timeout if litellm supports it
-                    # (newer versions accept request_timeout; older may ignore)
-                    if "request_timeout" not in kwargs:
-                        kwargs["request_timeout"] = float(getattr(cfg, "availability_probe_timeout", 1.0) or 1.0)
+                # Respect a tiny timeout if litellm supports it
+                # (newer versions accept request_timeout; older may ignore)
+                if "request_timeout" not in kwargs:
+                    kwargs["request_timeout"] = float(getattr(cfg, "availability_probe_timeout", 1.0) or 1.0)
 
-                    # Call with minimal retries; failures should be fast.
-                    comp_with_retries = getattr(litellm, "completion_with_retries", None)
-                    if callable(comp_with_retries):
-                        comp_with_retries(num_retries=1, **kwargs)  # one attempt: it is billed
-                    else:
-                        litellm.completion(**kwargs)
-                    ok = True
-                except Exception as e:
-                    if logging.getLogger().isEnabledFor(logging.DEBUG): logging.debug("availability probe (1-token completion) failed for %s/%s: %s", provider, model, e)
+                # Call with minimal retries; failures should be fast.
+                comp_with_retries = getattr(litellm, "completion_with_retries", None)
+                if callable(comp_with_retries):
+                    comp_with_retries(num_retries=1, **kwargs)  # one attempt: it is billed
+                else:
+                    litellm.completion(**kwargs)
+                ok = True
+            except Exception as e:
+                if logging.getLogger().isEnabledFor(logging.DEBUG): logging.debug("availability probe (1-token completion) failed for %s/%s: %s", provider, model, e)
         except Exception as e:
             if logging.getLogger().isEnabledFor(logging.DEBUG): logging.debug("availability probe setup failed for %s/%s: %s", provider, model, e)
             ok = False
@@ -1457,61 +1104,15 @@ class LLMs:
         return ok
 
     def _is_provider_available(self, provider: str, model: str) -> bool:
-        """Check if a model provider is available."""
-        entry = self.model_info.get(model, {})
-        if entry.get("local") is True:
-            runtime = (entry.get("runtime") or "").strip().casefold()
-            if runtime == "ollama":
-                cfg = self._config or LLMConfig()
-                base = (cfg.ollama_base_url or "").rstrip("/")
-                if not base:
-                    return False
-                # Ping /api/tags to ensure server is up and to list pulled models
-                data = self._http_get_json(f"{base}/api/tags", timeout=2.0)
-                if not isinstance(data, dict):
-                    return False
-                models = data.get("models", [])
-                if not isinstance(models, list):
-                    return False
-                # Build installed set
-                installed = set()
-                for m in models:
-                    name = (m.get("name") or m.get("model"))
-                    if isinstance(name, str):
-                        installed.add(name.strip().casefold())
-                installed |= {(m.get("digest") or "").strip().casefold()
-                              for m in models if isinstance(m, dict)}
-                # Derive the tag from the registry key (no extra fields required)
-                target = self._derive_ollama_tag(model, runtime)
-                if not target:
-                    return False  # runtime mismatch or empty tag
-                # Match directly; (optional) also accept ':latest' normalization
-                if target in installed:
-                    return True
-                if not target.endswith(":latest") and f"{target}:latest" in installed:
-                    return True
-                return False
-            # ---- vLLM quick probe ----
-            if runtime in self._vllm_aliases:
-                cfg  = self._config or LLMConfig()
-                base = (cfg.vllm_base_url or "").rstrip("/")
-                if not base:
-                    return False
-                # /v1/models is a cheap liveness check for OpenAI-compatible servers
-                data = self._http_get_json(f"{base}/v1/models", timeout=2.0)
-                if not isinstance(data, dict):
-                    return False
-                # If it returned a models list, consider vLLM up (we don't require the exact model here)
-                return isinstance(data.get("data"), list)
-            # Unknown local runtime → not available
+        """Say whether a loaded model can be called: a local one was discovered, a remote one's host has credentials."""
+        row = self._entries.get(model)
+        if row is None:
             return False
-        # Non-local: require env var only if we know one for that provider
-        env_var = self._provider_env.get(provider)
-        if not env_var:
+        if row.is_local:
             return True
-        if env_var not in os.environ:
+        if not credentials_present(self._hosts[row.host], os.environ):
             return False
-        # Optional fast probe + cached result to avoid "env set but broken" DX
+        # Optional probe + cached result to avoid "env set but broken" DX
         try:
             if not self._probe_provider_available(provider, model):
                 return False
@@ -1521,13 +1122,14 @@ class LLMs:
         return True
 
     def _build_model_info(self, model: str, cfg: LLMConfig) -> ModelInfo:
-        """Build ModelInfo for a given model name, using config and defaults as needed."""
+        """Build ModelInfo for a given model name from its catalogue row and the config's score overrides."""
         entry                  = self.model_info.get(model, {})
+        row                    = self._entries.get(model)
         provider               = entry.get("provider", "Unknown")
         available              = self._is_provider_available(provider, model)
         in_cost, out_cost, ctx = self._get_model_pricing_and_context(model)
 
-        # ---- pull skills / speed from defaults if present; fallback safely ----
+        # ---- an unknown skill or speed stays None ----
         code_skill = self._score_override(cfg, model, "code")
         if code_skill is None:
             code_skill = entry.get("code_skill")
@@ -1541,7 +1143,12 @@ class LLMs:
         cleared    = bool(entry.get("cleared", False))
         runtime    = entry.get("runtime")
 
-        meta: dict[str, Any] = {"pricing_source": "cache_or_litellm_or_fallback"}
+        meta: dict[str, Any] = {}
+        if row is not None:
+            meta["source"]     = row.host if row.is_local else "models.dev"
+            meta["lab_source"] = row.lab_source
+        if row is None or not row.price_known:
+            meta["price_unknown"] = True  # the prices below are placeholders; see _selection_pool()
 
         return ModelInfo(
             name=model,
@@ -1559,6 +1166,10 @@ class LLMs:
             TTFT=TTFT,
             speed=speed,
             meta=meta,
+            host=entry.get("host", ""),
+            lab=entry.get("lab"),
+            max_output_tokens=row.max_output if row else None,
+            release_date=row.release_date if row else None,
         )
 
     def _ensure_litellm(self) -> None:
@@ -1795,130 +1406,20 @@ class LLMs:
 
     # --- END: rate throttling helpers ---
 
-    def _http_get_json(self, url: str, timeout: float = 2.0) -> dict[str, Any] | None:
-        """Helper to GET a URL and parse JSON, returning None on any failure."""
-        from urllib import request, error
-        req = request.Request(url, headers={"Accept": "application/json"})
-        try:
-            with request.urlopen(req, timeout=timeout) as resp:
-                raw = resp.read()
-        except (error.URLError, error.HTTPError, TimeoutError):
-            return None
-        try:
-            import json
-            return json.loads(raw.decode(DEFAULT_ENCODING))
-        except Exception as e:
-            if logging.getLogger().isEnabledFor(logging.DEBUG): logging.debug(
-                "_http_get_json: JSON parse failed for %s: %s", url, e
-            )
-            return None
-
-    def _derive_ollama_tag(self, model: str, runtime: str | None) -> str:
-        """
-        Map your registry key to an Ollama tag without needing extra registry fields.
-        Rules:
-        - If the model key starts with 'ollama/', strip that prefix and use the rest.
-        - Else, if runtime is ollama, assume the key itself is the tag.
-        - Normalize to lowercase for matching against /api/tags results.
-        """
-        r = (runtime or "").strip().casefold()
-        tag = model
-        if model.startswith("ollama/"):
-            tag = model[len("ollama/") :]
-        return tag.strip().casefold() if r == "ollama" else ""
-
-    # Pricing/context helpers with caching
+    def _http_get_json(self, url: str, timeout: float = 2.0, headers: Mapping[str, str] | None = None) -> Any | None:
+        """GET a URL from a local server and parse JSON, returning None on any failure."""
+        return http_get_json(url, timeout, headers)
 
     def _get_model_pricing_and_context(self, model: str) -> tuple[float, float, int]:
         """
-        Returns (input_cost_per_token, output_cost_per_token, context_window).
-        Prices normalized to $/token (not per-1k). Unknown remote prices get a very high sentinel;
-        local models always return 0 for both.
+        Returns (input_cost_per_token, output_cost_per_token, context_window) from the model's row.
+        A price that is not known is returned as 0.0, and _build_model_info() flags the
+        model with meta["price_unknown"]. A context of 0 means unknown.
         """
-        if model in self._pricing_cache:
-            return self._pricing_cache[model]
-
-        entry:  dict[str, Any] = self.model_info.get(model, {})
-        context:           int = int(entry.get("context", _DEFAULT_MODEL_CONTEXT))
-        in_cost:  float | None = None
-        out_cost: float | None = None
-
-        # Local models: $0 and registry context
-        if entry.get("local") is True:
-            in_cost = out_cost = 0.0
-            self._pricing_cache[model] = (in_cost, out_cost, context)
-            return self._pricing_cache[model]
-
-        # ---- non-local path ----
-        try:
-            import litellm  # type: ignore
-            info_fn = getattr(litellm, "get_model_info", None)
-            md: dict[str, Any] = {}
-            if callable(info_fn):
-                try:
-                    md = info_fn(model) or {}
-                except Exception as e2:
-                    if logging.getLogger().isEnabledFor(logging.DEBUG): logging.debug(
-                        "LiteLLM get_model_info(%s) failed: %s", model, e2
-                    )
-                    md = {}
-
-            cpit    = self._deep_get(md, ["input_cost_per_token"])
-            cppt    = self._deep_get(md, ["output_cost_per_token"])
-            cpik    = self._deep_get(md, ["input_cost_per_1k_tokens"])
-            cpok    = self._deep_get(md, ["output_cost_per_1k_tokens"])
-            max_ctx = self._deep_get(md, ["max_input_tokens"]) or self._deep_get(md, ["max_tokens"])
-
-            if max_ctx:
-                try:
-                    context = int(max_ctx)
-                except Exception as e:
-                    if logging.getLogger().isEnabledFor(logging.DEBUG): logging.debug(
-                        "_get_model_pricing_and_context: context extraction failed for %s: %s", model, e
-                    )
-
-            if cpit is not None and cppt is not None:
-                in_cost, out_cost = float(cpit), float(cppt)
-            elif cpik is not None and cpok is not None:
-                in_cost, out_cost = float(cpik) / 1000.0, float(cpok) / 1000.0
-
-            if in_cost is None or out_cost is None:
-                cost_map = getattr(litellm, "model_cost", None) or getattr(litellm, "litellm_model_cost", None)
-                if isinstance(cost_map, dict) and model in cost_map:
-                    row = cost_map[model]
-                    if in_cost is None:
-                        if "input_cost_per_token" in row:
-                            in_cost = float(row["input_cost_per_token"])
-                        elif "input_cost_per_1k_tokens" in row:
-                            in_cost = float(row["input_cost_per_1k_tokens"]) / 1000.0
-                    if out_cost is None:
-                        if "output_cost_per_token" in row:
-                            out_cost = float(row["output_cost_per_token"])
-                        elif "output_cost_per_1k_tokens" in row:
-                            out_cost = float(row["output_cost_per_1k_tokens"]) / 1000.0
-
-        except Exception as e:
-            if logging.getLogger().isEnabledFor(logging.DEBUG): logging.debug(
-                "LiteLLM pricing/context lookup failed for %s: %s", model, e
-            )
-
-        if in_cost is None:
-            in_cost = 9e9
-        if out_cost is None:
-            out_cost = 9e9
-
-        self._pricing_cache[model] = (float(in_cost), float(out_cost), int(context))
-        return self._pricing_cache[model]
-
-    @staticmethod
-    def _deep_get(d: dict[str, Any], path: list[str]) -> Any:
-        """Safely get a nested value from a dict."""
-        cur: Any = d
-        for key in path:
-            if not isinstance(cur, dict) or key not in cur:
-                return None
-            cur = cur[key]
-        return cur
+        row = self._entries.get(model)
+        if row is None:
+            return 0.0, 0.0, 0
+        return row.price_input or 0.0, row.price_output or 0.0, row.context or 0
 
     @staticmethod
     def _extract_text_from_openai_like(resp: Any) -> str:
@@ -2061,10 +1562,9 @@ class LLMs:
         Return the number of tokens in 'text' under the tokenizer best-suited to 'model'.
 
         Preference order:
-        1) Local Ollama runtime -> call /api/tokenize
-        2) LiteLLM's token counters (if importable)
-        3) tiktoken with OpenAI-family heuristics (o200k_base vs cl100k_base)
-        4) Rough heuristic fallback
+        1) LiteLLM's token counters (if importable)
+        2) tiktoken with OpenAI-family heuristics (o200k_base vs cl100k_base)
+        3) Rough heuristic fallback
 
         Args:
             text: The input text to tokenize.
@@ -2083,36 +1583,9 @@ class LLMs:
             model = self._selected.name if self._selected else ""
 
         entry    = self.model_info.get(model, {})
-        runtime  = (entry.get("runtime") or "").strip().casefold()
-        is_local = bool(entry.get("local", False))
         provider = (entry.get("provider") or "").strip()
 
-        # --- 1) Local Ollama: ask the server's tokenizer directly ---
-        if is_local and runtime == "ollama":
-            cfg  = self._config or LLMConfig()
-            base = (cfg.ollama_base_url or "").rstrip("/")
-            tag  = self._derive_ollama_tag(model, "ollama")
-            if base and tag:
-                try:
-                    import json
-                    from urllib import request
-                    payload = json.dumps({"model": tag, "prompt": text}).encode(DEFAULT_ENCODING)
-                    req = request.Request(f"{base}/api/tokenize",
-                                        data=payload,
-                                        headers={"Content-Type": "application/json"})
-                    with request.urlopen(req, timeout=2.0) as resp:
-                        raw = resp.read()
-                    data = json.loads(raw.decode(DEFAULT_ENCODING, "replace"))
-                    toks = data.get("tokens")
-                    if isinstance(toks, list):
-                        return len(toks)
-                except Exception as e:
-                    if logging.getLogger().isEnabledFor(logging.DEBUG): logging.debug(
-                        "_count_chat_tokens: local ollama tokenizer failed for %s: %s", model, e
-                    )
-                    # fall through to other methods
-
-        # --- 2) LiteLLM counters (if the library is available) ---
+        # --- 1) LiteLLM counters (if the library is available) ---
         try:
             import importlib
             litellm = importlib.import_module("litellm")  # type: ignore
@@ -2156,7 +1629,7 @@ class LLMs:
                 "_count_chat_tokens: litellm.token_counter failed for %s: %s", model, e
             )
 
-        # --- 3) tiktoken heuristics (works well for OpenAI families) ---
+        # --- 2) tiktoken heuristics (works well for OpenAI families) ---
         try:
             import tiktoken  # type: ignore
 
@@ -2183,7 +1656,7 @@ class LLMs:
                 "tiktoken-based tokenization failed for %s: %s", model, e
             )
 
-        # --- 4) Rough heuristic fallback (no libs / no server tokenizer) ---
+        # --- 3) Rough heuristic fallback (no libs / no server tokenizer) ---
         import math
         import re
         s = text if isinstance(text, str) else str(text)

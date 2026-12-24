@@ -21,6 +21,40 @@ All notable changes to `emmykit` are documented here. Format follows
   is still left out.
 - `ModelInfo` has four new fields: `host`, `lab`, `max_output_tokens` and
   `release_date`.
+- **Breaking:** `LLMs` takes its models from a catalogue built from
+  models.dev, cached on disk, instead of a table in the code. Only hosts
+  whose API key is set are loaded.
+- **Breaking:** models are named `host/model_id`, such as
+  `openai/gpt-5-mini`, in `LLMs.model`, `candidate_models`, `model_filter`
+  and `model_scores`.
+- **Breaking:** `LLMs.model_info` is a read-only property, empty until
+  `apply_config()` is called.
+- **Breaking:** with `only_cleared_models`, what may be used is decided by a
+  policy file that lists allowed hosts and labs. Models it refuses are not
+  loaded, and a policy that contradicts itself raises `PolicyConflictError`.
+- **Breaking:** `LLMConfig.vllm_base_url` defaults to `None`, and
+  `$VLLM_BASE_URL` is read when the config is applied. No vLLM server is
+  assumed.
+- A model's context window is 0 when unknown, instead of 8,192.
+- `provider_filter` also accepts host ids, such as `"openai"`.
+- If `apply_config()` cannot load its models, nothing stays selected.
+- The availability probe sends its one-token request to every remote
+  candidate when `availability_probe_allow_costly` is set, and otherwise
+  only checks that an API key is present.
+
+### Added
+
+- `LLMs(catalogue=...)`, and the `LLMConfig` fields `local_endpoints`,
+  `hosts`, `catalogue_refresh`, `catalogue_max_age`, `cache_dir` and
+  `policy_path`.
+- `LocalEndpoint`, `PolicyConflictError` and `NotClearedError`.
+- `describe_selection()` reports which catalogue layer was used and when it
+  was fetched.
+
+### Removed
+
+- **Breaking:** Ollama support, including `LLMConfig.ollama_base_url`. Use
+  `local_endpoints` for a llama.cpp or vLLM server.
 
 ## [0.7.0] - 2026-10-19
 

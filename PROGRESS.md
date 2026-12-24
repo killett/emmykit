@@ -27,8 +27,9 @@ Read this first in every session (see `AGENTS.md`).
   `src/emmykit/llm/policy.py`) is done. Task 8 (local endpoints,
   `src/emmykit/llm/local.py`) is also done. The other owner gate is the cleared
   policy file (Task 7): `src/emmykit/llm/data/cleared_policy.toml` now awaits
-  the owner's review. Task 9 (selection with an unknown skill or price) is
-  done; the next build task is Task 10 (taking candidates from the catalogue).
+  the owner's review. Task 9 (selection with an unknown skill or price) and
+  Task 10 (taking candidates from the catalogue) are done; the next build task
+  is Task 11 (model names and sending).
 
 ## Deferred items
 

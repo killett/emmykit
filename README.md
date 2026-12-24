@@ -1,6 +1,6 @@
 # emmykit
 
-Personal Python utility kit: 190 importable functions, classes, and constants across 32 submodules
+Personal Python utility kit: 193 importable functions, classes, and constants across 32 submodules
 in 9 dependency layers (README highlights the user-facing surface — internal punctuation, frozenset
 aliases, probe-target lists, and translation tables are referenced by section rather than enumerated).
 Base install is stdlib-only; heavier helpers
@@ -286,6 +286,11 @@ the converters internally.
   - [`SelectionContext`](#selectioncontext)
   - [`SelectionStrategy`](#selectionstrategy)
   - [`StrategyFn`](#strategyfn)
+- [`llm.local` — Local model servers](#m-llm.local)
+  - [`LocalEndpoint`](#localendpoint)
+- [`llm.policy` — Which models are cleared for use](#m-llm.policy)
+  - [`NotClearedError`](#notclearederror)
+  - [`PolicyConflictError`](#policyconflicterror)
 
 ## API reference
 
@@ -4057,7 +4062,7 @@ it stays consistent with any charset it declares.
 
 _Layer 8._  `from emmykit.llm import …`
 
-The 2 000-LOC `LLMs` class wraps `litellm`/`tiktoken` with `LLMConfig`/`ModelInfo` dataclasses, a `SelectionStrategy` enum, and lazy backoff via tenacity.
+The `LLMs` class takes its models from an open-data catalogue and your local servers, and wraps `litellm`/`tiktoken` with `LLMConfig`/`ModelInfo` dataclasses, a `SelectionStrategy` enum, and lazy backoff via tenacity.
 
 <a id="llmconfig"></a><a id="user-content-llmconfig"></a>
 <details>
@@ -4068,9 +4073,9 @@ The 2 000-LOC `LLMs` class wraps `litellm`/`tiktoken` with `LLMConfig`/`ModelInf
 Configuration for LLM selection and usage. Data only.
 ```
 
-**Fields:** `only_cleared_models`, `only_local_models`, `allow_local_models`, `ollama_base_url`, `vllm_base_url`, `rate_throttle`, `rate_headroom`, `rate_retry_max_attempts`, `rate_retry_max_wait`, `rate_db_path`, `availability_probe`, `availability_probe_ttl_sec`, `availability_probe_timeout`, `availability_probe_allow_costly`, `selection_strategy`, `min_context_tokens`, `assumed_prompt_tokens`, `assumed_output_tokens`, `candidate_models`, `default_temperature`, `max_tokens`, `model_scores`, `prefer_code`, `prefer_low_TTFT`, `prefer_local`, `max_estimated_cost`, `allow_unknown_price`, `speed_floor`, `model_filter`, `provider_filter`, `weight_price`, `weight_code_skill`, `weight_general_skill`, `weight_TTFT`, `weight_speed`, `weight_nonlocal_penalty`.
+**Fields:** `only_cleared_models`, `only_local_models`, `allow_local_models`, `vllm_base_url`, `local_endpoints`, `hosts`, `catalogue_refresh`, `catalogue_max_age`, `cache_dir`, `policy_path`, `rate_throttle`, `rate_headroom`, `rate_retry_max_attempts`, `rate_retry_max_wait`, `rate_db_path`, `availability_probe`, `availability_probe_ttl_sec`, `availability_probe_timeout`, `availability_probe_allow_costly`, `selection_strategy`, `min_context_tokens`, `assumed_prompt_tokens`, `assumed_output_tokens`, `candidate_models`, `default_temperature`, `max_tokens`, `model_scores`, `prefer_code`, `prefer_low_TTFT`, `prefer_local`, `max_estimated_cost`, `allow_unknown_price`, `speed_floor`, `model_filter`, `provider_filter`, `weight_price`, `weight_code_skill`, `weight_general_skill`, `weight_TTFT`, `weight_speed`, `weight_nonlocal_penalty`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L28)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L43)
 
 </details>
 
@@ -4079,12 +4084,13 @@ Configuration for LLM selection and usage. Data only.
 <summary><code>LLMs</code> — Choose an LLM by cost, skill and availability, and send it prompts through LiteLLM.</summary>
 
 ```python
-LLMs() -> 'None'
+LLMs(*, catalogue: 'Catalogue | None' = None) -> 'None'
 ```
 
 ```text
 Choose an LLM by cost, skill and availability, and send it prompts through LiteLLM.
 
+- Takes its candidates from the model catalogue and local servers, under the cleared policy
 - Routes via LiteLLM
 - Builds ModelInfo list, filters by availability/context
 - Applies registered/built-in selection strategy
@@ -4093,7 +4099,7 @@ Choose an LLM by cost, skill and availability, and send it prompts through LiteL
 
 **Public methods:** `alternative_model`, `apply_config`, `describe_selection`, `get_config`, `list_candidates`, `refresh_selection`, `register_strategy`, `send_prompt`, `tokenize`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L143)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L192)
 
 </details>
 
@@ -4110,7 +4116,7 @@ Information about a candidate Large Language Model (LLM).
 
 **Public methods:** `estimate_cost`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L98)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L116)
 
 </details>
 
@@ -4128,7 +4134,7 @@ Context passed to strategy functions; extras["config"] is the LLMConfig being se
 
 **Fields:** `tokens_in`, `tokens_out`, `min_context_tokens`, `require_local`, `require_cleared`, `extras`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L132)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L150)
 
 </details>
 
@@ -4146,7 +4152,7 @@ Enumeration of selection strategies for model selection.
 
 **Public methods:** `capitalize`, `casefold`, `center`, `count`, `encode`, `endswith`, `expandtabs`, `find`, `format`, `format_map`, `index`, `isalnum`, `isalpha`, `isascii`, `isdecimal`, `isdigit`, `isidentifier`, `islower`, `isnumeric`, `isprintable`, `isspace`, `istitle`, `isupper`, `join`, `ljust`, `lower`, `lstrip`, `maketrans`, `partition`, `removeprefix`, `removesuffix`, `replace`, `rfind`, `rindex`, `rjust`, `rpartition`, `rsplit`, `rstrip`, `split`, `splitlines`, `startswith`, `strip`, `swapcase`, `title`, `translate`, `upper`, `zfill`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L17)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L32)
 
 </details>
 
@@ -4158,7 +4164,81 @@ Enumeration of selection strategies for model selection.
 StrategyFn: TypeAlias = collections.abc.Callable[[collections.abc.Sequence[emmykit.llm.ModelInfo], emmykit.llm.SelectionContext], emmykit.llm.ModelInfo]
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L141)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L159)
+
+</details>
+
+<a id="m-llm.local"></a><a id="user-content-m-llm.local"></a>
+### `llm.local` — Local model servers
+
+_Layer 8._  `from emmykit.llm.local import …`
+
+Describe a llama.cpp, vLLM or other OpenAI-compatible server that `LLMs` may use.
+
+<a id="localendpoint"></a><a id="user-content-localendpoint"></a>
+<details>
+<summary><code>LocalEndpoint</code> — A model server that the user runs.</summary>
+
+```python
+LocalEndpoint(name: 'str', base_url: 'str', models: 'Mapping[str, str]' = <factory>, api_key: 'str | None' = None) -> None
+```
+
+```text
+A model server that the user runs.
+
+Attributes:
+    name: Short token naming the server; no ``/`` or ``:``.
+    base_url: Server URL; a trailing ``/v1`` is optional.
+    models: Lab for each served model id that the user declares.
+    api_key: Key the server expects, if any.
+```
+
+**Fields:** `name`, `base_url`, `models`, `api_key`.
+
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/local.py#L25)
+
+</details>
+
+<a id="m-llm.policy"></a><a id="user-content-m-llm.policy"></a>
+### `llm.policy` — Which models are cleared for use
+
+_Layer 8._  `from emmykit.llm.policy import …`
+
+Errors raised when the cleared policy contradicts itself or refuses a model.
+
+<a id="notclearederror"></a><a id="user-content-notclearederror"></a>
+<details>
+<summary><code>NotClearedError</code> — A model that is not cleared was asked for.</summary>
+
+```python
+NotClearedError(...)
+```
+
+```text
+A model that is not cleared was asked for.
+```
+
+**Public methods:** `add_note`, `with_traceback`.
+
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/policy.py#L44)
+
+</details>
+
+<a id="policyconflicterror"></a><a id="user-content-policyconflicterror"></a>
+<details>
+<summary><code>PolicyConflictError</code> — A row is both allowed and denied, so a person has to decide.</summary>
+
+```python
+PolicyConflictError(...)
+```
+
+```text
+A row is both allowed and denied, so a person has to decide.
+```
+
+**Public methods:** `add_note`, `with_traceback`.
+
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/policy.py#L40)
 
 </details>
 

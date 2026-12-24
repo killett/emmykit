@@ -1,7 +1,7 @@
 """`LLMs` selection when a model's skill or price is unknown.
 
 Strategies are called directly on prepared candidates. The pool tests replace
-`_build_model_info`, so no registry entry, API key or network is involved.
+`_build_model_info`, so no catalogue row, API key or network is involved.
 """
 
 from __future__ import annotations
@@ -12,6 +12,7 @@ import pytest
 
 from emmykit import llm
 from emmykit.llm import LLMConfig, LLMs, ModelInfo, SelectionContext
+from emmykit.llm.catalogue import Catalogue
 
 
 def _mi(
@@ -56,9 +57,10 @@ def _pick(strategy: str, cands: list[ModelInfo], **cfg: Any) -> str:
 def _pool_models(monkeypatch: pytest.MonkeyPatch, cands: list[ModelInfo]) -> LLMs:
     """Return an `LLMs` whose candidates are the prepared objects in `cands`."""
     monkeypatch.setattr(llm, "is_internet_available", lambda *args, **kwargs: True)
-    monkeypatch.delenv("LLM_MODEL_SCORES_JSON", raising=False)
+    for var in ("LLM_MODEL_SCORES_JSON", "VLLM_BASE_URL", "EMMYKIT_LLM_POLICY"):
+        monkeypatch.delenv(var, raising=False)
     table = {mi.name: mi for mi in cands}
-    models = LLMs()
+    models = LLMs(catalogue=Catalogue(hosts={}, entries={}, family_labs={}))
     monkeypatch.setattr(models, "_build_model_info", lambda model, cfg: table[model])
     return models
 
@@ -109,7 +111,9 @@ def test_build_model_info_keeps_a_missing_table_skill_unknown(
     monkeypatch.setattr(
         models, "_get_model_pricing_and_context", lambda model: (0.0, 0.0, 1)
     )
-    models.model_info = {"m": {"provider": "P", "code_skill": 0.8}}
+    monkeypatch.setattr(
+        models, "_model_info", {"m": {"provider": "P", "code_skill": 0.8}}
+    )
 
     plain = models._build_model_info("m", LLMConfig())
     overridden = models._build_model_info(
