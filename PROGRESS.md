@@ -30,12 +30,9 @@ stays open, unmerged, until stage 2 is on it (the owner's decision).
   script.
 - Inputs: `src/emmykit/llm/`; `old_conversation/` (untracked, the owner's
   material — read, do not commit or edit without being asked).
-- **Next action:** the stage 2 plan is being carried out on branch
-  `llm-catalogue-and-policy` with one subagent per task and a review after
-  each (the owner's choice, 2026-12-24). Task state is in the plan's
-  `.tasks.json`; the execution ledger is the git-ignored
-  `.superpowers/sdd/2026-12-24-llm-scores/progress.md`. Tasks 0 to 6 are done.
-  Next: Task 7.
+- **Next action:** all eight tasks of
+  `docs/superpowers/plans/2026-12-24-llm-scores.md` are built on branch
+  `llm-catalogue-and-policy`. Next: the whole-branch review of the stage.
 
 ## Deferred items
 

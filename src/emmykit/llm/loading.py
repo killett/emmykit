@@ -19,7 +19,10 @@ from .scores_data import ScoresData
 class LoadedRows:
     """The rows that may be chosen from, and what is known about them.
 
-    In strict mode no field names a row that was refused.
+    In strict mode a refused row is in no field, so it is never loaded, shown or
+    called. A kept row's skill source may still read ``inherited:<lab/model>``
+    for a benchmark entry of the same lab: it names where a number came from,
+    not a model that is loaded.
 
     Attributes:
         catalogue: The hosts in use and the rows kept.

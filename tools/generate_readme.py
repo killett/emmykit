@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import ast
 import dataclasses
+import importlib
 import inspect
 import io
 import json
@@ -200,6 +201,7 @@ class ModuleRenderRule:
     condense: list[CondenseGroup] = dataclasses.field(default_factory=list)
     section_note: str | None = None    # Appended to the module's intro paragraph.
     drop_section: bool = False         # Skip the whole section in TOC + body.
+    show_docstring: bool = False       # Show the module's docstring in its section.
 
 
 _EXT_NAMES: Final[tuple[str, ...]] = (
@@ -256,6 +258,7 @@ RENDER_RULES: dict[str, ModuleRenderRule] = {
             summary="Prefix lists feeding `IS_NASA_COMPUTER` detection.",
         )],
     ),
+    "llm": ModuleRenderRule(show_docstring=True),
     "net_targets": ModuleRenderRule(drop_section=True),
     "text_constants": ModuleRenderRule(drop_section=True),
 }
@@ -796,6 +799,10 @@ def build_readme() -> str:
         if rule.section_note:
             extra_notes.append(rule.section_note)
         extra_notes.extend(notes_into.get(module, []))
+        if rule.show_docstring:
+            doc = inspect.getdoc(importlib.import_module(f"emmykit.{module}"))
+            if doc:
+                extra_notes.append(f"```text\n{doc.rstrip()}\n```")
         groups.append((layer, module, gathered, condense_blocks))
         extra_notes_by_module[module] = extra_notes
 

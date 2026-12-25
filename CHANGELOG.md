@@ -28,6 +28,8 @@ All notable changes to `emmykit` are documented here. Format follows
   coding skill from the benchmark entries of models.dev. Each is a percentile
   from 0 to 1. A model with no score of its own takes that of the newest
   earlier scored model of its lab and family; failing that, it is unknown.
+  `LLMs` warns once if the benchmark data in use lacks a benchmark that the
+  coding skill is read from.
 - **Breaking:** `LLMs` takes its models from a catalogue built from
   models.dev, cached on disk, instead of a table in the code. By default it
   uses OpenAI, Anthropic, Mistral, Google, xAI and Groq, each only if its
@@ -40,10 +42,13 @@ All notable changes to `emmykit` are documented here. Format follows
   `lowest_TTFT`, `fastest`, `speed_floor` and `prefer_low_TTFT` change
   nothing for now.
 - By default the first `apply_config()` of a process may download
-  `https://models.dev/api.json` and write a cache file under the user cache
-  folder, at most once a day. `LLMConfig(catalogue_refresh="never")` or
-  `EMMYKIT_LLM_REFRESH=never` turns that off. After a failed download, none
-  is tried for an hour, except by `python -m emmykit.llm refresh`. None is
+  `https://models.dev/api.json`, `https://models.dev/models.json` and
+  `https://epoch.ai/data/benchmark_data.zip`, and write a cache file for each
+  under the user cache folder, at most once a day.
+  `LLMConfig(catalogue_refresh="never")` or `EMMYKIT_LLM_REFRESH=never` turns
+  that off. A failed or malformed download leaves the cached copy as it was,
+  and none of that document is tried for an hour, except by
+  `python -m emmykit.llm refresh`. None is
   tried without an internet connection or with `only_local_models`; the
   first `apply_config()` where neither holds then loads the catalogue again.
 - **Breaking:** a model whose context window is known to be smaller than
@@ -106,24 +111,29 @@ All notable changes to `emmykit` are documented here. Format follows
   models to choose from on a first run with no network. It is derived from
   [models.dev](https://github.com/anomalyco/models.dev), whose MIT licence
   notice ships beside it.
+- Snapshots of the two scores documents ship too, one derived from models.dev
+  and one from Epoch AI's capability index (CC BY 4.0), with their notices.
 - `python -m emmykit.llm` has three commands: `refresh` updates the cached
   model catalogue (or writes a snapshot), `show` lists the chat models of the
-  remote hosts and whether each is cleared, and `check` reports problems in
+  main remote hosts whose API key is set (of every host with `--all-hosts`)
+  and whether each is cleared, and `check` reports problems in
   the cleared policy and the data, models that have lost their lab, and
   hosts that an environment variable redirects.
 - The three commands cover the skills too. `refresh` also updates both scores
   documents, and `refresh --snapshot` writes their snapshots beside the
   catalogue's. `show` has a header row and prints each model's general and
-  coding skill with their sources; with `--strict` it leaves out the rows of a
+  coding skill with their sources, then which layer of the catalogue and of
+  each scores document it used; with `--strict` it leaves out the rows of a
   redirected host, as `LLMs` does. `check` counts the known skills and reports
   scoring-rule problems, hosts with no measured skill and stale scores.
 - Three environment variables: `EMMYKIT_LLM_REFRESH` (`auto` or `never`),
   `EMMYKIT_LLM_POLICY` (the cleared-policy file) and
-  `EMMYKIT_LLM_CACHE_DIR` (the folder of the cached catalogue).
+  `EMMYKIT_LLM_CACHE_DIR` (the folder of the cached catalogue and scores).
 - `refresh --snapshot` needs complete data only for OpenAI, Anthropic and
   Mistral; the other hosts of the snapshot need at least one model.
 - A download with fewer than half the models of the cached catalogue is
-  refused only while the cached one is at most 30 days old.
+  refused only while the cached one is at most 30 days old. So is a scores
+  download that has lost half of what the cached one holds.
 - An override in the policy for a host that the catalogue lacks is reported
   with the catalogue layer in use, and with the advice to refresh when that
   is only the bundled snapshot.

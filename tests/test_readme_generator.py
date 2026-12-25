@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import difflib
+import importlib
+import inspect
 import json
 import re
 import sys
@@ -283,3 +285,17 @@ def test_llm_source_links_point_into_the_package() -> None:
     readme = build_readme()
     assert f"{GITHUB_BASE}/src/emmykit/llm/__init__.py#L" in readme
     assert f"{GITHUB_BASE}/src/emmykit/llm.py" not in readme
+
+
+def test_llm_section_carries_the_module_docstring() -> None:
+    """The llm section shows the docstring of emmykit.llm.
+
+    Fails if the generator drops the module docstring, or files it under
+    another module's section.
+    """
+    text = build_readme()
+    section = text.split('<a id="m-llm"></a>')[1].split('<a id="m-llm.local"></a>')[0]
+    docstring = importlib.import_module("emmykit.llm").__doc__
+    assert docstring is not None
+    doc = inspect.cleandoc(docstring)
+    assert f"```text\n{doc.rstrip()}\n```" in section
