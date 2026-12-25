@@ -4070,7 +4070,8 @@ Pick a large language model by cost and skill, and call it.
 Make an LLMs object, give apply_config() an LLMConfig, then call
 send_prompt(). Models are named "host/model_id". The default hosts are openai,
 anthropic, mistral, google, xai and groq. Each is used only if its API key is
-set. Name any other host in LLMConfig.hosts.
+set. LLMConfig.hosts replaces that list: to use another host, name it there
+together with any default hosts you still want.
 
 Command line:
 
@@ -4081,26 +4082,36 @@ Command line:
 All three take --cache-dir. show and check also take --refresh auto|never,
 --policy FILE and --all-hosts (every host, with or without an API key).
 show takes --strict or --no-strict: whether to leave out models that are not
-cleared. It is on by default on NASA computers. refresh --snapshot [PATH]
-writes the snapshot files instead of the cache. No command calls a model
-provider or knows about local endpoints.
+cleared. It is on by default on NASA computers. refresh --snapshot PATH
+writes snapshot files instead of the cache: the catalogue at PATH and the
+scores beside it. Without PATH it overwrites those of the installed package.
+No command calls a model provider or knows about local endpoints.
 
 Environment variables:
 
     EMMYKIT_LLM_REFRESH     auto (the default) or never
     EMMYKIT_LLM_CACHE_DIR   the cache folder
     EMMYKIT_LLM_POLICY      the cleared-policy file
+    LLM_MODEL_SCORES_JSON   a JSON file of your own skills; see Skills
 
 The cache and the downloads:
 
 The cache folder is LLMConfig.cache_dir or --cache-dir if you give one, else
 $EMMYKIT_LLM_CACHE_DIR, else emmykit/llm under $XDG_CACHE_HOME, else under
 ~/Library/Caches on macOS or ~/.cache elsewhere.
-It holds catalogue.json, epoch_index.json and benchmarks.json. They are
-downloaded from models.dev and epoch.ai when more than a day old. To turn
-this off, set EMMYKIT_LLM_REFRESH=never or
-LLMConfig(catalogue_refresh="never"). The refresh command still downloads.
-With nothing cached, the snapshots in the package are used.
+It holds catalogue.json, epoch_index.json and benchmarks.json, downloaded
+from models.dev and epoch.ai. The catalogue is downloaded when there is no
+cached copy or it is more than a day old (LLMConfig.catalogue_max_age). The
+other two hold the scores, and are downloaded when there is no cached copy or
+it is more than a week old, or older than catalogue_max_age if that is longer.
+To turn this off, set EMMYKIT_LLM_REFRESH=never or
+LLMConfig(catalogue_refresh="never"). The refresh command still downloads all
+three.
+
+If there is still no cached copy, because downloads are off or failed, the
+snapshots in the package are used. A download that has lost the benchmark
+scores that skills are read from counts as failed. If the catalogue could not
+be refreshed, LLMs does not try to download the scores either.
 
 Cleared policy:
 
@@ -4119,7 +4130,9 @@ and a list you leave out is empty:
     "openai/gpt-5-mini" = false
 
 A model is cleared when its host and its lab are listed and no denied entry
-matches it. An override decides for one model; true cannot lift a denial.
+matches it. Every local server is listed as "local", not under its own name.
+An override decides for one model. true cannot lift a denial: with
+only_cleared_models it then raises PolicyConflictError.
 
 Local endpoints:
 
@@ -4136,18 +4149,32 @@ each model it serves:
     config = LLMConfig(local_endpoints=[server])
 
 Its models are named local:box/my-model. Give api_key if the server wants
-one. A model with no declared lab is not cleared. For one vLLM server,
-LLMConfig.vllm_base_url or $VLLM_BASE_URL is enough.
+one. A model with no declared lab is not cleared, unless an override says
+true. For one vLLM server, LLMConfig.vllm_base_url or $VLLM_BASE_URL is
+enough without only_cleared_models. Its models have no declared lab, so they
+are not cleared: with only_cleared_models, declare a LocalEndpoint named
+"vllm" with the lab of each model.
 
 Skills:
 
 A skill is a percentile from 0 to 1. General skill comes from Epoch AI's
 capability index. Coding skill comes from the benchmark entries of models.dev:
 Terminal-Bench 4.1, else DeepSWE 1.1. A model with no score of its own takes
-that of the newest earlier scored model of its lab and family. Otherwise the
-skill is unknown (None). To set skills yourself, use LLMConfig.model_scores:
+that of the newest earlier scored model of its lab and family, the lowest if
+several came out on that day. Otherwise the skill is unknown (None).
+describe_selection() and the show command say where each skill came from and
+which benchmark gave the coding skill.
+
+Which benchmarks are read is set in the package's data/scores_rule.toml. If
+that file is broken, LLMs logs one warning and every skill is unknown, except
+those you set yourself. LLMs also warns once about a benchmark that has too few
+scores in the data in use; the check command explains.
+
+To set skills yourself, use LLMConfig.model_scores:
 {"openai/gpt-5-mini": {"code": 0.7, "general": 0.6}}. A bare number sets the
-coding skill. $LLM_MODEL_SCORES_JSON may name a JSON file of the same form.
+coding skill. Local models are never scored; set their skills here.
+$LLM_MODEL_SCORES_JSON may name a JSON file of the same form, and its entries
+win over model_scores. The show command does not show those skills.
 ```
 
 <a id="llmconfig"></a><a id="user-content-llmconfig"></a>
@@ -4161,7 +4188,7 @@ Configuration for LLM selection and usage. Data only.
 
 **Fields:** `only_cleared_models`, `only_local_models`, `allow_local_models`, `vllm_base_url`, `local_endpoints`, `hosts`, `catalogue_refresh`, `catalogue_max_age`, `cache_dir`, `policy_path`, `rate_throttle`, `rate_headroom`, `rate_retry_max_attempts`, `rate_retry_max_wait`, `rate_db_path`, `availability_probe`, `availability_probe_ttl_sec`, `availability_probe_timeout`, `availability_probe_allow_costly`, `selection_strategy`, `min_context_tokens`, `assumed_prompt_tokens`, `assumed_output_tokens`, `candidate_models`, `default_temperature`, `max_tokens`, `model_scores`, `prefer_code`, `prefer_low_TTFT`, `prefer_local`, `max_estimated_cost`, `allow_unknown_price`, `speed_floor`, `model_filter`, `provider_filter`, `weight_price`, `weight_code_skill`, `weight_general_skill`, `weight_TTFT`, `weight_speed`, `weight_nonlocal_penalty`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L138)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L165)
 
 </details>
 
@@ -4185,7 +4212,7 @@ Choose an LLM by cost, skill and availability, and send it prompts through LiteL
 
 **Public methods:** `alternative_model`, `apply_config`, `describe_selection`, `get_config`, `list_candidates`, `refresh_selection`, `register_strategy`, `send_prompt`, `tokenize`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L300)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L327)
 
 </details>
 
@@ -4202,7 +4229,7 @@ Information about a candidate Large Language Model (LLM).
 
 **Public methods:** `estimate_cost`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L212)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L239)
 
 </details>
 
@@ -4220,7 +4247,7 @@ Context passed to strategy functions; extras["config"] is the LLMConfig being se
 
 **Fields:** `tokens_in`, `tokens_out`, `min_context_tokens`, `require_local`, `require_cleared`, `extras`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L248)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L275)
 
 </details>
 
@@ -4238,7 +4265,7 @@ Enumeration of selection strategies for model selection.
 
 **Public methods:** `capitalize`, `casefold`, `center`, `count`, `encode`, `endswith`, `expandtabs`, `find`, `format`, `format_map`, `index`, `isalnum`, `isalpha`, `isascii`, `isdecimal`, `isdigit`, `isidentifier`, `islower`, `isnumeric`, `isprintable`, `isspace`, `istitle`, `isupper`, `join`, `ljust`, `lower`, `lstrip`, `maketrans`, `partition`, `removeprefix`, `removesuffix`, `replace`, `rfind`, `rindex`, `rjust`, `rpartition`, `rsplit`, `rstrip`, `split`, `splitlines`, `startswith`, `strip`, `swapcase`, `title`, `translate`, `upper`, `zfill`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L127)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L154)
 
 </details>
 
@@ -4250,7 +4277,7 @@ Enumeration of selection strategies for model selection.
 StrategyFn: TypeAlias = collections.abc.Callable[[collections.abc.Sequence[emmykit.llm.ModelInfo], emmykit.llm.SelectionContext], emmykit.llm.ModelInfo]
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L257)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L284)
 
 </details>
 

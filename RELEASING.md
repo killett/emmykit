@@ -35,8 +35,10 @@ entry is changed to match.
    files: the catalogue, Epoch's index and the benchmarks. Then run
    `pixi run -q python tools/llm_ranking.py` and review the diff of
    `tests/data/llm_ranking.json` before committing it: that diff is the change
-   in which models get chosen. Run the suite, and commit as
-   `chore: refresh the bundled model catalogue`.
+   in which models get chosen. If `refresh --snapshot` exits 1, run it again
+   before committing: it can leave a new catalogue beside old scores. Run the
+   suite, and commit as `chore: refresh the bundled model catalogue`. If the
+   suite fails now, see the next section.
 3. Bump `__version__` in `src/emmykit/_version.py`. It is the only place the
    number lives; hatchling reads it at build time. Rename the CHANGELOG's
    `[Unreleased]` items to `## [X.Y.Z] - YYYY-MM-DD`, leaving an empty
@@ -56,6 +58,41 @@ entry is changed to match.
 8. Check the release from outside with `scripts/smoke_pypi.sh --pypi --version
    X.Y.Z`, and again with `--bare`. Wait a minute first, because PyPI's index is
    cached and can lag.
+
+## When the suite fails after the snapshot refresh
+
+The new data itself can be the reason. A test in `tests/test_llm_snapshot.py` or
+`tests/test_llm_cli.py` then shows one of these messages:
+
+| Message | What to do |
+| --- | --- |
+| `newer version available: <metric>` | At least 8 models have a score for a newer version of a benchmark. Move the rule to it, as described below. |
+| `ambiguous Epoch names: <names>` | Epoch lists two names that differ only in case, spaces or punctuation. In `data/scores_rule.toml`, add an alias from the model's name to the right one, spelt exactly as Epoch does. |
+| `alias target not in the Epoch index: <name>` or `alias matches no model: <name>` | A name in an alias has changed at its source. Correct the alias, or remove it. |
+| `metric has fewer than 8 scores: <metric>`, or the test that wants 20 scores per metric | Look the benchmark up in <https://models.dev/models.json>. If its version or variant was renamed, change the rule. |
+| `unclassified lab: <lab>` | Decide whether the lab is cleared, and add it to `cleared_labs` or `denied_labs` in `data/cleared_policy.toml`. |
+
+If there is no good answer yet, restore the three snapshots with `git restore`
+and release with the old data.
+
+## Changing the scoring rule
+
+1. Edit `src/emmykit/llm/data/scores_rule.toml`.
+2. Regenerate the snapshots with
+   `pixi run -q python -m emmykit.llm refresh --snapshot`. This is needed for
+   any change to a metric, because the files hold scores only for the metrics of
+   the rule.
+3. Run `pixi run -q python tools/llm_ranking.py` and review the diff of
+   `tests/data/llm_ranking.json`.
+4. Edit the sentence that states the rule ("Terminal-Bench 4.1, else DeepSWE
+   1.1") in the docstring of `src/emmykit/llm/__init__.py`, and regenerate the
+   README with `pixi run -q python tools/generate_readme.py`.
+5. Update the tests that pin the rule: `sample_rule()` in
+   `tests/_llm_samples.py`, which
+   `test_the_packaged_rule_is_the_accepted_one` compares with the packaged rule,
+   and the two tests in `tests/test_llm_snapshot.py` that name or count the rule
+   metrics.
+6. Add a line to `CHANGELOG.md`.
 
 ## PyPI is immutable
 

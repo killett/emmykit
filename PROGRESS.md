@@ -32,7 +32,8 @@ stays open, unmerged, until stage 2 is on it (the owner's decision).
   material — read, do not commit or edit without being asked).
 - **Next action:** all eight tasks of
   `docs/superpowers/plans/2026-12-24-llm-scores.md` are built on branch
-  `llm-catalogue-and-policy`. Next: the whole-branch review of the stage.
+  `llm-catalogue-and-policy`, and the fix wave after the whole-branch review is
+  in. Next: the re-review of the fix wave.
 
 ## Deferred items
 

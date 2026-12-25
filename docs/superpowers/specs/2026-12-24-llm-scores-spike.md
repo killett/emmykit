@@ -23,7 +23,8 @@ released models. The reply is quoted in `PROGRESS.md`.
 `scripts/llm_scores_spike.py`; the other sections are written by hand. The
 commit that closed out the scores stage removed that script, so the tables can
 no longer be reproduced or checked with a command in the current tree. Commit
-`dbc9e7e` is the last one that holds the script. The rule now lives in
+`63d788f` is the last one that holds the script (unchanged there since
+`dbc9e7e`). The rule now lives in
 `src/emmykit/llm/scores.py` and `src/emmykit/llm/data/scores_rule.toml`, and
 the library uses it; the opening paragraphs above describe the trial as it
 stood then. The downloads change over time and are not stored in the

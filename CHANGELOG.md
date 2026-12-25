@@ -24,16 +24,24 @@ All notable changes to `emmykit` are documented here. Format follows
   `release_date`, `code_skill_source` and `general_skill_source`. The last
   two say where a skill came from: `measured`, `inherited:<lab/model>`,
   `override` or `none`. `LLMs.model_info` has them too.
-- A model's general skill now comes from Epoch AI's capability index, and its
+- **Breaking:** the skills of every model change in scale and value. A
+  model's general skill now comes from Epoch AI's capability index, and its
   coding skill from the benchmark entries of models.dev. Each is a percentile
   from 0 to 1. A model with no score of its own takes that of the newest
-  earlier scored model of its lab and family; failing that, it is unknown.
-  `LLMs` warns once if the benchmark data in use lacks a benchmark that the
-  coding skill is read from.
+  earlier scored model of its lab and family, or the lowest of several released
+  on that day; failing that, it is unknown. A model whose release date names no
+  day neither takes nor gives a skill this way.
+- `LLMs` warns once for each benchmark metric behind the coding skill that has
+  fewer than 8 scores in the data in use. If the packaged scoring rule file is
+  broken, it warns once and every skill is unknown, except those in the config.
+- `LLMs.model_info`, `ModelInfo.meta` and each considered model of
+  `describe_selection()` have `code_skill_metric`: the benchmark metric that
+  gave the coding skill, or `None`.
 - **Breaking:** `LLMs` takes its models from a catalogue built from
   models.dev, cached on disk, instead of a table in the code. By default it
   uses OpenAI, Anthropic, Mistral, Google, xAI and Groq, each only if its
-  API key is set. Any other host has to be named in `LLMConfig.hosts`.
+  API key is set. `LLMConfig.hosts` replaces that list: to use another host,
+  name it there together with any default hosts you still want.
 - **Breaking:** models that models.dev marks as deprecated, such as
   `openai/gpt-4o`, are candidates only when named in `candidate_models` or
   `model_filter`. With `only_cleared_models`, naming one only in
@@ -44,7 +52,9 @@ All notable changes to `emmykit` are documented here. Format follows
 - By default the first `apply_config()` of a process may download
   `https://models.dev/api.json`, `https://models.dev/models.json` and
   `https://epoch.ai/data/benchmark_data.zip`, and write a cache file for each
-  under the user cache folder, at most once a day.
+  under the user cache folder: the first at most once a day, the two that hold
+  scores at most once a week, or less often if `catalogue_max_age` is longer.
+  If the catalogue could not be refreshed, the scores are not tried.
   `LLMConfig(catalogue_refresh="never")` or `EMMYKIT_LLM_REFRESH=never` turns
   that off. A failed or malformed download leaves the cached copy as it was,
   and none of that document is tried for an hour, except by
@@ -123,9 +133,17 @@ All notable changes to `emmykit` are documented here. Format follows
   documents, and `refresh --snapshot` writes their snapshots beside the
   catalogue's. `show` has a header row and prints each model's general and
   coding skill with their sources, then which layer of the catalogue and of
-  each scores document it used; with `--strict` it leaves out the rows of a
-  redirected host, as `LLMs` does. `check` counts the known skills and reports
-  scoring-rule problems, hosts with no measured skill and stale scores.
+  each scores document it used. It also names the benchmark metric behind each
+  coding skill. With `--strict` it leaves out the rows of a redirected host, as
+  `LLMs` does, and names the host on stderr. When `$LLM_MODEL_SCORES_JSON` is
+  set, it says that the overrides in that file are not shown. `check` counts
+  the known skills and reports hosts with no measured skill among their current
+  models, stale scores and scoring-rule problems: a rule metric that is not in
+  the data or has fewer than 8 scores, a newer version of one, an alias that
+  matches no model, and Epoch names that no alias tells apart.
+- With a broken scoring rule file, `check` reports it and still checks the
+  policy, `show` lists the models without skills, and `refresh` updates the
+  catalogue only and exits 1.
 - Three environment variables: `EMMYKIT_LLM_REFRESH` (`auto` or `never`),
   `EMMYKIT_LLM_POLICY` (the cleared-policy file) and
   `EMMYKIT_LLM_CACHE_DIR` (the folder of the cached catalogue and scores).
@@ -133,7 +151,17 @@ All notable changes to `emmykit` are documented here. Format follows
   Mistral; the other hosts of the snapshot need at least one model.
 - A download with fewer than half the models of the cached catalogue is
   refused only while the cached one is at most 30 days old. So is a scores
-  download that has lost half of what the cached one holds.
+  download that has lost more than half of what the copy in use holds. That
+  copy is the cached one, or the bundled snapshot when there is no usable cache.
+- A benchmarks download in which a metric behind the coding skill has fewer
+  than 8 scores is refused, however old the copy in use is, if that copy has 8
+  or more. `refresh` then exits 1 and says that the document was not updated.
+- The cached benchmarks file keeps scores only for the metrics behind the
+  coding skill, and a count of models for the other metrics of the same
+  benchmarks. A file cached for other metrics, or in the earlier format, is
+  downloaded again; until then a bundled snapshot made for the right metrics is
+  used. A score is left out if its source mentions, anywhere in its address, a
+  site that does not allow redistribution.
 - An override in the policy for a host that the catalogue lacks is reported
   with the catalogue layer in use, and with the advice to refresh when that
   is only the bundled snapshot.
