@@ -30,9 +30,11 @@ stays open, unmerged, until stage 2 is on it (the owner's decision).
   script.
 - Inputs: `src/emmykit/llm/`; `old_conversation/` (untracked, the owner's
   material — read, do not commit or edit without being asked).
-- **Next action:** carry out the stage 2 plan on branch
-  `llm-catalogue-and-policy`, starting with its Task 0. The owner was asked
-  on 2026-12-24 how to run it and has not answered yet.
+- **Next action:** the stage 2 plan is being carried out on branch
+  `llm-catalogue-and-policy` with one subagent per task and a review after
+  each (the owner's choice, 2026-12-24). Task state is in the plan's
+  `.tasks.json`; the execution ledger is the git-ignored
+  `.superpowers/sdd/2026-12-24-llm-scores/progress.md`. Next: Task 0.
 
 ## Deferred items
 
@@ -182,8 +184,7 @@ Deferred by the catalogue and policy plan (stages 0 and 1) and its reviews:
 
 ## Open questions
 
-1. How to run the stage 2 plan (in this session with subagents, or in a
-   separate session). Asked of the owner on 2026-12-24.
+None open.
 
 Answered and recorded under "Cross-cutting decisions": what `cleared`
 means (lab and host), how far the public API may change, the approach,
