@@ -115,7 +115,7 @@ from emmykit.llm.policy import (
 )
 from emmykit.llm.refresh import default_cache_dir, load_catalogue, load_scores
 from emmykit.llm.scores import RowScores, ScoreRule, load_rule
-from emmykit.llm.scores_data import Benchmarks, EpochIndex, ScoresData
+from emmykit.llm.scores_data import MIN_METRIC_MODELS, Benchmarks, EpochIndex, ScoresData
 from emmykit.network import is_internet_available
 
 LITELLM_PROVIDER: Final[dict[str, str]] = {"google": "gemini"}  # host id -> LiteLLM provider prefix, where they differ
@@ -345,7 +345,7 @@ class LLMs:
         self._model_info:   Mapping[str, Mapping[str, Any]] = MappingProxyType({})
         self._redirects_warned:                         set[str] = set()  # host ids; see _warn_redirected()
         self._refusals_warned:                          set[str] = set()  # host ids; see _warn_refused()
-        self._benchmarks_warned:                            bool = False  # see _warn_missing_benchmarks()
+        self._metrics_warned:                           set[str] = set()  # see _warn_short_metrics()
         self._temperature_warned:                       set[str] = set()  # model names; see _temperature_args()
         self._litellm_ready:                                bool = False  # True when/if LiteLLM client has been imported
         self._litellm_mod:                            Any | None = None
@@ -1156,21 +1156,22 @@ class LLMs:
                             host_id, outcome, redirect)
             self._refusals_warned.add(host_id)
 
-    def _warn_missing_benchmarks(self, scores: ScoresData, rule: ScoreRule) -> None:
+    def _warn_short_metrics(self, scores: ScoresData, rule: ScoreRule) -> None:
         """
-        Warn, once, that the benchmarks in use were reduced without some that the scoring rule reads.
+        Warn, once per metric, that the benchmarks in use hardly score a metric that the scoring rule reads.
 
         Args:
             scores: The scores in use.
             rule:   The scoring rule.
         """
-        if scores.benchmarks is None or self._benchmarks_warned:
+        if scores.benchmarks is None:  # load_scores() has said so
             return
-        missing = sorted(rule.benchmark_names - scores.benchmarks.names)
-        if missing:
-            logging.warning("The benchmark data in use lacks %s, which the coding skill is read from; "
-                            "`python -m emmykit.llm refresh` fetches it", ", ".join(missing))
-            self._benchmarks_warned = True
+        for metric in rule.code_metrics:
+            count = len(scores.benchmarks.metrics.get(metric, {}))
+            if count < MIN_METRIC_MODELS and metric.label not in self._metrics_warned:
+                logging.warning("The benchmark data in use has only %d scores for %s, so coding skills from it are "
+                                "missing; `python -m emmykit.llm check` explains", count, metric.label)
+                self._metrics_warned.add(metric.label)
 
     def _assert_local_id_kept(self, litellm_mod: Any, name: str, call_args: Mapping[str, Any]) -> None:
         """
@@ -1230,7 +1231,7 @@ class LLMs:
             now       = datetime.now(UTC)
             catalogue = load_catalogue(cache_dir, max_age=cfg.catalogue_max_age, refresh=refresh, now=now)
             scores    = self._scores if self._scores_given else load_scores(
-                cache_dir, max_age=cfg.catalogue_max_age, refresh=refresh, now=now, benchmark_names=rule.benchmark_names)
+                cache_dir, max_age=cfg.catalogue_max_age, refresh=refresh, now=now, code_metrics=rule.code_metrics)
             self._catalogue, self._scores = catalogue, scores  # both or neither
             self._refresh_held_back = hold_back  # if so, load again once a refresh is of use
         policy    = self._policy_in_force(cfg)
@@ -1259,7 +1260,7 @@ class LLMs:
         for name, row in loaded.catalogue.entries.items():
             if row.is_deprecated:
                 logging.warning("Model %s is deprecated; it is a candidate only because it was named", name)
-        self._warn_missing_benchmarks(self._scores or ScoresData(), rule)
+        self._warn_short_metrics(self._scores or ScoresData(), rule)
         self._policy = policy
         self._set_loaded(dict(loaded.catalogue.entries), dict(loaded.catalogue.hosts),
                          dict(loaded.verdicts), endpoints, loaded.scores)

@@ -6,8 +6,10 @@ import json
 import os
 import re
 import socket
+from collections.abc import Collection
 from dataclasses import replace
 from datetime import datetime, timedelta
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -26,11 +28,14 @@ from emmykit.llm.refresh import (
     SNAPSHOT_PATH,
     FetchResult,
     load_scores,
+    refresh_scores,
+    write_scores_snapshots,
 )
 from emmykit.llm.scores import load_rule
 from emmykit.llm.scores_data import (
     BENCHMARKS_URL,
     EPOCH_URL,
+    MetricId,
     ScoresData,
     parse_benchmarks_file,
     parse_epoch_index_file,
@@ -40,9 +45,10 @@ from emmykit.llm.scores_data import (
 from tests._llm_samples import (
     FETCHED,
     epoch_zip_sample,
+    full_models_json_sample,
     models_dev_sample,
-    models_json_sample,
     sample_catalogue,
+    sample_rule,
     sample_scores,
 )
 
@@ -57,6 +63,20 @@ def _isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.delenv("EMMYKIT_LLM_POLICY", raising=False)
     monkeypatch.delenv("EMMYKIT_LLM_REFRESH", raising=False)
     monkeypatch.setenv("EMMYKIT_LLM_CACHE_DIR", str(tmp_path / "default-cache"))
+    # A sample download would be refused beside the bundled snapshots: it is tiny.
+    folder = tmp_path / "sample-snapshots"
+    write_scores_snapshots(
+        folder,
+        now=FETCHED,
+        code_metrics=sample_rule().code_metrics,
+        fetch=_sample_fetch,
+    )
+    paths = {
+        "epoch_snapshot": folder / EPOCH_SNAPSHOT_PATH.name,
+        "benchmarks_snapshot": folder / BENCHMARKS_SNAPSHOT_PATH.name,
+    }
+    monkeypatch.setattr(cli, "load_scores", partial(load_scores, **paths))
+    monkeypatch.setattr(cli, "refresh_scores", partial(refresh_scores, **paths))
 
 
 def _no_fetch(url: str, etag: str | None, timeout: float) -> FetchResult:
@@ -84,7 +104,7 @@ def _score_body(url: str) -> bytes | None:
     if url == EPOCH_URL:
         return epoch_zip_sample()
     if url == BENCHMARKS_URL:
-        return json.dumps(models_json_sample()).encode()
+        return json.dumps(full_models_json_sample()).encode()
     return None
 
 
@@ -546,7 +566,7 @@ def test_check_is_ok_on_the_bundled_snapshot(
         max_age=timedelta(days=1),
         refresh="never",
         now=catalogue.fetched_at,
-        benchmark_names=load_rule().benchmark_names,
+        code_metrics=load_rule().code_metrics,
     )
 
     code = main(
@@ -1127,8 +1147,8 @@ def test_check_reports_a_host_with_no_measured_code_skill(
     ]
 
 
-def _scores(*, names: set[str], fetched_at: datetime) -> ScoresData:
-    """The sample scores, reduced with other names or at another time."""
+def _scores(*, metrics: Collection[MetricId], fetched_at: datetime) -> ScoresData:
+    """The sample scores, reduced with other metrics or at another time."""
     return ScoresData(
         epoch=parse_epoch_index_file(
             reduce_epoch_index(epoch_zip_sample(), fetched_at=fetched_at),
@@ -1136,8 +1156,8 @@ def _scores(*, names: set[str], fetched_at: datetime) -> ScoresData:
         ),
         benchmarks=parse_benchmarks_file(
             reduce_benchmarks(
-                json.dumps(models_json_sample()).encode(),
-                benchmark_names=names,
+                json.dumps(full_models_json_sample()).encode(),
+                code_metrics=metrics,
                 fetched_at=fetched_at,
             ),
             layer="memory",
@@ -1146,18 +1166,19 @@ def _scores(*, names: set[str], fetched_at: datetime) -> ScoresData:
 
 
 def test_check_reports_rule_problems(capsys: pytest.CaptureFixture[str]) -> None:
-    """Fails if a benchmark missing from the data passes the check."""
+    """Fails if a rule metric missing from the data passes the check."""
     code = main(
         ["check"],
         catalogue=sample_catalogue(),
-        scores=_scores(names={"Terminal-Bench"}, fetched_at=FETCHED),
+        scores=_scores(metrics=sample_rule().code_metrics[:1], fetched_at=FETCHED),
         environ=OPENAI_ONLY,
         now=NOW,
     )
 
     assert code == 1
-    assert "scores: benchmark not in the data: DeepSWE; run refresh" in (
-        capsys.readouterr().out.splitlines()
+    assert (
+        "scores: rule metric not in the data: DeepSWE / 1.1 / no variant; run refresh"
+        in capsys.readouterr().out.splitlines()
     )
 
 
@@ -1192,7 +1213,8 @@ def test_check_reports_stale_scores(
         ["check"],
         catalogue=replace(sample_catalogue(), fetched_at=now),
         scores=_scores(
-            names={"Terminal-Bench", "DeepSWE"}, fetched_at=now - timedelta(days=days)
+            metrics=sample_rule().code_metrics,
+            fetched_at=now - timedelta(days=days),
         ),
         environ=OPENAI_ONLY,
         now=now,
@@ -1311,6 +1333,28 @@ def test_refresh_goes_on_after_a_failed_document(
     ]
     assert captured.err.startswith(f"epoch index: refresh failed: {tmp_path}")
     assert len(list(tmp_path.glob("*.json"))) == 2
+
+
+def test_refresh_fails_when_a_download_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Fails if a file the rule cannot read counts as refreshed on an empty cache."""
+
+    def moved(url: str, etag: str | None, timeout: float) -> FetchResult:
+        answer = _sample_fetch(url, etag, timeout)
+        assert answer.body is not None
+        body = answer.body.replace(b'"benchmarks": [', b'"results": [')
+        return replace(answer, body=body)
+
+    code = main(["refresh", "--cache-dir", str(tmp_path)], fetch=moved, now=NOW)
+
+    captured = capsys.readouterr()
+    assert code == 1
+    assert captured.err.startswith(f"benchmarks: refresh failed: {tmp_path}")
+    assert "refused" in captured.err
+    assert f"epoch index: refreshed in {tmp_path}" in captured.out
+    assert "benchmarks" not in captured.out
+    assert not (tmp_path / "benchmarks.json").exists()
 
 
 def test_refresh_snapshot_writes_three_files(

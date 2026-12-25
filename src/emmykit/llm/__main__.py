@@ -52,7 +52,7 @@ from emmykit.llm.scores import (
     load_rule,
     scores_problems,
 )
-from emmykit.llm.scores_data import ScoresData
+from emmykit.llm.scores_data import MetricId, ScoresData
 
 _NOTHING_IN_VIEW = "no main host has credentials; use --all-hosts"
 _SHOW_HEADER = [
@@ -142,14 +142,14 @@ def _parser() -> argparse.ArgumentParser:
 def _refresh(args: argparse.Namespace, fetch: Fetcher, now: datetime) -> int:
     """Run ``refresh`` and return the exit status."""
     try:
-        names = load_rule().benchmark_names
+        code_metrics = load_rule().code_metrics
     except ValueError as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
     if args.snapshot is not None:
-        return _write_snapshots(args.snapshot, names, fetch, now)
+        return _write_snapshots(args.snapshot, code_metrics, fetch, now)
     cache_dir = args.cache_dir or default_cache_dir()
-    failure = "(the download failed or another refresh is running)"
+    failure = "(the download failed or was refused, or another refresh is running)"
     status = 0
     if refresh_cache(cache_dir, now=now, fetch=fetch):
         print(f"refreshed the catalogue in {cache_dir}")
@@ -159,7 +159,7 @@ def _refresh(args: argparse.Namespace, fetch: Fetcher, now: datetime) -> int:
             file=sys.stderr,
         )
         status = 1
-    updated = refresh_scores(cache_dir, now=now, benchmark_names=names, fetch=fetch)
+    updated = refresh_scores(cache_dir, now=now, code_metrics=code_metrics, fetch=fetch)
     for key, label in _SCORES_DOCUMENTS:
         if updated[key]:
             print(f"{label}: refreshed in {cache_dir}")
@@ -173,13 +173,13 @@ def _refresh(args: argparse.Namespace, fetch: Fetcher, now: datetime) -> int:
 
 
 def _write_snapshots(
-    dest: Path, benchmark_names: Collection[str], fetch: Fetcher, now: datetime
+    dest: Path, code_metrics: Collection[MetricId], fetch: Fetcher, now: datetime
 ) -> int:
     """Write the three snapshots and return the exit status.
 
     Args:
         dest: The catalogue snapshot; the scores go into its folder.
-        benchmark_names: The benchmarks whose scores to keep.
+        code_metrics: The metrics that the scoring rule reads.
         fetch: Downloads the documents.
         now: Time to record as the fetch time.
 
@@ -190,7 +190,7 @@ def _write_snapshots(
         write_snapshot(dest, now=now, fetch=fetch)
         print(f"wrote the snapshot {dest}")
         write_scores_snapshots(
-            dest.parent, now=now, benchmark_names=benchmark_names, fetch=fetch
+            dest.parent, now=now, code_metrics=code_metrics, fetch=fetch
         )
     except Exception as error:  # noqa: BLE001 - report any failure
         print(f"snapshot failed: {error}", file=sys.stderr)
@@ -451,7 +451,7 @@ def main(
                 max_age=LLMConfig.catalogue_max_age,
                 refresh=mode,
                 now=now,
-                benchmark_names=rule.benchmark_names,
+                code_metrics=rule.code_metrics,
                 fetch=fetch,
             )
         checking = args.command == "check"

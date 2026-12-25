@@ -335,6 +335,23 @@ def models_json_sample() -> dict[str, Any]:
     }
 
 
+def full_models_json_sample() -> dict[str, Any]:
+    """The ``models.json`` sample with enough models for each rule metric.
+
+    The added scores are placed so that every model of the small sample keeps
+    its percentile: 13 models have a Terminal-Bench score and 9 a DeepSWE one.
+    """
+    added = [
+        *map(_tb, (25.0, 28.0, 35.0, 40.0, 50.0, 55.0, 60.0, 60.0)),
+        *map(_ds, (42.0, 44.0, 46.0, 55.0, 60.0, 65.0)),
+    ]
+    fillers = {
+        f"filler/model-{number}": {"name": f"Filler {number}", "benchmarks": [item]}
+        for number, item in enumerate(added)
+    }
+    return {**models_json_sample(), **fillers}
+
+
 def sample_scores() -> ScoresData:
     """Both scores documents, reduced and parsed, as an in-memory copy."""
     return ScoresData(
@@ -343,8 +360,8 @@ def sample_scores() -> ScoresData:
         ),
         benchmarks=parse_benchmarks_file(
             reduce_benchmarks(
-                json.dumps(models_json_sample()).encode(),
-                benchmark_names={"Terminal-Bench", "DeepSWE"},
+                json.dumps(full_models_json_sample()).encode(),
+                code_metrics=sample_rule().code_metrics,
                 fetched_at=FETCHED,
             ),
             layer="memory",

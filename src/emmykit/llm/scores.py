@@ -17,11 +17,9 @@ from pathlib import Path
 from typing import Any, Final
 
 from .catalogue import CatalogueEntry
-from .scores_data import LabEntry, MetricId, ScoresData
+from .scores_data import MIN_METRIC_MODELS, LabEntry, MetricId, ScoresData
 
 RULE_PATH: Final = Path(__file__).parent / "data" / "scores_rule.toml"
-# Models a newer version of a rule metric must score before it is reported.
-MIN_NEWER_VERSION_MODELS: Final = 8
 
 _LATEST: Final = " (latest)"
 _METRIC_KEYS: Final = ("name", "version", "variant", "dataset")
@@ -47,11 +45,6 @@ class ScoreRule:
     code_metrics: tuple[MetricId, ...]
     general_aliases: Mapping[str, str]
     source: str
-
-    @property
-    def benchmark_names(self) -> frozenset[str]:
-        """The benchmarks the rule reads."""
-        return frozenset(metric.name for metric in self.code_metrics)
 
 
 @dataclass(frozen=True)
@@ -390,7 +383,7 @@ def _version(text: str | None) -> tuple[int, ...] | None:
 
 def _newer_version(
     metric: MetricId,
-    metrics: Mapping[MetricId, Mapping[str, float]],
+    counts: Mapping[MetricId, int],
     min_models: int,
 ) -> str | None:
     """Describe the highest well-covered version above a rule metric's."""
@@ -398,13 +391,13 @@ def _newer_version(
     if current is None:
         return None
     newer = [
-        (version, other.label, len(scores))
-        for other, scores in metrics.items()
+        (version, other.label, count)
+        for other, count in counts.items()
         if (other.name, other.variant, other.dataset)
         == (metric.name, metric.variant, metric.dataset)
         and (version := _version(other.version)) is not None
         and version > current
-        and len(scores) >= min_models
+        and count >= min_models
     ]
     if not newer:
         return None
@@ -416,15 +409,15 @@ def scores_problems(
     data: ScoresData,
     rule: ScoreRule,
     *,
-    min_models: int = MIN_NEWER_VERSION_MODELS,
+    min_models: int = MIN_METRIC_MODELS,
 ) -> list[str]:
     """Say what keeps the rule from reading the data as it was meant to.
 
     Args:
         data: The scores documents.
         rule: The scoring rule.
-        min_models: How many models a newer version of a rule metric must score
-            to be reported.
+        min_models: How many models a rule metric must score not to be
+            reported, and a newer version of one must score to be reported.
 
     Returns:
         One line per problem; empty when there is none.
@@ -447,21 +440,22 @@ def scores_problems(
             if normalize_name(target) not in names
         ]
     if data.benchmarks is not None:
-        known = data.benchmarks.names
         metrics = data.benchmarks.metrics
         problems += [
-            f"benchmark not in the data: {name}; run refresh"
-            for name in dict.fromkeys(m.name for m in rule.code_metrics)
-            if name not in known
+            f"rule metric not in the data: {metric.label}; run refresh"
+            for metric in rule.code_metrics
+            if metric not in metrics
         ]
         problems += [
-            f"metric has fewer than 2 scores: {metric.label}"
+            f"metric has fewer than {min_models} scores: {metric.label}"
             for metric in rule.code_metrics
-            if metric.name in known and len(metrics.get(metric, {})) < 2
+            if metric in metrics and len(metrics[metric]) < min_models
         ]
+        counts = {metric: len(scores) for metric, scores in metrics.items()}
+        counts.update(data.benchmarks.counts)
         problems += [
             line
             for metric in rule.code_metrics
-            if (line := _newer_version(metric, metrics, min_models)) is not None
+            if (line := _newer_version(metric, counts, min_models)) is not None
         ]
     return problems

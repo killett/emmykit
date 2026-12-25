@@ -3,11 +3,13 @@
 Two public downloads say how skilled a model is: Epoch AI's archive, which holds
 one index value per model, and models.dev's ``models.json``, which lists
 benchmark scores for each lab's models. Each is reduced here to a small file
-format (version 1), then validated and parsed. A download or file that is not
-fit to be used raises ``ScoresDataError``.
+format, then validated and parsed. A download or file that is not fit to be used
+raises ``ScoresDataError``.
 
-Benchmark scores first published by a site that does not allow redistribution
-(``EXCLUDED_SOURCES``), or with no stated source, are never stored.
+Of the benchmarks, only the metrics that the scoring rule reads keep their
+scores; the other metrics of the same benchmarks keep a count. Scores whose
+stated source mentions a site that does not allow redistribution
+(``EXCLUDED_SOURCES``), or with no stated source, are neither stored nor counted.
 """
 
 from __future__ import annotations
@@ -18,7 +20,7 @@ import json
 import sys
 import zipfile
 from collections.abc import Collection, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Final
 from urllib.parse import urlsplit
@@ -31,7 +33,10 @@ EXCLUDED_SOURCES: Final = (
     "artificialanalysis.ai",
     "openrouter.ai",
 )  # no redistribution
-FILE_FORMAT: Final = 1
+EPOCH_FORMAT: Final = 1
+BENCHMARKS_FORMAT: Final = 2
+# With fewer scored models, a benchmark metric is not fit to rank by.
+MIN_METRIC_MODELS: Final = 8
 
 
 class ScoresDataError(ValueError):
@@ -106,15 +111,16 @@ class Benchmarks:
 
     Attributes:
         entries: Every entry, by key.
-        metrics: For each metric, raw score by entry key.
-        names: The benchmark names the file was reduced with.
+        metrics: For each rule metric the file was reduced with, raw score by
+            entry key. A metric that nothing scores is there, and empty.
+        counts: How many models each other metric of the same benchmarks scores.
         fetched_at: When the download was made, if known.
         layer: Where this copy came from.
     """
 
     entries: Mapping[str, LabEntry]
     metrics: Mapping[MetricId, Mapping[str, float]]
-    names: frozenset[str]
+    counts: Mapping[MetricId, int] = field(default_factory=dict)
     fetched_at: datetime | None = None
     layer: str = "memory"
 
@@ -142,11 +148,9 @@ def _text(value: object) -> str | None:
     return value if isinstance(value, str) else None
 
 
-def _texts(value: object) -> list[str]:
-    """Return the strings in ``value`` if it is a list, else none."""
-    if not isinstance(value, list):
-        return []
-    return [item for item in value if isinstance(item, str)]
+def _mappings(value: object) -> list[Mapping[str, Any]]:
+    """Return the items of ``value`` as mappings if it is a list, else none."""
+    return [_mapping(item) for item in value] if isinstance(value, list) else []
 
 
 def _number(value: object) -> float | None:
@@ -168,11 +172,11 @@ def _parse_time(value: object) -> datetime | None:
 
 
 def _file(
-    source: str, fetched_at: datetime, etag: str | None, **content: Any
+    version: int, source: str, fetched_at: datetime, etag: str | None, **content: Any
 ) -> dict[str, Any]:
     """Build a scores file: the common header followed by ``content``."""
     return {
-        "format": FILE_FORMAT,
+        "format": version,
         "source": source,
         "fetched_at": fetched_at.isoformat(),
         "etag": etag,
@@ -222,8 +226,8 @@ def reduce_epoch_index(
         etag: The entity tag it was served with.
 
     Returns:
-        A JSON-serialisable mapping in format version ``FILE_FORMAT``. A row with
-        a blank name or without a finite index value is left out.
+        A JSON-serialisable mapping in format ``EPOCH_FORMAT``. A row with a
+        blank name or without a finite index value is left out.
 
     Raises:
         ScoresDataError: The archive or its table cannot be read, the table lacks
@@ -250,20 +254,21 @@ def reduce_epoch_index(
         raise ScoresDataError(f"Epoch's table cannot be read: {error}") from error
     if not scores:
         raise ScoresDataError("Epoch's table has no usable row")
-    return _file(EPOCH_URL, fetched_at, etag, scores=scores)
+    return _file(EPOCH_FORMAT, EPOCH_URL, fetched_at, etag, scores=scores)
 
 
-def _check_format(data: Mapping[str, Any]) -> None:
+def _check_format(data: Mapping[str, Any], expected: int) -> None:
     """Reject a scores file of another format.
 
     Args:
         data: The file.
+        expected: The format this version reads.
 
     Raises:
-        ScoresDataError: The format is not ``FILE_FORMAT``.
+        ScoresDataError: The format is not ``expected``.
     """
     version = data.get("format")
-    if version != FILE_FORMAT:
+    if version != expected:
         raise ScoresDataError(f"Unsupported scores file format: {version!r}")
 
 
@@ -318,11 +323,11 @@ def validate_epoch_index_file(
         previous: The file it would replace, if any.
 
     Raises:
-        ScoresDataError: The format is not ``FILE_FORMAT``, ``scores`` is not a
+        ScoresDataError: The format is not ``EPOCH_FORMAT``, ``scores`` is not a
             mapping of at least two names to finite numbers, or it has fewer than
             half as many names as ``previous``.
     """
-    _check_format(data)
+    _check_format(data, EPOCH_FORMAT)
     scores = data.get("scores")
     if not isinstance(scores, Mapping):
         raise ScoresDataError("Epoch index 'scores' is not a mapping")
@@ -354,21 +359,23 @@ def parse_epoch_index_file(data: Mapping[str, Any], *, layer: str) -> EpochIndex
 
 
 def _redistributable(source: object) -> bool:
-    """Say whether ``source`` is a URL on a site that is not excluded."""
+    """Say whether ``source`` is a URL that mentions no excluded site."""
+    if not isinstance(source, str):
+        return False
     try:
-        host = urlsplit(source).hostname if isinstance(source, str) else None
+        host = urlsplit(source).hostname
     except ValueError:
         return False
-    if not host:
-        return False
-    host = host.rstrip(".")
-    return not any(
-        host == site or host.endswith(f".{site}") for site in EXCLUDED_SOURCES
-    )
+    # Anywhere in the text, so that an archived copy of a page is excluded too.
+    text = source.lower()
+    return bool(host) and not any(site in text for site in EXCLUDED_SOURCES)
 
 
-def _metric_of(fields: Mapping[str, Any], name: str) -> MetricId | None:
+def _metric_of(fields: Mapping[str, Any]) -> MetricId | None:
     """Return the metric of an item, or ``None`` if a part of it is unreadable."""
+    name = _text(fields.get("name"))
+    if name is None:
+        return None
     parts = [fields.get(key) for key in ("version", "variant", "dataset")]
     # Reading a non-string as absent would mix it up with "no version".
     if not all(part is None or isinstance(part, str) for part in parts):
@@ -376,10 +383,20 @@ def _metric_of(fields: Mapping[str, Any], name: str) -> MetricId | None:
     return MetricId(name, *parts)
 
 
+def _metric_fields(metric: MetricId) -> dict[str, str | None]:
+    """Return a metric as the file states it; ``_metric_of`` reads it back."""
+    return {
+        "name": metric.name,
+        "version": metric.version,
+        "variant": metric.variant,
+        "dataset": metric.dataset,
+    }
+
+
 def reduce_benchmarks(
     body: bytes,
     *,
-    benchmark_names: Collection[str],
+    code_metrics: Collection[MetricId],
     fetched_at: datetime,
     etag: str | None = None,
 ) -> dict[str, Any]:
@@ -387,14 +404,16 @@ def reduce_benchmarks(
 
     Args:
         body: The document as downloaded.
-        benchmark_names: The benchmarks whose scores to keep.
+        code_metrics: The metrics that the scoring rule reads.
         fetched_at: When it was fetched.
         etag: The entity tag it was served with.
 
     Returns:
-        A JSON-serialisable mapping in format version ``FILE_FORMAT``. Every
-        named entry is kept. Of several items of one metric for one model the
-        highest score is kept; ``excluded`` counts the items of the named
+        A JSON-serialisable mapping in format ``BENCHMARKS_FORMAT``. Every
+        entry with a name is kept. ``metrics`` lists each rule metric, scored
+        or not, with its scores: of several for one model, the highest.
+        ``other_metrics`` lists the other metrics of the same benchmarks with
+        the number of models they score. ``excluded`` counts the items of these
         benchmarks that could not be used.
 
     Raises:
@@ -407,7 +426,8 @@ def reduce_benchmarks(
     if not isinstance(document, Mapping):
         raise ScoresDataError("models.json is not a JSON object")
     entries: dict[str, dict[str, str | None]] = {}
-    metrics: dict[MetricId, dict[str, float]] = {}
+    names = {metric.name for metric in code_metrics}
+    metrics: dict[MetricId, dict[str, float]] = {metric: {} for metric in code_metrics}
     excluded = 0
     for key, entry in document.items():
         fields = _mapping(entry)
@@ -422,10 +442,10 @@ def reduce_benchmarks(
         items = fields.get("benchmarks")
         for item in map(_mapping, items if isinstance(items, list) else ()):
             benchmark = _text(item.get("name"))
-            if benchmark is None or benchmark not in benchmark_names:
+            if benchmark is None or benchmark not in names:
                 continue
             score = _number(item.get("score"))
-            metric = _metric_of(item, benchmark)
+            metric = _metric_of(item)
             if (
                 score is None
                 or metric is None
@@ -435,53 +455,90 @@ def reduce_benchmarks(
                 continue
             scores = metrics.setdefault(metric, {})
             scores[key] = max(score, scores.get(key, score))
+    ordered = sorted(metrics, key=lambda metric: metric.label)
     return _file(
+        BENCHMARKS_FORMAT,
         BENCHMARKS_URL,
         fetched_at,
         etag,
-        benchmark_names=sorted(benchmark_names),
         excluded=excluded,
         entries=entries,
         metrics=[
-            {
-                "name": metric.name,
-                "version": metric.version,
-                "variant": metric.variant,
-                "dataset": metric.dataset,
-                "scores": metrics[metric],
-            }
-            for metric in sorted(metrics, key=lambda metric: metric.label)
+            {**_metric_fields(metric), "scores": metrics[metric]}
+            for metric in ordered
+            if metric in code_metrics
+        ],
+        other_metrics=[
+            {**_metric_fields(metric), "count": len(metrics[metric])}
+            for metric in ordered
+            if metric not in code_metrics
         ],
     )
 
 
-def _score_count(data: Mapping[str, Any]) -> int:
-    """Count the scores over all metrics of a benchmarks file."""
-    metrics = data.get("metrics")
-    return sum(
-        len(_mapping(_mapping(metric).get("scores")))
-        for metric in (metrics if isinstance(metrics, list) else ())
-    )
+def _rule_counts(data: Mapping[str, Any]) -> dict[MetricId, int]:
+    """Count the scores of each rule metric of a benchmarks file."""
+    return {
+        metric: len(_mapping(fields.get("scores")))
+        for fields in _mappings(data.get("metrics"))
+        if (metric := _metric_of(fields)) is not None
+    }
 
 
-def _check_scores_kept(
-    data: Mapping[str, Any], previous: Mapping[str, Any] | None
-) -> None:
+def _other_counts(data: Mapping[str, Any]) -> dict[MetricId, int]:
+    """Read how many models each other metric of a benchmarks file scores."""
+    return {
+        metric: count
+        for fields in _mappings(data.get("other_metrics"))
+        if (metric := _metric_of(fields)) is not None
+        and (count := _count(fields.get("count"))) is not None
+    }
+
+
+def _count(value: object) -> int | None:
+    """Return ``value`` if it is an integer from zero up."""
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        return None
+    return value
+
+
+def _check_rule_metrics(data: Mapping[str, Any], previous: Mapping[str, Any]) -> None:
+    """Reject a benchmarks file that the rule can no longer read.
+
+    Args:
+        data: The new file.
+        previous: The file in use.
+
+    Raises:
+        ScoresDataError: A rule metric has fewer than ``MIN_METRIC_MODELS``
+            scores, and that many or more in ``previous``.
+    """
+    before = _rule_counts(previous)
+    for metric, count in _rule_counts(data).items():
+        if count < MIN_METRIC_MODELS <= before.get(metric, 0):
+            raise ScoresDataError(
+                f"Benchmark metric {metric.label} has {count} scores, and "
+                f"{before[metric]} in the copy in use"
+            )
+
+
+def _check_scores_kept(data: Mapping[str, Any], previous: Mapping[str, Any]) -> None:
     """Reject a benchmarks file that has lost its scores.
 
     Args:
         data: The new file.
-        previous: The file in use, if any. It is compared only if it was reduced
-            with the same benchmark names.
+        previous: The file in use. It is compared only if it was reduced with
+            the same rule metrics.
 
     Raises:
-        ScoresDataError: There are fewer than half as many scores as before.
+        ScoresDataError: There are fewer than half as many scores as before,
+            those that are only counted included.
     """
-    if previous is None or set(_texts(data.get("benchmark_names"))) != set(
-        _texts(previous.get("benchmark_names"))
-    ):
+    rule, rule_before = _rule_counts(data), _rule_counts(previous)
+    if rule.keys() != rule_before.keys():
         return
-    count, before = _score_count(data), _score_count(previous)
+    count = sum(rule.values()) + sum(_other_counts(data).values())
+    before = sum(rule_before.values()) + sum(_other_counts(previous).values())
     if count * 2 < before:
         raise ScoresDataError(
             f"Scores file has {count} scores, under half of the previous {before}"
@@ -489,36 +546,49 @@ def _check_scores_kept(
 
 
 def validate_benchmarks_file(
-    data: Mapping[str, Any], *, previous: Mapping[str, Any] | None = None
+    data: Mapping[str, Any],
+    *,
+    previous: Mapping[str, Any] | None = None,
+    outdated: bool = False,
 ) -> None:
     """Check that a benchmarks file is fit to replace the one in use.
 
     Args:
         data: The file to check.
         previous: The file it would replace, if any.
+        outdated: ``previous`` is so old that a much smaller file may replace
+            it. One that the rule cannot read still may not.
 
     Raises:
-        ScoresDataError: The format is not ``FILE_FORMAT``, ``entries`` is not a
-            mapping or is empty, ``metrics`` is not a list of named metrics with
-            finite scores, there are fewer than half as many entries as in
-            ``previous``, or ``previous`` was reduced with the same benchmark
-            names and there are fewer than half as many scores over all metrics.
+        ScoresDataError: The format is not ``BENCHMARKS_FORMAT``, ``entries`` is
+            not a mapping or is empty, ``metrics`` is not a list of metrics with
+            finite scores or ``other_metrics`` one of metrics with counts. Or a
+            rule metric has fewer than ``MIN_METRIC_MODELS`` scores but not in
+            ``previous``. Or, unless ``outdated``, there are fewer than half as
+            many entries as in ``previous``, or it was reduced with the same
+            rule metrics and there are fewer than half as many scores in all.
     """
-    _check_format(data)
+    _check_format(data, BENCHMARKS_FORMAT)
     entries = data.get("entries")
     if not isinstance(entries, Mapping) or not entries:
         raise ScoresDataError("Benchmarks 'entries' is empty or not a mapping")
-    metrics = data.get("metrics")
-    if not isinstance(metrics, list):
-        raise ScoresDataError("Benchmarks 'metrics' is not a list")
-    for metric in metrics:
-        name = _text(_mapping(metric).get("name"))
-        scores = _mapping(metric).get("scores")
-        if name is None or not isinstance(scores, Mapping):
-            raise ScoresDataError(f"Benchmarks has a malformed metric: {metric!r}")
-        _check_scores(scores, f"Benchmark {name!r}")
-    _check_size(data, previous, "entries", "entries")
-    _check_scores_kept(data, previous)
+    for key in ("metrics", "other_metrics"):
+        if not isinstance(data.get(key), list):
+            raise ScoresDataError(f"Benchmarks {key!r} is not a list")
+    for fields in _mappings(data["metrics"]):
+        metric, scores = _metric_of(fields), fields.get("scores")
+        if metric is None or not isinstance(scores, Mapping):
+            raise ScoresDataError(f"Benchmarks has a malformed metric: {fields!r}")
+        _check_scores(scores, f"Benchmark {metric.name!r}")
+    for fields in _mappings(data["other_metrics"]):
+        if _metric_of(fields) is None or _count(fields.get("count")) is None:
+            raise ScoresDataError(f"Benchmarks has a malformed metric: {fields!r}")
+    if previous is None:
+        return
+    _check_rule_metrics(data, previous)
+    if not outdated:
+        _check_size(data, previous, "entries", "entries")
+        _check_scores_kept(data, previous)
 
 
 def parse_benchmarks_file(data: Mapping[str, Any], *, layer: str) -> Benchmarks:
@@ -541,19 +611,18 @@ def parse_benchmarks_file(data: Mapping[str, Any], *, layer: str) -> Benchmarks:
             release_date=_text(fields.get("release_date")),
         )
     metrics: dict[MetricId, Mapping[str, float]] = {}
-    for metric in map(_mapping, data.get("metrics") or ()):
-        name = _text(metric.get("name"))
-        identifier = None if name is None else _metric_of(metric, name)
-        if identifier is not None:
-            metrics[identifier] = {
+    for item in _mappings(data.get("metrics")):
+        metric = _metric_of(item)
+        if metric is not None:
+            metrics[metric] = {
                 key: score
-                for key, value in _mapping(metric.get("scores")).items()
+                for key, value in _mapping(item.get("scores")).items()
                 if (score := _number(value)) is not None
             }
     return Benchmarks(
         entries=entries,
         metrics=metrics,
-        names=frozenset(_texts(data.get("benchmark_names"))),
+        counts=_other_counts(data),
         fetched_at=_parse_time(data.get("fetched_at")),
         layer=layer,
     )

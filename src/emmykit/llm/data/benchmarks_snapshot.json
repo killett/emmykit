@@ -1,12 +1,8 @@
 {
- "format": 1,
+ "format": 2,
  "source": "https://models.dev/models.json",
  "fetched_at": "2026-12-24T16:10:00+00:00",
  "etag": null,
- "benchmark_names": [
-  "DeepSWE",
-  "Terminal-Bench"
- ],
  "excluded": 14,
  "entries": {
   "microsoft/phi-4": {
@@ -3693,186 +3689,6 @@
  "metrics": [
   {
    "name": "DeepSWE",
-   "version": "1.0",
-   "variant": null,
-   "dataset": null,
-   "scores": {
-    "xai/grok-4.5": 62.0
-   }
-  },
-  {
-   "name": "DeepSWE",
-   "version": "1.1",
-   "variant": "BF16",
-   "dataset": null,
-   "scores": {
-    "reflection/beam-1.0-501b-a23b": 43.3
-   }
-  },
-  {
-   "name": "DeepSWE",
-   "version": "1.1",
-   "variant": "Mercor APEX",
-   "dataset": null,
-   "scores": {
-    "alibaba/qwen3.5-397b-a17b": 0.0,
-    "deepseek/deepseek-v3.2": 0.6,
-    "zhipuai/glm-5.1": 18.9,
-    "zhipuai/glm-5": 2.1
-   }
-  },
-  {
-   "name": "DeepSWE",
-   "version": "1.1",
-   "variant": "Mercor APEX; high effort",
-   "dataset": null,
-   "scores": {
-    "minimax/MiniMax-M2.7": 0.0,
-    "minimax/MiniMax-M3": 9.1,
-    "thinkingmachines/inkling": 5.0,
-    "moonshotai/kimi-k2-thinking": 0.0,
-    "openai/gpt-oss-120b": 0.0
-   }
-  },
-  {
-   "name": "DeepSWE",
-   "version": "1.1",
-   "variant": "Mercor APEX; max effort",
-   "dataset": null,
-   "scores": {
-    "deepseek/deepseek-v4-pro-0813": 56.3,
-    "anthropic/claude-opus-4-7": 49.3,
-    "anthropic/claude-opus-4-6": 31.9,
-    "anthropic/claude-haiku-5-5": 59.9
-   }
-  },
-  {
-   "name": "DeepSWE",
-   "version": "1.1",
-   "variant": "MiMo-V2.5 Pro comparison column",
-   "dataset": null,
-   "scores": {
-    "xiaomi/mimo-v2.5-pro": 19.0
-   }
-  },
-  {
-   "name": "DeepSWE",
-   "version": "1.1",
-   "variant": "MiMo-V2.6 Pro comparison column",
-   "dataset": null,
-   "scores": {
-    "xiaomi/mimo-v2.6-pro": 71.9
-   }
-  },
-  {
-   "name": "DeepSWE",
-   "version": "1.1",
-   "variant": "high effort",
-   "dataset": null,
-   "scores": {
-    "minimax/MiniMax-M3.1-Flash": 68.1,
-    "google/gemini-3.5-flash": 36.1,
-    "google/gemini-3.1-pro-preview": 11.7,
-    "stepfun/step-5-preview": 67.7,
-    "anthropic/claude-sonnet-4-6": 29.9,
-    "xai/grok-4.7": 71.0,
-    "xai/grok-4.6": 65.2
-   }
-  },
-  {
-   "name": "DeepSWE",
-   "version": "1.1",
-   "variant": "high reasoning",
-   "dataset": null,
-   "scores": {
-    "google/gemini-3.6-flash": 49.0
-   }
-  },
-  {
-   "name": "DeepSWE",
-   "version": "1.1",
-   "variant": "high thinking",
-   "dataset": null,
-   "scores": {
-    "google/gemini-3.8-flash": 73.7
-   }
-  },
-  {
-   "name": "DeepSWE",
-   "version": "1.1",
-   "variant": "highest available reasoning effort",
-   "dataset": null,
-   "scores": {
-    "tencent/hy4-flash": 64.6,
-    "tencent/hy4-preview": 64.3,
-    "tencent/hy4": 74.9
-   }
-  },
-  {
-   "name": "DeepSWE",
-   "version": "1.1",
-   "variant": "max effort",
-   "dataset": null,
-   "scores": {
-    "moonshotai/kimi-k3.1-pro": 75.5,
-    "moonshotai/kimi-k3": 67.5,
-    "prime-intellect/intellect-4": 58.0,
-    "meta/muse-wonder-1.0": 78.8,
-    "meta/muse-spark-1.3": 75.4,
-    "meta/muse-wonder-full": 79.0,
-    "openai/gpt-6-sol": 68.8,
-    "openai/gpt-6.1-sol": 71.9,
-    "openai/gpt-6-luna": 66.6,
-    "deepseek/deepseek-v4-pro": 62.8,
-    "deepseek/deepseek-v4-flash": 53.3,
-    "zhipuai/glm-5.3-flash": 63.4,
-    "zhipuai/glm-5.2": 43.8,
-    "anthropic/claude-sonnet-5": 53.8,
-    "anthropic/claude-opus-4-8": 59.0
-   }
-  },
-  {
-   "name": "DeepSWE",
-   "version": "1.1",
-   "variant": "max effort, 512K context",
-   "dataset": null,
-   "scores": {
-    "minimax/MiniMax-M3.1-Flash": 73.7
-   }
-  },
-  {
-   "name": "DeepSWE",
-   "version": "1.1",
-   "variant": "max effort; 6h timeout; 400K context",
-   "dataset": null,
-   "scores": {
-    "zhipuai/glm-5.3": 66.9
-   }
-  },
-  {
-   "name": "DeepSWE",
-   "version": "1.1",
-   "variant": "max effort; average of five trials",
-   "dataset": null,
-   "scores": {
-    "anthropic/claude-opus-5-5": 74.2,
-    "anthropic/claude-sonnet-5-5": 71.0,
-    "anthropic/claude-fable-5-1": 67.4,
-    "anthropic/claude-fable-5-2": 74.3
-   }
-  },
-  {
-   "name": "DeepSWE",
-   "version": "1.1",
-   "variant": "max effort; no subagents; 3 runs",
-   "dataset": null,
-   "scores": {
-    "microsoft/mai-code-2": 73.2,
-    "microsoft/mai-code-2-flash": 59.9
-   }
-  },
-  {
-   "name": "DeepSWE",
    "version": "1.1",
    "variant": null,
    "dataset": null,
@@ -3901,600 +3717,6 @@
     "deepseek/deepseek-v4.1-flash-1017": 77.0,
     "anthropic/claude-opus-5": 68.8,
     "xai/grok-4.5": 53.0
-   }
-  },
-  {
-   "name": "DeepSWE",
-   "version": "1.1",
-   "variant": "reasoning_effort=100",
-   "dataset": null,
-   "scores": {
-    "deepseek/deepseek-v4.1-flash": 74.2
-   }
-  },
-  {
-   "name": "DeepSWE",
-   "version": "1.1",
-   "variant": "thinking enabled, 1M context, mean of 3 runs",
-   "dataset": null,
-   "scores": {
-    "meituan/longcat-2.5": 64.6
-   }
-  },
-  {
-   "name": "DeepSWE",
-   "version": "1.1",
-   "variant": "xhigh",
-   "dataset": null,
-   "scores": {
-    "alibaba/qwen3.8-max-preview": 56.6
-   }
-  },
-  {
-   "name": "DeepSWE",
-   "version": "1.1",
-   "variant": "xhigh effort",
-   "dataset": null,
-   "scores": {
-    "minimax/MiniMax-M3.1-Flash": 72.1,
-    "meta/muse-spark-open": 60.0,
-    "meta/muse-glimmer-1.5": 74.1,
-    "meta/muse-spark-1.2": 59.3,
-    "openai/gpt-5.5": 67.0,
-    "openai/gpt-5.4": 51.8,
-    "anthropic/claude-fable-5": 69.9
-   }
-  },
-  {
-   "name": "DeepSWE",
-   "version": null,
-   "variant": "BF16; offline",
-   "dataset": null,
-   "scores": {
-    "nvidia/nemotron-3.5-super-vl-120b-a12b": 24.65
-   }
-  },
-  {
-   "name": "DeepSWE",
-   "version": null,
-   "variant": "high effort",
-   "dataset": null,
-   "scores": {
-    "sakana/fugu-max-v2": 85.0
-   }
-  },
-  {
-   "name": "DeepSWE",
-   "version": null,
-   "variant": "highest reasoning effort; 2h timeout",
-   "dataset": null,
-   "scores": {
-    "tencent/hy3": 28.0
-   }
-  },
-  {
-   "name": "DeepSWE",
-   "version": null,
-   "variant": "max effort",
-   "dataset": null,
-   "scores": {
-    "deepseek/deepseek-v4-flash-0731": 54.4,
-    "deepseek/deepseek-v4-flash-vision-exp": 59.3,
-    "deepseek/deepseek-v4-pro-0813": 62.7
-   }
-  },
-  {
-   "name": "DeepSWE",
-   "version": null,
-   "variant": null,
-   "dataset": null,
-   "scores": {
-    "inclusionai/ling-3.2-air": 42.48,
-    "inclusionai/ling-3.2-flash": 72.1,
-    "subquadratic/subq-savant-1.4": 66.4,
-    "zhipuai/glm-5.2": 46.2,
-    "stepfun/step-5": 74.8,
-    "stepfun/step-5-preview": 62.0
-   }
-  },
-  {
-   "name": "Terminal-Bench",
-   "version": "2.0",
-   "variant": null,
-   "dataset": null,
-   "scores": {
-    "microsoft/mai-code-1-flash": 54.8,
-    "poolside/laguna-xs-2.1": 37.5,
-    "xiaomi/mimo-v2.5": 65.8,
-    "openai/gpt-5.5": 82.7,
-    "openai/gpt-5.4": 75.1,
-    "alibaba/qwen3.7-max": 69.7
-   }
-  },
-  {
-   "name": "Terminal-Bench",
-   "version": "2.0",
-   "variant": "preview checkpoint; max effort",
-   "dataset": null,
-   "scores": {
-    "deepseek/deepseek-v4-pro": 67.9,
-    "deepseek/deepseek-v4-flash": 56.9
-   }
-  },
-  {
-   "name": "Terminal-Bench",
-   "version": "2.0",
-   "variant": "reasoning effort xhigh",
-   "dataset": null,
-   "scores": {
-    "openai/gpt-5.4-nano": 46.3,
-    "openai/gpt-5.4-mini": 60.0
-   }
-  },
-  {
-   "name": "Terminal-Bench",
-   "version": "2.1",
-   "variant": "5h timeout",
-   "dataset": null,
-   "scores": {
-    "alibaba/qwen3.8-max": 86.6
-   }
-  },
-  {
-   "name": "Terminal-Bench",
-   "version": "2.1",
-   "variant": "BF16",
-   "dataset": null,
-   "scores": {
-    "reflection/beam-1.0-501b-a23b": 80.1
-   }
-  },
-  {
-   "name": "Terminal-Bench",
-   "version": "2.1",
-   "variant": "BF16",
-   "dataset": "89 tasks",
-   "scores": {
-    "nvidia/nemotron-3.5-lightning": 29.7
-   }
-  },
-  {
-   "name": "Terminal-Bench",
-   "version": "2.1",
-   "variant": "BF16; 3 repeats",
-   "dataset": "89 tasks",
-   "scores": {
-    "nvidia/nemotron-3.5-super-vl-120b-a12b": 61.8
-   }
-  },
-  {
-   "name": "Terminal-Bench",
-   "version": "2.1",
-   "variant": "BF16; 8 runs; 3h timeout",
-   "dataset": null,
-   "scores": {
-    "nvidia/nemotron-3.5-super-vl-120b-a12b": 60.67
-   }
-  },
-  {
-   "name": "Terminal-Bench",
-   "version": "2.1",
-   "variant": "BF16; reasoning",
-   "dataset": null,
-   "scores": {
-    "nvidia/nemotron-3.5-lightning": 24.58
-   }
-  },
-  {
-   "name": "Terminal-Bench",
-   "version": "2.1",
-   "variant": "MiMo-V2.5 Pro comparison column",
-   "dataset": null,
-   "scores": {
-    "xiaomi/mimo-v2.5-pro": 65.2
-   }
-  },
-  {
-   "name": "Terminal-Bench",
-   "version": "2.1",
-   "variant": "MiMo-V2.6 Pro comparison column",
-   "dataset": null,
-   "scores": {
-    "xiaomi/mimo-v2.6-pro": 89.9
-   }
-  },
-  {
-   "name": "Terminal-Bench",
-   "version": "2.1",
-   "variant": "high effort",
-   "dataset": null,
-   "scores": {
-    "google/gemini-3-pro-preview": 73.93,
-    "openai/gpt-6-astra": 87.42,
-    "stepfun/step-5-preview": 85.0
-   }
-  },
-  {
-   "name": "Terminal-Bench",
-   "version": "2.1",
-   "variant": "highest available reasoning effort, 500 turns, 12 hours",
-   "dataset": null,
-   "scores": {
-    "tencent/hy4-preview": 85.4
-   }
-  },
-  {
-   "name": "Terminal-Bench",
-   "version": "2.1",
-   "variant": "highest reasoning effort; 4h timeout; 500 episodes",
-   "dataset": null,
-   "scores": {
-    "tencent/hy3": 71.7
-   }
-  },
-  {
-   "name": "Terminal-Bench",
-   "version": "2.1",
-   "variant": "max",
-   "dataset": null,
-   "scores": {
-    "deepseek/deepseek-v4-flash-0731": 82.7
-   }
-  },
-  {
-   "name": "Terminal-Bench",
-   "version": "2.1",
-   "variant": "max effort",
-   "dataset": null,
-   "scores": {
-    "moonshotai/kimi-k3": 88.3,
-    "prime-intellect/intellect-4": 81.0,
-    "meta/muse-spark-1.3": 88.8,
-    "deepseek/deepseek-v4-flash-vision-exp": 83.9,
-    "deepseek/deepseek-v4-pro-0813": 87.9,
-    "zhipuai/glm-5.3-flash": 84.3,
-    "zhipuai/glm-5.3": 88.2
-   }
-  },
-  {
-   "name": "Terminal-Bench",
-   "version": "2.1",
-   "variant": "max effort; no subagents; 3 runs",
-   "dataset": null,
-   "scores": {
-    "microsoft/mai-code-2": 84.6,
-    "microsoft/mai-code-2-flash": 78.3
-   }
-  },
-  {
-   "name": "Terminal-Bench",
-   "version": "2.1",
-   "variant": null,
-   "dataset": null,
-   "scores": {
-    "minimax/MiniMax-M2.7": 51.1,
-    "minimax/MiniMax-M3": 66.0,
-    "google/gemini-3.5-flash": 76.2,
-    "google/gemini-3.5-flash-lite": 54.0,
-    "google/gemini-3.1-pro-preview": 70.3,
-    "google/gemini-3.8-flash": 89.4,
-    "google/gemini-3.6-flash": 78.0,
-    "google/gemini-3.7-flash": 85.8,
-    "meta/muse-spark-1.1": 80.0,
-    "fireworks/ember-1": 82.0,
-    "xiaomi/mimo-v2.6-flash": 87.6,
-    "openai/gpt-5.6-luna": 84.7,
-    "openai/gpt-5.6-sol": 88.8,
-    "openai/gpt-5.5": 78.2,
-    "openai/gpt-5.6-terra": 87.4,
-    "alibaba/qwen3.6-27b": 63.4,
-    "alibaba/qwen3.7-plus": 64.0,
-    "alibaba/qwen3.8-27b": 73.0,
-    "alibaba/qwen3.7-max": 74.5,
-    "nvidia/nemotron-3-ultra-550b-a55b": 56.4,
-    "zhipuai/glm-5.2": 82.7,
-    "stepfun/step-3.7-flash": 59.6,
-    "affine/affine-i-9b": 60.2,
-    "anthropic/claude-sonnet-5": 80.4,
-    "anthropic/claude-opus-4-7": 66.1,
-    "anthropic/claude-sonnet-4-6": 67.0,
-    "anthropic/claude-fable-5": 88.0,
-    "anthropic/claude-opus-4-8": 74.6,
-    "xai/grok-4.5": 83.3,
-    "meituan/longcat-2.0": 70.8
-   }
-  },
-  {
-   "name": "Terminal-Bench",
-   "version": "2.1",
-   "variant": "reasoning_effort=100",
-   "dataset": null,
-   "scores": {
-    "deepseek/deepseek-v4.1-flash": 90.6
-   }
-  },
-  {
-   "name": "Terminal-Bench",
-   "version": "2.1",
-   "variant": "thinking enabled, 512K context, mean of 3 runs",
-   "dataset": null,
-   "scores": {
-    "meituan/longcat-2.5": 88.4
-   }
-  },
-  {
-   "name": "Terminal-Bench",
-   "version": "2.1",
-   "variant": "with terminus2",
-   "dataset": null,
-   "scores": {
-    "meta/muse-glimmer-30b": 51.7
-   }
-  },
-  {
-   "name": "Terminal-Bench",
-   "version": "2.1",
-   "variant": "xhigh",
-   "dataset": null,
-   "scores": {
-    "alibaba/qwen3.8-max-preview": 86.6
-   }
-  },
-  {
-   "name": "Terminal-Bench",
-   "version": "2.1",
-   "variant": "xhigh effort",
-   "dataset": null,
-   "scores": {
-    "meta/muse-spark-open": 76.4,
-    "meta/muse-spark-1.2": 82.9
-   }
-  },
-  {
-   "name": "Terminal-Bench",
-   "version": "3.0",
-   "variant": "high effort",
-   "dataset": null,
-   "scores": {
-    "xai/grok-4.6": 26.49
-   }
-  },
-  {
-   "name": "Terminal-Bench",
-   "version": "3.0",
-   "variant": "max effort",
-   "dataset": null,
-   "scores": {
-    "openai/gpt-5.6-luna": 14.32,
-    "openai/gpt-5.6-sol": 34.59,
-    "openai/gpt-5.6-terra": 20.81,
-    "zhipuai/glm-5.3": 28.3,
-    "zhipuai/glm-5.2": 4.59,
-    "anthropic/claude-sonnet-5": 14.59,
-    "anthropic/claude-opus-5": 42.7,
-    "anthropic/claude-fable-5": 34.05,
-    "anthropic/claude-opus-4-8": 21.08
-   }
-  },
-  {
-   "name": "Terminal-Bench",
-   "version": "3.0",
-   "variant": "reasoning_effort=100",
-   "dataset": null,
-   "scores": {
-    "deepseek/deepseek-v4.1-flash": 30.0
-   }
-  },
-  {
-   "name": "Terminal-Bench",
-   "version": "3.0",
-   "variant": "xhigh effort",
-   "dataset": null,
-   "scores": {
-    "xai/grok-4.5": 15.68
-   }
-  },
-  {
-   "name": "Terminal-Bench",
-   "version": "4.0",
-   "variant": "Artificial Analysis",
-   "dataset": null,
-   "scores": {
-    "google/gemini-4-carbon": 65.2
-   }
-  },
-  {
-   "name": "Terminal-Bench",
-   "version": "4.0",
-   "variant": "BF16; offline",
-   "dataset": null,
-   "scores": {
-    "nvidia/nemotron-3.5-super-vl-120b-a12b": 1.0
-   }
-  },
-  {
-   "name": "Terminal-Bench",
-   "version": "4.0",
-   "variant": "MiMo-V2.5 Pro comparison column",
-   "dataset": null,
-   "scores": {
-    "xiaomi/mimo-v2.5-pro": 1.5
-   }
-  },
-  {
-   "name": "Terminal-Bench",
-   "version": "4.0",
-   "variant": "MiMo-V2.6 Pro comparison column",
-   "dataset": null,
-   "scores": {
-    "xiaomi/mimo-v2.6-pro": 34.9
-   }
-  },
-  {
-   "name": "Terminal-Bench",
-   "version": "4.0",
-   "variant": "high effort",
-   "dataset": null,
-   "scores": {
-    "google/gemini-3.1-pro-preview": 2.73,
-    "google/gemini-3.7-flash": 11.21,
-    "stepfun/step-5-preview": 33.3,
-    "xai/grok-4.5": 12.42,
-    "xai/grok-4.6": 20.3
-   }
-  },
-  {
-   "name": "Terminal-Bench",
-   "version": "4.0",
-   "variant": "highest available reasoning effort, 500 turns, 13 hours",
-   "dataset": null,
-   "scores": {
-    "tencent/hy4-flash": 19.2,
-    "tencent/hy4-preview": 26.3,
-    "tencent/hy4": 44.4
-   }
-  },
-  {
-   "name": "Terminal-Bench",
-   "version": "4.0",
-   "variant": "machine learning subset",
-   "dataset": "12 machine learning tasks",
-   "scores": {
-    "stepfun/step-5": 63.9,
-    "stepfun/step-5-preview": 30.8
-   }
-  },
-  {
-   "name": "Terminal-Bench",
-   "version": "4.0",
-   "variant": "max effort",
-   "dataset": null,
-   "scores": {
-    "moonshotai/kimi-k3.1-pro": 65.7,
-    "moonshotai/kimi-k3": 22.42,
-    "meta/muse-ember-1.0": 40.9,
-    "mistral/mistral-large-4": 27.88,
-    "openai/gpt-5.6-luna": 17.27,
-    "openai/gpt-5.6-sol": 37.27,
-    "openai/gpt-6-sol": 49.39,
-    "openai/gpt-6.1-sol": 55.9,
-    "openai/gpt-6.1-terra": 50.3,
-    "openai/gpt-6-luna": 16.36,
-    "openai/gpt-5.6-terra": 21.52,
-    "alibaba/qwen3.8-max-0902": 26.97,
-    "deepseek/deepseek-v4-pro-0813": 6.67,
-    "zhipuai/glm-5.3-flash": 36.67,
-    "zhipuai/glm-5.3": 41.82,
-    "anthropic/claude-sonnet-5": 12.42,
-    "anthropic/claude-fable-5": 44.55,
-    "anthropic/claude-opus-4-8": 23.64
-   }
-  },
-  {
-   "name": "Terminal-Bench",
-   "version": "4.0",
-   "variant": "max effort; Artificial Analysis Terminal-Bench 4.0-AA",
-   "dataset": null,
-   "scores": {
-    "meta/muse-wonder-1.0": 52.0,
-    "meta/muse-wonder-full": 57.1
-   }
-  },
-  {
-   "name": "Terminal-Bench",
-   "version": "4.0",
-   "variant": null,
-   "dataset": null,
-   "scores": {
-    "minimax/MiniMax-M3": 7.27,
-    "minimax/MiniMax-M3.1-Flash": 38.1,
-    "thinkingmachines/inkling-small": 0.91,
-    "thinkingmachines/inkling": 0.0,
-    "inclusionai/ling-3.2-air": 27.0,
-    "inclusionai/ling-3.2-flash": 40.5,
-    "google/gemini-4-argon": 57.4,
-    "google/gemini-3.8-flash": 19.1,
-    "fireworks/ember-1": 21.82,
-    "xiaomi/mimo-v2.6-flash": 28.8,
-    "openai/gpt-6-astra": 57.9,
-    "deepseek/deepseek-v4.1-flash-1017": 42.3,
-    "nvidia/nemotron-3.5-super-vl-120b-a12b": 0.3,
-    "reflection/beam-1.0-501b-a23b": 6.36,
-    "anthropic/claude-sonnet-5-5": 70.6,
-    "anthropic/claude-haiku-5-5": 39.2
-   }
-  },
-  {
-   "name": "Terminal-Bench",
-   "version": "4.0",
-   "variant": "production safeguards with fallback",
-   "dataset": null,
-   "scores": {
-    "anthropic/claude-fable-5-1": 55.8
-   }
-  },
-  {
-   "name": "Terminal-Bench",
-   "version": "4.0",
-   "variant": "reasoning_effort=100",
-   "dataset": null,
-   "scores": {
-    "deepseek/deepseek-v4.1-flash": 31.2
-   }
-  },
-  {
-   "name": "Terminal-Bench",
-   "version": "4.0",
-   "variant": "thinking enabled, 512K context",
-   "dataset": null,
-   "scores": {
-    "meituan/longcat-2.5": 38.5
-   }
-  },
-  {
-   "name": "Terminal-Bench",
-   "version": "4.0",
-   "variant": "xhigh effort",
-   "dataset": null,
-   "scores": {
-    "meta/muse-spark-1.3": 14.55,
-    "openai/gpt-5.4-mini": 1.82,
-    "alibaba/qwen4-max": 48.5,
-    "anthropic/claude-opus-5": 53.94,
-    "xai/grok-4.7": 37.6
-   }
-  },
-  {
-   "name": "Terminal-Bench",
-   "version": "4.0",
-   "variant": "xhigh effort; production safeguards with fallback",
-   "dataset": null,
-   "scores": {
-    "anthropic/claude-opus-5-5": 66.4
-   }
-  },
-  {
-   "name": "Terminal-Bench",
-   "version": "4.1",
-   "variant": "Artificial Analysis",
-   "dataset": null,
-   "scores": {
-    "alibaba/qwen4-35b-a3b": 21.2
-   }
-  },
-  {
-   "name": "Terminal-Bench",
-   "version": "4.1",
-   "variant": "high effort",
-   "dataset": null,
-   "scores": {
-    "google/gemini-4-argon": 55.45,
-    "google/gemini-4-carbon": 64.55,
-    "google/gemini-3.1-pro-preview": 2.73,
-    "google/gemini-3.8-flash": 18.18,
-    "google/gemini-3.7-flash": 12.42,
-    "xai/grok-4.5": 12.42,
-    "xai/grok-4.6": 19.7
    }
   },
   {
@@ -4535,56 +3757,512 @@
     "anthropic/claude-opus-4-8": 23.64,
     "anthropic/claude-fable-5-2": 65.76
    }
+  }
+ ],
+ "other_metrics": [
+  {
+   "name": "DeepSWE",
+   "version": "1.0",
+   "variant": null,
+   "dataset": null,
+   "count": 1
+  },
+  {
+   "name": "DeepSWE",
+   "version": "1.1",
+   "variant": "BF16",
+   "dataset": null,
+   "count": 1
+  },
+  {
+   "name": "DeepSWE",
+   "version": "1.1",
+   "variant": "Mercor APEX",
+   "dataset": null,
+   "count": 4
+  },
+  {
+   "name": "DeepSWE",
+   "version": "1.1",
+   "variant": "Mercor APEX; high effort",
+   "dataset": null,
+   "count": 5
+  },
+  {
+   "name": "DeepSWE",
+   "version": "1.1",
+   "variant": "Mercor APEX; max effort",
+   "dataset": null,
+   "count": 4
+  },
+  {
+   "name": "DeepSWE",
+   "version": "1.1",
+   "variant": "MiMo-V2.5 Pro comparison column",
+   "dataset": null,
+   "count": 1
+  },
+  {
+   "name": "DeepSWE",
+   "version": "1.1",
+   "variant": "MiMo-V2.6 Pro comparison column",
+   "dataset": null,
+   "count": 1
+  },
+  {
+   "name": "DeepSWE",
+   "version": "1.1",
+   "variant": "high effort",
+   "dataset": null,
+   "count": 7
+  },
+  {
+   "name": "DeepSWE",
+   "version": "1.1",
+   "variant": "high reasoning",
+   "dataset": null,
+   "count": 1
+  },
+  {
+   "name": "DeepSWE",
+   "version": "1.1",
+   "variant": "high thinking",
+   "dataset": null,
+   "count": 1
+  },
+  {
+   "name": "DeepSWE",
+   "version": "1.1",
+   "variant": "highest available reasoning effort",
+   "dataset": null,
+   "count": 3
+  },
+  {
+   "name": "DeepSWE",
+   "version": "1.1",
+   "variant": "max effort",
+   "dataset": null,
+   "count": 15
+  },
+  {
+   "name": "DeepSWE",
+   "version": "1.1",
+   "variant": "max effort, 512K context",
+   "dataset": null,
+   "count": 1
+  },
+  {
+   "name": "DeepSWE",
+   "version": "1.1",
+   "variant": "max effort; 6h timeout; 400K context",
+   "dataset": null,
+   "count": 1
+  },
+  {
+   "name": "DeepSWE",
+   "version": "1.1",
+   "variant": "max effort; average of five trials",
+   "dataset": null,
+   "count": 4
+  },
+  {
+   "name": "DeepSWE",
+   "version": "1.1",
+   "variant": "max effort; no subagents; 3 runs",
+   "dataset": null,
+   "count": 2
+  },
+  {
+   "name": "DeepSWE",
+   "version": "1.1",
+   "variant": "reasoning_effort=100",
+   "dataset": null,
+   "count": 1
+  },
+  {
+   "name": "DeepSWE",
+   "version": "1.1",
+   "variant": "thinking enabled, 1M context, mean of 3 runs",
+   "dataset": null,
+   "count": 1
+  },
+  {
+   "name": "DeepSWE",
+   "version": "1.1",
+   "variant": "xhigh",
+   "dataset": null,
+   "count": 1
+  },
+  {
+   "name": "DeepSWE",
+   "version": "1.1",
+   "variant": "xhigh effort",
+   "dataset": null,
+   "count": 7
+  },
+  {
+   "name": "DeepSWE",
+   "version": null,
+   "variant": "BF16; offline",
+   "dataset": null,
+   "count": 1
+  },
+  {
+   "name": "DeepSWE",
+   "version": null,
+   "variant": "high effort",
+   "dataset": null,
+   "count": 1
+  },
+  {
+   "name": "DeepSWE",
+   "version": null,
+   "variant": "highest reasoning effort; 2h timeout",
+   "dataset": null,
+   "count": 1
+  },
+  {
+   "name": "DeepSWE",
+   "version": null,
+   "variant": "max effort",
+   "dataset": null,
+   "count": 3
+  },
+  {
+   "name": "DeepSWE",
+   "version": null,
+   "variant": null,
+   "dataset": null,
+   "count": 6
+  },
+  {
+   "name": "Terminal-Bench",
+   "version": "2.0",
+   "variant": null,
+   "dataset": null,
+   "count": 6
+  },
+  {
+   "name": "Terminal-Bench",
+   "version": "2.0",
+   "variant": "preview checkpoint; max effort",
+   "dataset": null,
+   "count": 2
+  },
+  {
+   "name": "Terminal-Bench",
+   "version": "2.0",
+   "variant": "reasoning effort xhigh",
+   "dataset": null,
+   "count": 2
+  },
+  {
+   "name": "Terminal-Bench",
+   "version": "2.1",
+   "variant": "5h timeout",
+   "dataset": null,
+   "count": 1
+  },
+  {
+   "name": "Terminal-Bench",
+   "version": "2.1",
+   "variant": "BF16",
+   "dataset": null,
+   "count": 1
+  },
+  {
+   "name": "Terminal-Bench",
+   "version": "2.1",
+   "variant": "BF16",
+   "dataset": "89 tasks",
+   "count": 1
+  },
+  {
+   "name": "Terminal-Bench",
+   "version": "2.1",
+   "variant": "BF16; 3 repeats",
+   "dataset": "89 tasks",
+   "count": 1
+  },
+  {
+   "name": "Terminal-Bench",
+   "version": "2.1",
+   "variant": "BF16; 8 runs; 3h timeout",
+   "dataset": null,
+   "count": 1
+  },
+  {
+   "name": "Terminal-Bench",
+   "version": "2.1",
+   "variant": "BF16; reasoning",
+   "dataset": null,
+   "count": 1
+  },
+  {
+   "name": "Terminal-Bench",
+   "version": "2.1",
+   "variant": "MiMo-V2.5 Pro comparison column",
+   "dataset": null,
+   "count": 1
+  },
+  {
+   "name": "Terminal-Bench",
+   "version": "2.1",
+   "variant": "MiMo-V2.6 Pro comparison column",
+   "dataset": null,
+   "count": 1
+  },
+  {
+   "name": "Terminal-Bench",
+   "version": "2.1",
+   "variant": "high effort",
+   "dataset": null,
+   "count": 3
+  },
+  {
+   "name": "Terminal-Bench",
+   "version": "2.1",
+   "variant": "highest available reasoning effort, 500 turns, 12 hours",
+   "dataset": null,
+   "count": 1
+  },
+  {
+   "name": "Terminal-Bench",
+   "version": "2.1",
+   "variant": "highest reasoning effort; 4h timeout; 500 episodes",
+   "dataset": null,
+   "count": 1
+  },
+  {
+   "name": "Terminal-Bench",
+   "version": "2.1",
+   "variant": "max",
+   "dataset": null,
+   "count": 1
+  },
+  {
+   "name": "Terminal-Bench",
+   "version": "2.1",
+   "variant": "max effort",
+   "dataset": null,
+   "count": 7
+  },
+  {
+   "name": "Terminal-Bench",
+   "version": "2.1",
+   "variant": "max effort; no subagents; 3 runs",
+   "dataset": null,
+   "count": 2
+  },
+  {
+   "name": "Terminal-Bench",
+   "version": "2.1",
+   "variant": null,
+   "dataset": null,
+   "count": 30
+  },
+  {
+   "name": "Terminal-Bench",
+   "version": "2.1",
+   "variant": "reasoning_effort=100",
+   "dataset": null,
+   "count": 1
+  },
+  {
+   "name": "Terminal-Bench",
+   "version": "2.1",
+   "variant": "thinking enabled, 512K context, mean of 3 runs",
+   "dataset": null,
+   "count": 1
+  },
+  {
+   "name": "Terminal-Bench",
+   "version": "2.1",
+   "variant": "with terminus2",
+   "dataset": null,
+   "count": 1
+  },
+  {
+   "name": "Terminal-Bench",
+   "version": "2.1",
+   "variant": "xhigh",
+   "dataset": null,
+   "count": 1
+  },
+  {
+   "name": "Terminal-Bench",
+   "version": "2.1",
+   "variant": "xhigh effort",
+   "dataset": null,
+   "count": 2
+  },
+  {
+   "name": "Terminal-Bench",
+   "version": "3.0",
+   "variant": "high effort",
+   "dataset": null,
+   "count": 1
+  },
+  {
+   "name": "Terminal-Bench",
+   "version": "3.0",
+   "variant": "max effort",
+   "dataset": null,
+   "count": 9
+  },
+  {
+   "name": "Terminal-Bench",
+   "version": "3.0",
+   "variant": "reasoning_effort=100",
+   "dataset": null,
+   "count": 1
+  },
+  {
+   "name": "Terminal-Bench",
+   "version": "3.0",
+   "variant": "xhigh effort",
+   "dataset": null,
+   "count": 1
+  },
+  {
+   "name": "Terminal-Bench",
+   "version": "4.0",
+   "variant": "Artificial Analysis",
+   "dataset": null,
+   "count": 1
+  },
+  {
+   "name": "Terminal-Bench",
+   "version": "4.0",
+   "variant": "BF16; offline",
+   "dataset": null,
+   "count": 1
+  },
+  {
+   "name": "Terminal-Bench",
+   "version": "4.0",
+   "variant": "MiMo-V2.5 Pro comparison column",
+   "dataset": null,
+   "count": 1
+  },
+  {
+   "name": "Terminal-Bench",
+   "version": "4.0",
+   "variant": "MiMo-V2.6 Pro comparison column",
+   "dataset": null,
+   "count": 1
+  },
+  {
+   "name": "Terminal-Bench",
+   "version": "4.0",
+   "variant": "high effort",
+   "dataset": null,
+   "count": 5
+  },
+  {
+   "name": "Terminal-Bench",
+   "version": "4.0",
+   "variant": "highest available reasoning effort, 500 turns, 13 hours",
+   "dataset": null,
+   "count": 3
+  },
+  {
+   "name": "Terminal-Bench",
+   "version": "4.0",
+   "variant": "machine learning subset",
+   "dataset": "12 machine learning tasks",
+   "count": 2
+  },
+  {
+   "name": "Terminal-Bench",
+   "version": "4.0",
+   "variant": "max effort",
+   "dataset": null,
+   "count": 18
+  },
+  {
+   "name": "Terminal-Bench",
+   "version": "4.0",
+   "variant": "max effort; Artificial Analysis Terminal-Bench 4.0-AA",
+   "dataset": null,
+   "count": 2
+  },
+  {
+   "name": "Terminal-Bench",
+   "version": "4.0",
+   "variant": null,
+   "dataset": null,
+   "count": 16
+  },
+  {
+   "name": "Terminal-Bench",
+   "version": "4.0",
+   "variant": "production safeguards with fallback",
+   "dataset": null,
+   "count": 1
+  },
+  {
+   "name": "Terminal-Bench",
+   "version": "4.0",
+   "variant": "reasoning_effort=100",
+   "dataset": null,
+   "count": 1
+  },
+  {
+   "name": "Terminal-Bench",
+   "version": "4.0",
+   "variant": "thinking enabled, 512K context",
+   "dataset": null,
+   "count": 1
+  },
+  {
+   "name": "Terminal-Bench",
+   "version": "4.0",
+   "variant": "xhigh effort",
+   "dataset": null,
+   "count": 5
+  },
+  {
+   "name": "Terminal-Bench",
+   "version": "4.0",
+   "variant": "xhigh effort; production safeguards with fallback",
+   "dataset": null,
+   "count": 1
+  },
+  {
+   "name": "Terminal-Bench",
+   "version": "4.1",
+   "variant": "Artificial Analysis",
+   "dataset": null,
+   "count": 1
+  },
+  {
+   "name": "Terminal-Bench",
+   "version": "4.1",
+   "variant": "high effort",
+   "dataset": null,
+   "count": 7
   },
   {
    "name": "Terminal-Bench",
    "version": "4.1",
    "variant": "max effort; Artificial Analysis",
    "dataset": null,
-   "scores": {
-    "meta/muse-ember-1.1": 54.0
-   }
+   "count": 1
   },
   {
    "name": "Terminal-Bench",
    "version": "4.1",
    "variant": null,
    "dataset": null,
-   "scores": {
-    "minimax/MiniMax-M3": 7.58,
-    "thinkingmachines/inkling-small": 0.91,
-    "thinkingmachines/inkling": 0.0,
-    "tencent/hy4-flash": 11.82,
-    "google/gemini-4-hydrogen": 57.0,
-    "google/gemini-4-neon": 65.2,
-    "fireworks/ember-1": 21.82,
-    "xiaomi/mimo-v2.6-pro": 26.97,
-    "xiaomi/mimo-v2.6-flash": 16.06,
-    "openai/gpt-6.2-sol": 61.5,
-    "deepseek/deepseek-v4.1-flash-1214": 61.1,
-    "nvidia/nemotron-3.5-super-vl-120b-a12b": 0.3,
-    "reflection/beam-1.0-501b-a23b": 6.36,
-    "stepfun/step-5": 44.4,
-    "stepfun/step-5-preview": 33.8
-   }
+   "count": 15
   },
   {
    "name": "Terminal-Bench",
    "version": "4.1",
    "variant": "xhigh effort",
    "dataset": null,
-   "scores": {
-    "thinkingmachines/inkling-2-small": 13.03,
-    "meta/muse-wonder-1.0": 46.97,
-    "meta/muse-ember-1.0": 30.61,
-    "meta/muse-glimmer-1.5": 34.9,
-    "meta/muse-spark-1.3": 14.85,
-    "openai/gpt-5.4-mini": 1.82,
-    "alibaba/qwen4-max": 45.15,
-    "anthropic/claude-opus-5": 53.33,
-    "anthropic/claude-fable-5-1": 57.58,
-    "xai/grok-4.7": 38.79
-   }
+   "count": 10
   }
  ]
 }

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -37,6 +37,7 @@ from ._llm_samples import (
     EPOCH_SAMPLE,
     FETCHED,
     epoch_zip_sample,
+    full_models_json_sample,
     models_json_sample,
     sample_catalogue,
     sample_rule,
@@ -70,10 +71,13 @@ EXPECTED: dict[str, tuple[tuple[float | None, str], tuple[float | None, str]]] =
 def _data(
     document: Mapping[str, Any] | None = None,
     epoch: Mapping[str, float] = EPOCH_SAMPLE,
+    metrics: Collection[MetricId] | None = None,
 ) -> ScoresData:
     """Both documents, reduced and parsed from variations of the samples."""
     if document is None:
-        document = models_json_sample()
+        document = full_models_json_sample()
+    if metrics is None:
+        metrics = sample_rule().code_metrics
     return ScoresData(
         epoch=parse_epoch_index_file(
             reduce_epoch_index(epoch_zip_sample(epoch), fetched_at=FETCHED),
@@ -82,7 +86,7 @@ def _data(
         benchmarks=parse_benchmarks_file(
             reduce_benchmarks(
                 json.dumps(document).encode(),
-                benchmark_names={"Terminal-Bench", "DeepSWE"},
+                code_metrics=metrics,
                 fetched_at=FETCHED,
             ),
             layer="memory",
@@ -434,7 +438,6 @@ def test_the_packaged_rule_is_the_accepted_one() -> None:
 
     assert rule.code_metrics == sample_rule().code_metrics
     assert rule.general_aliases == sample_rule().general_aliases
-    assert rule.benchmark_names == frozenset({"Terminal-Bench", "DeepSWE"})
 
 
 def test_a_rule_file_is_read_in_full(tmp_path: Path) -> None:
@@ -492,15 +495,17 @@ def test_a_bad_rule_file_is_an_error(
     assert reason in str(error.value)
 
 
-def _newer(**versions: float | None) -> ScoresData:
-    """The sample plus two Terminal-Bench scores at each given version."""
-    document = models_json_sample()
+def _newer(
+    metrics: Collection[MetricId] | None = None, **versions: float | None
+) -> ScoresData:
+    """The full sample plus two Terminal-Bench scores at each given version."""
+    document = full_models_json_sample()
     for number, version in enumerate(versions):
         for model in ("a", "b"):
             document[f"lab/{model}{number}"] = _entry(
                 "x", tb=1.0, version=version.strip("v").replace("_", ".")
             )
-    return _data(document)
+    return _data(document, metrics=metrics)
 
 
 def test_the_sample_has_no_problems() -> None:
@@ -525,25 +530,39 @@ def test_an_alias_to_nowhere_is_reported() -> None:
     ]
 
 
-def test_a_benchmark_never_fetched_is_reported() -> None:
-    """Fails if a new rule benchmark is not told apart from one with no scores."""
+def test_a_metric_never_fetched_is_reported() -> None:
+    """Fails if a new rule metric is not told apart from one with no scores."""
     rule = replace(sample_rule(), code_metrics=(MetricId("New", "1"),))
 
     assert scores_problems(sample_scores(), rule) == [
-        "benchmark not in the data: New; run refresh"
+        "rule metric not in the data: New / 1 / no variant; run refresh"
     ]
 
 
 @pytest.mark.parametrize("version", ["9.9", "2.0"], ids=["no scores", "one score"])
-def test_a_metric_that_cannot_rank_is_reported(version: str) -> None:
-    """Fails if a metric with under two scores is taken to be usable."""
+def test_a_metric_with_hardly_any_scores_is_reported(version: str) -> None:
+    """Fails if a metric that lost its scores is taken to be usable."""
     document = _with_entries({"lab/one": _entry("x", tb=1.0, version="2.0")})
     metric = MetricId("Terminal-Bench", version, "max effort")
     rule = replace(sample_rule(), code_metrics=(metric,))
 
-    assert scores_problems(_data(document), rule) == [
-        f"metric has fewer than 2 scores: Terminal-Bench / {version} / max effort"
+    assert scores_problems(_data(document, metrics=[metric]), rule) == [
+        f"metric has fewer than 8 scores: Terminal-Bench / {version} / max effort"
     ]
+
+
+@pytest.mark.parametrize(("models", "reported"), [(7, True), (8, False)])
+def test_a_metric_needs_eight_scores(models: int, reported: bool) -> None:
+    """Fails if a dying metric is reported late, or the limit is off by one."""
+    document = {f"lab/{n}": _entry("x", tb=float(n)) for n in range(models)}
+    metric = sample_rule().code_metrics[0]
+    rule = replace(sample_rule(), code_metrics=(metric,))
+
+    assert (
+        scores_problems(_data(document, metrics=[metric]), rule)
+        == ["metric has fewer than 8 scores: Terminal-Bench / 4.1 / max effort"]
+        * reported
+    )
 
 
 def test_the_highest_newer_version_is_reported() -> None:
@@ -584,7 +603,8 @@ def test_a_rule_metric_without_a_version_has_no_newer_one() -> None:
         code_metrics=(MetricId("Terminal-Bench", None, "max effort"),),
     )
 
-    problems = scores_problems(_newer(v4_2=None), rule, min_models=2)
+    data = _newer(rule.code_metrics, v4_2=None)
+    problems = scores_problems(data, rule, min_models=2)
 
     assert problems == [
         "metric has fewer than 2 scores: Terminal-Bench / no version / max effort"

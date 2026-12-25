@@ -148,7 +148,7 @@ def _scores_from_the_snapshots(cache_dir: Path) -> ScoresData:
         max_age=timedelta(hours=24),
         refresh="never",
         now=datetime.now(UTC),
-        benchmark_names=load_rule().benchmark_names,
+        code_metrics=load_rule().code_metrics,
     )
 
 
@@ -175,7 +175,7 @@ def test_the_scores_snapshots_are_loadable_as_the_last_layer(tmp_path: Path) -> 
 def test_the_scores_snapshots_give_the_packaged_rule_what_it_reads(
     tmp_path: Path,
 ) -> None:
-    """Fails if a snapshot was cut short or reduced with other benchmark names.
+    """Fails if a snapshot was cut short or reduced with other metrics.
 
     Also fails if two Epoch names collide or an alias target is gone.
     """
@@ -189,6 +189,19 @@ def test_the_scores_snapshots_give_the_packaged_rule_what_it_reads(
     for metric in rule.code_metrics:
         assert len(data.benchmarks.metrics.get(metric, {})) >= 20, metric.label
     assert scores_problems(data, rule) == []
+
+
+def test_the_benchmarks_snapshot_holds_scores_for_the_rule_metrics_only() -> None:
+    """Fails if third-party scores that the rule never reads are redistributed."""
+    data = json.loads(BENCHMARKS_SNAPSHOT_PATH.read_text(encoding="utf-8"))
+
+    assert [(m["name"], m["version"], m["variant"]) for m in data["metrics"]] == [
+        ("DeepSWE", "1.1", None),
+        ("Terminal-Bench", "4.1", "max effort"),
+    ]
+    assert len(data["other_metrics"]) > 10
+    fields = {"name", "version", "variant", "dataset", "count"}
+    assert all(set(metric) == fields for metric in data["other_metrics"])
 
 
 def test_the_notice_credits_epoch_as_its_licence_asks() -> None:

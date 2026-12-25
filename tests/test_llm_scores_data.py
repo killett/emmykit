@@ -15,6 +15,7 @@ from emmykit.llm.scores_data import (
     EPOCH_MEMBER,
     EPOCH_MEMBER_MAX_BYTES,
     EPOCH_URL,
+    MIN_METRIC_MODELS,
     Benchmarks,
     LabEntry,
     MetricId,
@@ -34,8 +35,10 @@ from tests._llm_samples import (
     sample_scores,
 )
 
-NAMES = frozenset({"Terminal-Bench", "DeepSWE"})
 TB_MAX = MetricId("Terminal-Bench", "4.1", "max effort")
+TB_XHIGH = MetricId("Terminal-Bench", "4.1", "xhigh effort")
+DEEP_SWE = MetricId("DeepSWE", "1.1")
+METRICS = (TB_MAX, DEEP_SWE)
 
 
 def _zip(text: str | bytes, member: str = EPOCH_MEMBER) -> bytes:
@@ -70,12 +73,12 @@ def _epoch_file() -> dict[str, Any]:
 
 
 def _benchmarks_file(
-    document: dict[str, Any] | None = None, names: Collection[str] = NAMES
+    document: dict[str, Any] | None = None, metrics: Collection[MetricId] = METRICS
 ) -> dict[str, Any]:
     """A ``models.json`` document (the sample by default) in its file format."""
     return reduce_benchmarks(
         json.dumps(models_json_sample() if document is None else document).encode(),
-        benchmark_names=names,
+        code_metrics=metrics,
         fetched_at=FETCHED,
         etag='"b"',
     )
@@ -163,24 +166,30 @@ def test_a_byte_order_mark_does_not_hide_a_column() -> None:
     assert reduce_epoch_index(body, fetched_at=FETCHED)["scores"] == {"A": 1.0}
 
 
-def test_the_benchmarks_sample_keeps_only_the_named_benchmarks() -> None:
-    """Fails if an unasked benchmark or excluded source gets in, or a model is lost."""
+def test_the_benchmarks_sample_keeps_only_the_scores_the_rule_reads() -> None:
+    """Fails if other scores or an excluded source get in, or a model is lost."""
     data = _benchmarks_file()
     assert {k: data[k] for k in ("format", "source", "fetched_at", "etag")} == {
-        "format": 1,
+        "format": 2,
         "source": BENCHMARKS_URL,
         "fetched_at": "2026-12-24T12:00:00+00:00",
         "etag": '"b"',
     }
-    assert data["benchmark_names"] == ["DeepSWE", "Terminal-Bench"]
     assert data["excluded"] == 2
-    assert [metric["variant"] for metric in data["metrics"]] == [
-        None,
-        "max effort",
-        "xhigh effort",
+    assert [metric["name"] for metric in data["metrics"]] == [
+        "DeepSWE",
+        "Terminal-Bench",
+    ]
+    assert data["other_metrics"] == [
+        {
+            "name": "Terminal-Bench",
+            "version": "4.1",
+            "variant": "xhigh effort",
+            "dataset": None,
+            "count": 1,
+        }
     ]
     parsed = parse_benchmarks_file(data, layer="cache")
-    assert parsed.names == NAMES
     assert parsed.layer == "cache"
     assert parsed.fetched_at == FETCHED
     assert parsed.metrics == {
@@ -191,15 +200,13 @@ def test_the_benchmarks_sample_keeps_only_the_named_benchmarks() -> None:
             "anthropic/claude-sonnet-5-6": 60.0,
             "zhipuai/glm-5.4": 45.0,
         },
-        MetricId("DeepSWE", "1.1"): {
+        DEEP_SWE: {
             "anthropic/claude-sonnet-5-6": 70.0,
             "anthropic/claude-haiku-5": 40.0,
             "mistral/mistral-large-4": 50.0,
         },
-        MetricId("Terminal-Bench", "4.1", "xhigh effort"): {
-            "mistral/mistral-large-4": 80.0
-        },
     }
+    assert parsed.counts == {TB_XHIGH: 1}
     assert parsed.entries == {
         key: LabEntry(key, name, family, released)
         for key, name, family, released in [
@@ -243,7 +250,7 @@ def test_the_sample_helper_holds_both_documents() -> None:
     assert scores.benchmarks is not None
     assert scores.epoch.scores == EPOCH_SAMPLE
     assert scores.epoch.fetched_at == FETCHED
-    assert scores.benchmarks.names == NAMES
+    assert set(scores.benchmarks.metrics) == set(METRICS)
 
 
 @pytest.mark.parametrize(
@@ -258,6 +265,9 @@ def test_the_sample_helper_holds_both_documents() -> None:
         "https://www.artificialanalysis.ai/a",
         "https://ArtificialAnalysis.ai:443/a",
         "https://openrouter.ai./a",
+        "https://web.archive.org/web/2026/https://openrouter.ai/a",
+        "https://example.com/?from=ArtificialAnalysis.AI",
+        "https://notopenrouter.ai/a",
     ],
 )
 def test_an_item_without_a_usable_source_is_dropped(source: object) -> None:
@@ -265,17 +275,15 @@ def test_an_item_without_a_usable_source_is_dropped(source: object) -> None:
     item = _item(source=source)
     if source is None:
         del item["source"]
-    parsed = _benchmarks_of(item)
-    assert parsed.metrics == {}
+    assert _benchmarks_of(item).metrics[TB_MAX] == {}
 
 
 @pytest.mark.parametrize(
-    "source",
-    ["https://notopenrouter.ai/a", "https://example.com/openrouter.ai"],
+    "source", ["https://openrouter.example/ai", "http://artificial-analysis.ai/a"]
 )
-def test_a_lookalike_source_is_kept(source: str) -> None:
-    """Fails if exclusion matches text in the URL instead of the host."""
-    assert _benchmarks_of(_item(source=source)).metrics == {TB_MAX: {"lab/model": 10.0}}
+def test_a_source_that_only_resembles_an_excluded_one_is_kept(source: str) -> None:
+    """Fails if exclusion matches less than the excluded site's whole name."""
+    assert _benchmarks_of(_item(source=source)).metrics[TB_MAX] == {"lab/model": 10.0}
 
 
 @pytest.mark.parametrize(
@@ -294,22 +302,47 @@ def test_a_lookalike_source_is_kept(source: str) -> None:
 )
 def test_an_unreadable_item_is_dropped(changes: dict[str, object]) -> None:
     """Fails if a bad score is stored, or a bad version passes as "no version"."""
-    assert _benchmarks_of(_item(**changes)).metrics == {}
+    parsed = _benchmarks_of(_item(**changes))
+    assert parsed.metrics == {TB_MAX: {}, DEEP_SWE: {}}
+    assert parsed.counts == {}
 
 
 def test_the_highest_score_of_a_metric_wins() -> None:
     """Fails if the first or the last item wins instead of the highest."""
     parsed = _benchmarks_of(_item(score=10), _item(score=30), _item(score=20))
-    assert parsed.metrics == {TB_MAX: {"lab/model": 30.0}}
+    assert parsed.metrics[TB_MAX] == {"lab/model": 30.0}
 
 
 def test_a_task_set_makes_a_separate_metric() -> None:
     """Fails if scores on different task sets are merged into one metric."""
     parsed = _benchmarks_of(_item(score=10), _item(score=30, dataset="public"))
-    assert parsed.metrics == {
-        TB_MAX: {"lab/model": 10.0},
-        MetricId("Terminal-Bench", "4.1", "max effort", "public"): {"lab/model": 30.0},
+    public = MetricId("Terminal-Bench", "4.1", "max effort", "public")
+    assert parsed.metrics[TB_MAX] == {"lab/model": 10.0}
+    assert parsed.counts == {public: 1}
+
+
+def test_a_metric_outside_the_rule_keeps_a_count_of_models_only() -> None:
+    """Fails if its scores are stored, or two scores of one model count twice."""
+    items = [_item(version="4.2", score=11.5), _item(version="4.2", score=12.5)]
+    document = {
+        "lab/a": {"name": "A", "benchmarks": items},
+        "lab/b": {"name": "B", "benchmarks": items[:1]},
+        "lab/c": {"name": "C", "benchmarks": [_item(name="Other")]},
     }
+    data = _benchmarks_file(document)
+    assert "11.5" not in json.dumps(data)
+    assert "12.5" not in json.dumps(data)
+    assert parse_benchmarks_file(data, layer="memory").counts == {
+        MetricId("Terminal-Bench", "4.2", "max effort"): 2
+    }
+
+
+def test_the_file_records_a_rule_metric_that_nothing_scores() -> None:
+    """Fails if a file without scores looks as if it was made for another rule."""
+    gone = MetricId("Gone", "1")
+    parsed = parse_benchmarks_file(_benchmarks_file(metrics=[gone]), layer="memory")
+    assert parsed.metrics == {gone: {}}
+    assert parsed.counts == {}
 
 
 def test_unusable_entries_and_items_do_not_spoil_the_rest() -> None:
@@ -326,7 +359,7 @@ def test_unusable_entries_and_items_do_not_spoil_the_rest() -> None:
         "lab/odd": LabEntry("lab/odd", "Odd", None, None),
         "lab/good": LabEntry("lab/good", "Good", None, None),
     }
-    assert parsed.metrics == {TB_MAX: {"lab/good": 10.0}}
+    assert parsed.metrics[TB_MAX] == {"lab/good": 10.0}
 
 
 @pytest.mark.parametrize(
@@ -342,7 +375,7 @@ def test_unusable_entries_and_items_do_not_spoil_the_rest() -> None:
 def test_a_malformed_models_document_is_rejected(body: bytes, message: str) -> None:
     """Fails if a bad download escapes as some other exception."""
     with pytest.raises(ScoresDataError, match=message):
-        reduce_benchmarks(body, benchmark_names=NAMES, fetched_at=FETCHED)
+        reduce_benchmarks(body, code_metrics=METRICS, fetched_at=FETCHED)
 
 
 @pytest.mark.parametrize(
@@ -372,7 +405,7 @@ def _metric(score: object) -> dict[str, object]:
 @pytest.mark.parametrize(
     ("changes", "message"),
     [
-        ({"format": 2}, "format"),
+        ({"format": 1}, "format"),
         ({"entries": {}}, "entries"),
         ({"entries": []}, "entries"),
         ({"metrics": None}, "metrics"),
@@ -381,6 +414,12 @@ def _metric(score: object) -> dict[str, object]:
         ({"metrics": [{"name": "DeepSWE", "scores": []}]}, "metric"),
         ({"metrics": [_metric(True)]}, "lab/model"),
         ({"metrics": [_metric(float("inf"))]}, "lab/model"),
+        ({"metrics": [{**_metric(1.0), "version": 1.1}]}, "metric"),
+        ({"other_metrics": None}, "other_metrics"),
+        ({"other_metrics": [{"count": 1}]}, "metric"),
+        ({"other_metrics": [{"name": "DeepSWE"}]}, "metric"),
+        ({"other_metrics": [{"name": "DeepSWE", "count": True}]}, "metric"),
+        ({"other_metrics": [{"name": "DeepSWE", "count": -1}]}, "metric"),
     ],
 )
 def test_an_unfit_benchmarks_file_is_rejected(
@@ -415,8 +454,8 @@ def test_a_collapsed_download_is_rejected_for_the_benchmarks() -> None:
         validate_benchmarks_file(data, previous=previous)
 
 
-def _scored(*counts: int) -> dict[str, Any]:
-    """The sample benchmarks file with metrics that hold ``counts`` scores."""
+def _scored(*counts: int, other: int = 0) -> dict[str, Any]:
+    """A benchmarks file with ``counts`` rule scores and ``other`` counted ones."""
     data = _benchmarks_file()
     data["metrics"] = [
         {
@@ -426,6 +465,7 @@ def _scored(*counts: int) -> dict[str, Any]:
         }
         for n, c in enumerate(counts)
     ]
+    data["other_metrics"] = [{"name": "Terminal-Bench", "count": other}]
     return data
 
 
@@ -441,25 +481,57 @@ def test_a_download_that_lost_its_scores_is_rejected() -> None:
 
 
 def test_half_of_the_scores_over_all_metrics_is_enough() -> None:
-    """Fails if exactly half is refused, or metrics are not totalled."""
-    previous = _scored(4, 2)
-    validate_benchmarks_file(_scored(1, 2), previous=previous)
+    """Fails if exactly half is refused, or counted scores are not totalled."""
+    previous = _scored(2, 1, other=3)
+    validate_benchmarks_file(_scored(1, 1, other=1), previous=previous)
     with pytest.raises(ScoresDataError, match="2 scores.*half.* 6"):
-        validate_benchmarks_file(_scored(1, 1), previous=previous)
+        validate_benchmarks_file(_scored(1, 0, other=1), previous=previous)
 
 
-def test_lost_scores_are_allowed_when_the_benchmark_names_changed() -> None:
-    """Fails if asking for other benchmarks is mistaken for lost scores."""
-    previous = _benchmarks_file(names={"Terminal-Bench", "SWE-Bench Pro"})
-    validate_benchmarks_file(_scored(), previous=previous)
+def test_lost_scores_are_allowed_when_the_rule_metrics_changed() -> None:
+    """Fails if asking for other metrics is mistaken for lost scores."""
+    previous = _benchmarks_file(metrics=[TB_XHIGH])
+    data = _benchmarks_file()
+    data["metrics"] = [{**metric, "scores": {}} for metric in data["metrics"]]
+    data["other_metrics"] = []
+    validate_benchmarks_file(data, previous=previous)
 
 
-def test_the_order_of_the_benchmark_names_does_not_matter() -> None:
-    """Fails if a reordered name list switches the score check off."""
-    previous = _benchmarks_file()
-    previous["benchmark_names"].reverse()
+def test_the_order_of_the_metrics_does_not_matter() -> None:
+    """Fails if a reordered metric list switches the score check off."""
+    previous = _scored(4, 2)
+    previous["metrics"].reverse()
     with pytest.raises(ScoresDataError, match="scores"):
-        validate_benchmarks_file(_scored(), previous=previous)
+        validate_benchmarks_file(_scored(0, 1), previous=previous)
+
+
+def test_the_least_a_metric_needs_is_eight_models() -> None:
+    """Fails if the accepted minimum is changed unnoticed."""
+    assert MIN_METRIC_MODELS == 8
+
+
+@pytest.mark.parametrize("outdated", [False, True])
+def test_a_download_whose_rule_metric_died_is_rejected(outdated: bool) -> None:
+    """Fails if the total hides a dead metric, or age or an off-by-one admits it."""
+    previous = _scored(8, 20)
+    validate_benchmarks_file(_scored(8, 20), previous=previous, outdated=outdated)
+    with pytest.raises(ScoresDataError, match="DeepSWE / 0 / no variant.* 7 .* 8"):
+        validate_benchmarks_file(_scored(7, 21), previous=previous, outdated=outdated)
+
+
+def test_a_metric_that_never_had_enough_scores_does_not_block_a_download() -> None:
+    """Fails if a small metric, or one new to the rule, freezes the file."""
+    validate_benchmarks_file(_scored(1, 20), previous=_scored(7, 20))
+    validate_benchmarks_file(_scored(20, 1), previous=_scored(20))
+
+
+def test_an_outdated_copy_does_not_limit_the_size() -> None:
+    """Fails if a source that really became smaller is refused for good."""
+    previous = _scored(20, 20, other=100)
+    smaller = _scored(8, 8)
+    with pytest.raises(ScoresDataError, match="half"):
+        validate_benchmarks_file(smaller, previous=previous)
+    validate_benchmarks_file(smaller, previous=previous, outdated=True)
 
 
 @pytest.mark.parametrize(
@@ -493,10 +565,10 @@ def test_a_file_round_trips() -> None:
 
 
 def test_a_damaged_header_parses_as_unknown() -> None:
-    """Fails if parsing a cached file with a bad time or name list raises."""
+    """Fails if parsing a cached file with a bad time or no counts raises."""
     parsed = parse_benchmarks_file(
-        {**_benchmarks_file(), "fetched_at": "yesterday", "benchmark_names": None},
+        {**_benchmarks_file(), "fetched_at": "yesterday", "other_metrics": None},
         layer="cache",
     )
     assert parsed.fetched_at is None
-    assert parsed.names == frozenset()
+    assert parsed.counts == {}

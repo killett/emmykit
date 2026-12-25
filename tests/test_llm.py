@@ -38,8 +38,8 @@ from emmykit.llm.catalogue import (
     HostInfo,
 )
 from emmykit.llm.policy import DEFAULT_POLICY_PATH, PolicyError, Verdict, load_policy
-from emmykit.llm.scores_data import ScoresData
-from tests._llm_samples import FETCHED, sample_catalogue, sample_scores
+from emmykit.llm.scores_data import MetricId, ScoresData
+from tests._llm_samples import FETCHED, sample_catalogue, sample_rule, sample_scores
 
 # Restrict selection to OpenAI, and skip the availability probe, so a set API
 # key is enough.
@@ -2220,7 +2220,7 @@ def test_scores_load_with_the_catalogue(tmp_path: Path, monkeypatch: pytest.Monk
     models.apply_config(config)
     [(cache_dir, kwargs)] = calls
     assert (cache_dir, kwargs["refresh"], kwargs["max_age"]) == (tmp_path, "never", timedelta(hours=3))
-    assert kwargs["benchmark_names"] == {"Terminal-Bench", "DeepSWE"}
+    assert kwargs["code_metrics"] == sample_rule().code_metrics
     assert kwargs["now"] == catalogues[0][1]["now"]
     assert models.model_info["openai/gpt-6-sol"]["code_skill"] == 0.875
 
@@ -2278,28 +2278,43 @@ def test_alternative_model_restores_the_skills() -> None:
     assert dict(models.model_info) == before
 
 
-def test_benchmarks_reduced_with_other_names_cause_one_warning(caplog: pytest.LogCaptureFixture) -> None:
-    """Fails if a benchmark the rule needs is missing unnoticed, or that is said at every config."""
+def _with_metrics(data: ScoresData, metrics: Mapping[MetricId, Mapping[str, float]]) -> ScoresData:
+    """Return scores whose benchmarks have only the given metrics."""
+    assert data.benchmarks is not None
+    return replace(data, benchmarks=replace(data.benchmarks, metrics=metrics))
+
+
+@pytest.mark.parametrize("left", [None, 0, 7], ids=["not in the file", "no scores", "too few"])
+def test_a_rule_metric_without_enough_scores_causes_one_warning(
+    caplog: pytest.LogCaptureFixture, left: int | None
+) -> None:
+    """Fails if the coding skills lose their source unnoticed, or that is said at every config."""
     data = sample_scores()
     assert data.benchmarks is not None
-    old    = replace(data, benchmarks=replace(data.benchmarks, names=frozenset({"Terminal-Bench", "Other"})))
-    models = LLMs(catalogue=sample_catalogue(), scores=old)
+    terminal_bench, deep_swe = sample_rule().code_metrics
+    metrics = {terminal_bench: data.benchmarks.metrics[terminal_bench]}
+    if left is not None:
+        metrics[deep_swe] = {f"lab/{n}": float(n) for n in range(left)}
+    models = LLMs(catalogue=sample_catalogue(), scores=_with_metrics(data, metrics))
     models.apply_config(LLMConfig(**CONFIG))
     models.apply_config(LLMConfig(**CONFIG))
-    [record] = [r for r in caplog.records if "python -m emmykit.llm refresh" in r.getMessage()]
+    [record] = [r for r in caplog.records if "python -m emmykit.llm check" in r.getMessage()]
     assert record.levelname == "WARNING"
-    assert "DeepSWE" in record.getMessage()
+    assert "DeepSWE / 1.1 / no variant" in record.getMessage()
     assert "Terminal-Bench" not in record.getMessage()
 
 
-def test_benchmarks_with_more_names_than_the_rule_needs_cause_no_warning(caplog: pytest.LogCaptureFixture) -> None:
-    """Fails if the names have to be equal, when it is enough that they cover the rule's."""
-    data = sample_scores()
-    assert data.benchmarks is not None
-    names  = data.benchmarks.names | {"Other"}
-    models = LLMs(catalogue=sample_catalogue(), scores=replace(data, benchmarks=replace(data.benchmarks, names=names)))
+def test_each_rule_metric_without_scores_is_warned_about(caplog: pytest.LogCaptureFixture) -> None:
+    """Fails if the first missing metric hides the second."""
+    models = LLMs(catalogue=sample_catalogue(), scores=_with_metrics(sample_scores(), {}))
     models.apply_config(LLMConfig(**CONFIG))
-    assert "python -m emmykit.llm refresh" not in caplog.text
+    assert len([r for r in caplog.records if "python -m emmykit.llm check" in r.getMessage()]) == 2
+
+
+def test_rule_metrics_with_scores_cause_no_warning(caplog: pytest.LogCaptureFixture) -> None:
+    """Fails if healthy data is complained about."""
+    LLMs(catalogue=sample_catalogue(), scores=sample_scores()).apply_config(LLMConfig(**CONFIG))
+    assert "python -m emmykit.llm check" not in caplog.text
 
 
 # --- reply text extraction ----------------------------------------------------
