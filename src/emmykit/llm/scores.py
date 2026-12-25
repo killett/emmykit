@@ -38,7 +38,9 @@ class ScoreRule:
         code_metrics: Coding metrics in order; the first that scores a model
             wins.
         general_aliases: A models.dev or host display name to the Epoch display
-            name of the same model.
+            name of the same model. Names are compared as ``normalize_name``
+            gives them, but a target spelt exactly as Epoch does is that name,
+            so an alias can choose between two that normalize alike.
         source: The file the rule came from.
     """
 
@@ -129,7 +131,8 @@ def load_rule(path: Path | None = None) -> ScoreRule:
     Raises:
         ScoreRuleError: The file is unreadable or malformed, has an unknown
             table or key, a value of the wrong type, no code metric, a metric
-            without a name, or an empty or padded string.
+            without a name, an empty or padded string, or two aliases whose
+            names normalize alike.
     """
     path = RULE_PATH if path is None else path
     source = str(path)
@@ -150,14 +153,21 @@ def load_rule(path: Path | None = None) -> ScoreRule:
         )
     if not metrics:
         raise ScoreRuleError(f"There is no code metric in the rule file {source}")
+    general_aliases: dict[str, str] = {}
+    spelling: dict[str, str] = {}
+    for name, target in aliases.items():
+        general_aliases[_string(name, "An alias", source)] = _string(
+            target, "An alias target", source
+        )
+        other = spelling.setdefault(normalize_name(name), name)
+        if other != name:
+            raise ScoreRuleError(
+                f"Two aliases in the rule file {source} stand for the same name: "
+                f"{other!r} and {name!r}"
+            )
     return ScoreRule(
         code_metrics=tuple(_metric(item, source) for item in metrics),
-        general_aliases={
-            _string(name, "An alias", source): _string(
-                target, "An alias target", source
-            )
-            for name, target in aliases.items()
-        },
+        general_aliases=general_aliases,
         source=source,
     )
 
@@ -231,14 +241,17 @@ def _general_measure(
         if len(names) == 1
     }
     aliases = {
-        normalize_name(name): normalize_name(target)
-        for name, target in rule.general_aliases.items()
+        normalize_name(name): target for name, target in rule.general_aliases.items()
     }
 
     def measure(model: _Model) -> _Measured | None:
         # An empty name is dropped before the aliases, so that no alias applies.
         for name in filter(None, map(normalize_name, model.names)):
-            name = aliases.get(name, name)
+            if name in aliases:
+                target = aliases[name]
+                if target in ranks:
+                    return ranks[target], None
+                name = normalize_name(target)
             if name in index:
                 return index[name], None
         return None
@@ -418,10 +431,31 @@ def _newer_version(
     return f"newer version available: {label} ({count} models)"
 
 
+def _ambiguous_names(
+    names: Mapping[str, list[str]], aliases: Mapping[str, str]
+) -> list[str]:
+    """Report the Epoch names that normalize alike and that no alias tells apart.
+
+    Args:
+        names: Epoch's names, grouped by their normalized form.
+        aliases: The aliases of the rule.
+
+    Returns:
+        One line per group, sorted.
+    """
+    chosen = {normalize_name(name): target for name, target in aliases.items()}
+    return sorted(
+        f"ambiguous Epoch names: {', '.join(sorted(group))}"
+        for normalized, group in names.items()
+        if len(group) > 1 and chosen.get(normalized) not in group
+    )
+
+
 def scores_problems(
     data: ScoresData,
     rule: ScoreRule,
     *,
+    rows: Iterable[CatalogueEntry] | None = None,
     min_models: int = MIN_METRIC_MODELS,
 ) -> list[str]:
     """Say what keeps the rule from reading the data as it was meant to.
@@ -429,6 +463,8 @@ def scores_problems(
     Args:
         data: The scores documents.
         rule: The scoring rule.
+        rows: Every chat row of the catalogue. When given, an alias for a name
+            that no benchmark entry and none of these rows has is reported too.
         min_models: How many models a rule metric must score not to be
             reported, and a newer version of one must score to be reported.
 
@@ -442,17 +478,23 @@ def scores_problems(
         problems.append("no scores data: benchmarks")
     if data.epoch is not None:
         names = _by_normalized_name(data.epoch.scores)
-        problems += sorted(
-            f"ambiguous Epoch names: {', '.join(sorted(group))}"
-            for group in names.values()
-            if len(group) > 1
-        )
+        problems += _ambiguous_names(names, rule.general_aliases)
         problems += [
             f"alias target not in the Epoch index: {target}"
             for target in dict.fromkeys(rule.general_aliases.values())
-            if normalize_name(target) not in names
+            if target not in data.epoch.scores and normalize_name(target) not in names
         ]
     if data.benchmarks is not None:
+        if rows is not None:
+            models = _by_normalized_name(
+                [entry.name for entry in data.benchmarks.entries.values()]
+                + [row.display_name for row in rows]
+            )
+            problems += [
+                f"alias matches no model: {name}"
+                for name in rule.general_aliases
+                if normalize_name(name) not in models
+            ]
         metrics = data.benchmarks.metrics
         problems += [
             f"rule metric not in the data: {metric.label}; run refresh"

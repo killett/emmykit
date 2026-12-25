@@ -1225,6 +1225,23 @@ def test_check_reports_rule_problems(capsys: pytest.CaptureFixture[str]) -> None
     )
 
 
+def test_check_reports_an_alias_that_names_no_model_of_any_host(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Fails if the alias keys go unchecked, or only the hosts in view count."""
+    # Only the row on Mirror, which is not in view, has the first name.
+    aliases = {"GPT-5 mini Turbo": "GPT-6 Sol", "Renamed 1": "GPT-6 Sol"}
+    rule = replace(sample_rule(), general_aliases=aliases)
+    monkeypatch.setattr(cli, "load_rule", lambda: rule)
+
+    code = main(["check"], catalogue=sample_catalogue(), environ=OPENAI_ONLY, now=NOW)
+
+    assert code == 1
+    assert capsys.readouterr().out.splitlines()[2:] == [
+        "scores: alias matches no model: Renamed 1"
+    ]
+
+
 def test_check_reports_absent_scores_once(
     capsys: pytest.CaptureFixture[str],
 ) -> None:

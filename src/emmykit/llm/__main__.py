@@ -358,7 +358,7 @@ def _check(
         loaded: The chat rows in view, whose verdicts, labs and skills are
             checked.
         everything: The chat rows of every host, against which the overrides
-            are checked, so that the result does not depend on which API keys
+            and the aliases of the rule are checked, so that the result does not depend on which API keys
             are set.
         policy: The policy in force, fit for ``everything``.
         scores: The scores documents.
@@ -405,7 +405,11 @@ def _check(
         for host_id, host in sorted(view.hosts.items())
         if (variables := _redirects(host, environ))
     ]
-    found = [rule_problem] if rule is None else scores_problems(scores, rule)
+    found = (
+        [rule_problem]
+        if rule is None
+        else scores_problems(scores, rule, rows=everything.entries.values())
+    )
     problems += [f"scores: {line}" for line in found]
     for host_id in hosts:
         rows = [

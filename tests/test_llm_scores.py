@@ -410,6 +410,50 @@ def test_two_epoch_names_that_normalize_alike_match_nothing() -> None:
     ]
 
 
+@pytest.mark.parametrize(
+    ("target", "general"), [("GPT 6 Sol", 0.0), ("GPT-6 Sol", 0.8)]
+)
+def test_an_alias_chooses_between_epoch_names_that_normalize_alike(
+    target: str, general: float
+) -> None:
+    """Fails if the target's exact spelling is ignored, or the collision still counts."""
+    data = _data(epoch={**EPOCH_SAMPLE, "GPT 6 Sol": 90.0})
+    aliases = {**sample_rule().general_aliases, "GPT-6 Sol": target}
+    rule = replace(sample_rule(), general_aliases=aliases)
+
+    _assert_skill(
+        _score(data, rule=rule)["openai/gpt-6-sol"].general, general, "measured"
+    )
+    assert scores_problems(data, rule) == []
+
+
+@pytest.mark.parametrize(
+    "alias",
+    [{"GPT-6 Sol": "gpt 6 sol"}, {"Something else": "GPT 6 Sol"}],
+    ids=["neither spelling", "another model"],
+)
+def test_an_alias_that_does_not_settle_a_collision_leaves_it_reported(
+    alias: dict[str, str],
+) -> None:
+    """Fails if any alias near the collision silences it, or one name is guessed."""
+    data = _data(epoch={**EPOCH_SAMPLE, "GPT 6 Sol": 90.0})
+    rule = replace(sample_rule(), general_aliases=alias)
+
+    assert _score(data, rule=rule)["openai/gpt-6-sol"].general == UNKNOWN
+    assert scores_problems(data, rule) == [
+        "ambiguous Epoch names: GPT 6 Sol, GPT-6 Sol"
+    ]
+
+
+def test_an_alias_target_need_not_be_spelt_exactly() -> None:
+    """Fails if only the exact spelling of an unambiguous target is found."""
+    rule = replace(sample_rule(), general_aliases={"GPT-5 mini": "gpt 6 sol"})
+
+    found = _score(sample_scores(), rule=rule)["openai/gpt-5-mini"].general
+
+    _assert_skill(found, 0.75, "measured")
+
+
 def test_local_rows_are_not_scored() -> None:
     """Fails if a local model borrows the scores of its namesake."""
     row = CatalogueEntry(
@@ -490,6 +534,7 @@ METRIC = '[[code.metrics]]\nname = "B"\n'
         (METRIC + '[general.aliases]\n"" = "A"\n', "empty or padded"),
         (METRIC + '[general.aliases]\n"A " = "B"\n', "empty or padded"),
         (METRIC + '[general.aliases]\n"A" = ""\n', "empty or padded"),
+        (METRIC + '[general.aliases]\n"A 1" = "B"\n"a-1" = "C"\n', "'A 1' and 'a-1'"),
         (METRIC + "version = 4.1\n", "string"),
         (METRIC + '[general.aliases]\n"A" = 1\n', "string"),
         ('general = "x"\n' + METRIC, "table"),
@@ -545,6 +590,33 @@ def test_an_alias_to_nowhere_is_reported() -> None:
 
     assert scores_problems(sample_scores(), rule) == [
         "alias target not in the Epoch index: Gone 1"
+    ]
+
+
+def test_an_alias_for_no_model_is_reported_when_the_rows_are_given() -> None:
+    """Fails if a renamed entry silently disables an alias, or a live one is blamed."""
+    aliases = {
+        "Mistral Small 3.1 24B": "Mistral Small 3.1",  # an entry
+        "embedding-3 SMALL": "GPT-6 Sol",  # a row only
+        "Renamed 1": "GPT-6 Sol",
+        "模型": "GPT-6 Sol",
+    }
+    rule = replace(sample_rule(), general_aliases=aliases)
+    rows = list(sample_catalogue().entries.values())
+
+    assert scores_problems(sample_scores(), rule) == []
+    assert scores_problems(sample_scores(), rule, rows=rows) == [
+        "alias matches no model: Renamed 1",
+        "alias matches no model: 模型",
+    ]
+
+
+def test_an_alias_is_not_blamed_when_the_entries_are_missing() -> None:
+    """Fails if an absent document makes every alias of an entry look dead."""
+    data = replace(sample_scores(), benchmarks=None)
+
+    assert scores_problems(data, sample_rule(), rows=[]) == [
+        "no scores data: benchmarks"
     ]
 
 
