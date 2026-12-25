@@ -4,36 +4,38 @@ Read this first in every session (see `AGENTS.md`).
 
 ## Current work
 
-**Modernizing the LLM module** — started 2026-12-23. Stages 0 and 1 of the
-design (the package move; the catalogue and the cleared policy) are built on
-branch `llm-catalogue-and-policy`, reviewed as a whole, and fixed. The branch
-stays open, unmerged, until stage 2 is on it (the owner's decision).
+**Modernizing the LLM module** — started 2026-12-23. Stages 0, 1 and 2 of the
+design (the package move; the catalogue and the cleared policy; skills from
+open benchmark data) are built on branch `llm-catalogue-and-policy`. Each
+plan had a review after every task and a whole-branch review with one round
+of fixes. Nothing is merged, pushed or released.
 
 - Research notes: `docs/superpowers/specs/2026-12-23-llm-modernization-research.md`
 - Design doc: `docs/superpowers/specs/2026-12-23-llm-modernization-design.md`
   — **approved by the owner on 2026-12-24**.
 - Plan for stages 0 and 1 and the scores spike, all 15 tasks done:
   `docs/superpowers/plans/2026-12-24-llm-catalogue-and-policy.md`.
-  Its last section lists every ruling made while it was carried out.
-  The whole-branch review itself (`final-review-findings.md`,
-  `fix-wave-rereview.md`) and the execution ledger are in the git-ignored
-  folder `.superpowers/sdd/2026-12-24-llm-catalogue-and-policy/`; delete
-  that folder once the branch is merged.
+- Plan for stage 2 (scores), all 8 tasks done:
+  `docs/superpowers/plans/2026-12-24-llm-scores.md`.
+- Each plan's last section lists every ruling made while it was carried
+  out. The whole-branch reviews themselves (`final-review-findings.md`,
+  `fix-wave-rereview.md`) and the execution ledgers are in the git-ignored
+  folders `.superpowers/sdd/2026-12-24-llm-catalogue-and-policy/` and
+  `.superpowers/sdd/2026-12-24-llm-scores/`; delete both once the branch is
+  merged.
 - Scores spike report, with the rule the owner accepted:
   `docs/superpowers/specs/2026-12-24-llm-scores-spike.md`.
-- Plan for stage 2 (scores), written 2026-12-24, not started:
-  `docs/superpowers/plans/2026-12-24-llm-scores.md`, with its own
-  `.tasks.json`. Its Task 0 closes what the review of stage 1 left open.
-- Later stages (2 scores, 3 transport and client, 4 limiter, 5 optional
-  extras) each get their own plan. Stage 2 needs nothing more from the
-  owner. Stages 3 and 4 need the fixtures from the owner's live smoke
-  script.
+- Later stages (3 transport and client, 4 limiter, 5 optional extras) each
+  get their own plan. Stages 3 and 4 start with a live smoke script that the
+  owner runs on their own machine; neither the script nor the stage 3 plan
+  is written yet.
 - Inputs: `src/emmykit/llm/`; `old_conversation/` (untracked, the owner's
   material — read, do not commit or edit without being asked).
-- **Next action:** all eight tasks of
-  `docs/superpowers/plans/2026-12-24-llm-scores.md` are built on branch
-  `llm-catalogue-and-policy`, and the fix wave after the whole-branch review is
-  in. Next: the re-review of the fix wave.
+- **Next action:** three things are the owner's (see "Open questions"): how
+  coding skills from the fallback metric should count, now that the stored
+  ranking covers Google, xAI and Groq; how to integrate the branch; and the
+  release of 0.8.0 (`RELEASING.md`). After that: write the live smoke script
+  and the stage 3 plan.
 
 ## Deferred items
 
@@ -68,9 +70,6 @@ stays open, unmerged, until stage 2 is on it (the owner's decision).
 
 Deferred by the catalogue and policy plan (stages 0 and 1) and its reviews:
 
-- **Open until Task 0 of the stage 2 plan is done:** with
-  `USE_LITELLM_PROXY` set (or `litellm.use_litellm_proxy`), LiteLLM sends
-  every host's models to a proxy, and strict mode does not notice.
 - llama.cpp's `/props` answer (`default_generation_settings.n_ctx`) is taken
   from its documentation and has not been checked against a live server.
   If the shape differs, a llama.cpp model's context is unknown and prompts
@@ -107,6 +106,43 @@ Deferred by the catalogue and policy plan (stages 0 and 1) and its reviews:
   a host id that contains `/` in `parse_catalogue_file`; `LocalEndpoint`
   logs a `user:password@` base URL at DEBUG and is not hashable.
 
+Deferred by the scores plan (stage 2) and its reviews:
+
+- With the LiteLLM proxy switch on, a local model loads but every send to it
+  is refused, and the error does not name the switch. Outside strict mode
+  the paid probe goes through a `litellm` redirect without a warning first.
+  Both fail closed or are warned about elsewhere; stage 3's transport
+  passes the address itself and removes them.
+- `alternative_model()` can replace the catalogue and the scores without
+  restoring them, so `describe_selection()` may report the new layers beside
+  the old skills until the next `apply_config()`. Stage 3 reworks it.
+- Two Epoch names that normalize alike, where no known model has that name,
+  cannot be settled in the rule file: the alias that would settle it is
+  reported as matching no model, `check` exits 1 and the release suite
+  fails. Not in today's data. Fix: report a collision only when a benchmark
+  entry or a row has that name.
+- Once the bundled Epoch snapshot is over 30 days old, a first run with no
+  cache accepts a much smaller Epoch download. A minimum count that age
+  never lifts would close it.
+- A source URL with a tab or newline inside an excluded site's host is kept.
+  None in the data; also test the parsed host.
+- There is no way to dismiss `newer version available` if the owner
+  declines a newer benchmark version: the release suite then fails until
+  the rule or the code changes.
+- models.dev's benchmark items carry a `metric` field that says what the
+  number is; it is ignored. The two rule metrics hold only rate synonyms
+  today.
+- `check` has no notice that a rule metric has stopped being filled in. A
+  line comparing the newest model the first rule metric scores with the
+  newest current model of the same lab would give it without a flagship
+  table.
+- `refresh.py` is 900 lines; split it if stage 5's overlay adds a fourth
+  document. `__main__.py` imports the private `_redirects` from the package;
+  it moves with the stage 3 transport.
+- Small test gaps: only one of the two scores documents absent at the
+  `LLMs` level; asking for fewer rule metrics at the refresh level; a parent
+  without a date; the dataset in the newer-version check.
+
 ## Cross-cutting decisions
 
 - **Approach (owner, 2026-12-23):** a small core with clear seams in which
@@ -133,6 +169,8 @@ Deferred by the catalogue and policy plan (stages 0 and 1) and its reviews:
 - **Cleared policy file (owner, 2026-12-24):** "I like your recommendations" — the whole reply, to five questions asked together. The recommendations it accepts for this file: add the name patterns a reviewer found missing (`chatglm`, `codeqwen`, `qwq`, `kimi`, `hunyuan`, `ernie`, and Yi written `yi_` or `yi `); keep an override of `true` able to clear a model whose host or lab is not on the allowlists (only the denied lists stop it), and say so in the file's header. The question "Are the four policy lists right as they stand?" carried no recommendation. The owner had the four lists in full in the same message and asked for no change; reading that as acceptance is Claude's interpretation, not the owner's words.
 
 - **Calls made while fixing the whole-branch review (Claude, 2026-12-24; the owner can overturn each):** in strict mode a remote host whose address a base-URL variable redirects (`OPENAI_BASE_URL` and the like) is left out with a warning, where the alternative was to stop the program; only `openai`, `anthropic`, `mistral`, `google`, `xai` and `groq` become active from their keys alone, and any other host must be named in `LLMConfig.hosts`; a failed catalogue refresh is not retried for an hour and none is tried offline; a temperature is not sent to a model that models.dev marks as not accepting one. Every ruling is listed at the end of the stage 1 plan.
+
+- **Calls made in the scores plan and its review fixes (Claude, 2026-12-24; the owner can overturn each):** the Epoch index and the benchmark entries are two cached documents beside the catalogue; the benchmarks file keeps scores for the rule's metrics only, and a count for the other metrics of the same benchmarks; `check` has no flagship test, and reports instead a host with no measured skill on a current model, a rule metric with fewer than 8 scores, a newer benchmark version, a dead alias, and stale or missing data; local models get no score from open data; `LLMs(catalogue=...)` without `scores=` loads no scores; the trial script is deleted and a stored ranking of all six default hosts is the regression check; a download in which a rule metric has lost its scores is refused whatever its age; a broken rule file costs only the skills; among equally recent scored parents the lowest value is inherited; scores are refreshed weekly at most. Every ruling is listed at the end of the stage 2 plan.
 
 ## Gotchas
 
@@ -171,20 +209,35 @@ Deferred by the catalogue and policy plan (stages 0 and 1) and its reviews:
   environment.
 
 - By default the first `apply_config()` of a process may download
-  `https://models.dev/api.json` (about 7 MB), at most once a day, with
-  `User-Agent: emmykit`. `EMMYKIT_LLM_REFRESH=never` or
-  `catalogue_refresh="never"` turns that off. Stage 2 adds two downloads
-  (Epoch AI's archive and models.dev's `models.json`) under the same
-  switch. Whether these are acceptable on a work machine is the owner's
-  call.
+  `https://models.dev/api.json` (about 7 MB) at most once a day, and Epoch
+  AI's archive (2.5 MB) and models.dev's `models.json` (0.7 MB) at most once
+  a week, each with `User-Agent: emmykit`. `EMMYKIT_LLM_REFRESH=never` or
+  `catalogue_refresh="never"` turns all three off; the bundled snapshots are
+  then used. Whether the downloads are acceptable on a work machine is the
+  owner's call.
+- Never run pixi through `env -i` in the container: without `PIXI_FROZEN`
+  it re-solves over the network and rewrites `pixi.lock` (it happened once
+  on 2026-12-24; the file was restored with `git restore`).
 - A "not modified" answer re-stamps the cached, reduced catalogue. When a
   reduction starts to extract a new field, bump its file's format number,
   or the field never arrives on a machine that already has a cache.
 
 ## Open questions
 
-None open.
+1. Coding skills from the fallback metric. On the bundled data every coding
+   skill of Google, xAI and Groq models comes from DeepSWE 1.1, the rule's
+   second metric, and four current Gemini 4 models inherit 1.000 from the
+   deprecated Gemini 4 Argon (first of 24 on DeepSWE). With a Google key
+   set, `code_skill_then_price` then picks `google/gemini-4-hydrogen` over
+   `openai/gpt-6.3-astra` (first of 31 on Terminal-Bench 4.1). Each value
+   follows the accepted rule; the owner accepted the ranking for OpenAI,
+   Anthropic and Mistral only. Leave it, use Terminal-Bench alone, or cap or
+   mark a fallback score? Asked of the owner on 2026-12-24. The stored
+   ranking (`tests/data/llm_ranking.json`) now shows all six hosts and names
+   the metric behind each coding skill.
+2. How to integrate branch `llm-catalogue-and-policy`, now that stage 2 is
+   on it. Asked of the owner on 2026-12-24.
 
 Answered and recorded under "Cross-cutting decisions": what `cleared`
 means (lab and host), how far the public API may change, the approach,
-and the endpoints in scope.
+the endpoints in scope, the scoring rule, and how the plans were run.
