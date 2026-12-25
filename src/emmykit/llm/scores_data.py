@@ -15,10 +15,8 @@ from __future__ import annotations
 import csv
 import io
 import json
-import lzma
 import sys
 import zipfile
-import zlib
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from datetime import datetime
@@ -34,17 +32,6 @@ EXCLUDED_SOURCES: Final = (
     "openrouter.ai",
 )  # no redistribution
 FILE_FORMAT: Final = 1
-
-# What reading a damaged, encrypted or oddly compressed zip member can raise.
-_ZIP_ERRORS: Final = (
-    zipfile.BadZipFile,
-    zlib.error,
-    lzma.LZMAError,
-    EOFError,
-    NotImplementedError,
-    RuntimeError,
-    OSError,
-)
 
 
 class ScoresDataError(ValueError):
@@ -218,7 +205,9 @@ def _epoch_table(body: bytes) -> str:
             return archive.read(EPOCH_MEMBER).decode("utf-8-sig")
     except ScoresDataError:
         raise
-    except (*_ZIP_ERRORS, UnicodeDecodeError) as error:
+    # zipfile documents no closed set of errors for damaged input (it raises a
+    # bare ValueError for some), so whatever it raises means the same thing.
+    except Exception as error:
         raise ScoresDataError(f"Epoch's zip archive cannot be read: {error}") from error
 
 
@@ -466,6 +455,39 @@ def reduce_benchmarks(
     )
 
 
+def _score_count(data: Mapping[str, Any]) -> int:
+    """Count the scores over all metrics of a benchmarks file."""
+    metrics = data.get("metrics")
+    return sum(
+        len(_mapping(_mapping(metric).get("scores")))
+        for metric in (metrics if isinstance(metrics, list) else ())
+    )
+
+
+def _check_scores_kept(
+    data: Mapping[str, Any], previous: Mapping[str, Any] | None
+) -> None:
+    """Reject a benchmarks file that has lost its scores.
+
+    Args:
+        data: The new file.
+        previous: The file in use, if any. It is compared only if it was reduced
+            with the same benchmark names.
+
+    Raises:
+        ScoresDataError: There are fewer than half as many scores as before.
+    """
+    if previous is None or set(_texts(data.get("benchmark_names"))) != set(
+        _texts(previous.get("benchmark_names"))
+    ):
+        return
+    count, before = _score_count(data), _score_count(previous)
+    if count * 2 < before:
+        raise ScoresDataError(
+            f"Scores file has {count} scores, under half of the previous {before}"
+        )
+
+
 def validate_benchmarks_file(
     data: Mapping[str, Any], *, previous: Mapping[str, Any] | None = None
 ) -> None:
@@ -478,8 +500,9 @@ def validate_benchmarks_file(
     Raises:
         ScoresDataError: The format is not ``FILE_FORMAT``, ``entries`` is not a
             mapping or is empty, ``metrics`` is not a list of named metrics with
-            finite scores, or there are fewer than half as many entries as in
-            ``previous``.
+            finite scores, there are fewer than half as many entries as in
+            ``previous``, or ``previous`` was reduced with the same benchmark
+            names and there are fewer than half as many scores over all metrics.
     """
     _check_format(data)
     entries = data.get("entries")
@@ -495,6 +518,7 @@ def validate_benchmarks_file(
             raise ScoresDataError(f"Benchmarks has a malformed metric: {metric!r}")
         _check_scores(scores, f"Benchmark {name!r}")
     _check_size(data, previous, "entries", "entries")
+    _check_scores_kept(data, previous)
 
 
 def parse_benchmarks_file(data: Mapping[str, Any], *, layer: str) -> Benchmarks:

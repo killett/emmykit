@@ -51,6 +51,19 @@ def _damaged_zip() -> bytes:
     return epoch_zip_sample().replace(b"GPT-6 Sol", b"GPT-6 Sox")
 
 
+def _inflated_offset_zip() -> bytes:
+    """An archive whose end record puts its directory far past where it is.
+
+    ``zipfile`` then places the member before the start of the file and raises a
+    bare ``ValueError`` on seeking to it.
+    """
+    body = bytearray(epoch_zip_sample())
+    # The end record is the last 22 bytes; the directory offset is 6 from the end.
+    offset = int.from_bytes(body[-6:-2], "little")
+    body[-6:-2] = (offset + 100_000).to_bytes(4, "little")
+    return bytes(body)
+
+
 def _epoch_file() -> dict[str, Any]:
     """The Epoch sample in its file format."""
     return reduce_epoch_index(epoch_zip_sample(), fetched_at=FETCHED, etag='"e"')
@@ -110,6 +123,7 @@ def test_the_epoch_sample_reduces_to_its_names_and_values() -> None:
         (_zip("Display name,eci\n,1\nA,\nB,n/a\nC,inf\n"), "no usable row"),
         (_zip(b"Display name,eci\n\xff\xfe,1\n"), "cannot be read"),
         (_damaged_zip(), "cannot be read"),
+        (_inflated_offset_zip(), "cannot be read"),
         (_zip("Display name,eci\n" + "x" * 200_000 + ",1\n"), "cannot be read"),
         (_zip(b"x" * (EPOCH_MEMBER_MAX_BYTES + 1)), "larger than"),
     ],
@@ -122,6 +136,7 @@ def test_the_epoch_sample_reduces_to_its_names_and_values() -> None:
         "no-usable-row",
         "not-utf-8",
         "bad-checksum",
+        "bad-offset",
         "oversized-field",
         "too-large",
     ],
@@ -398,6 +413,53 @@ def test_a_collapsed_download_is_rejected_for_the_benchmarks() -> None:
     data["entries"].popitem()
     with pytest.raises(ScoresDataError, match="3 .*half.* 8"):
         validate_benchmarks_file(data, previous=previous)
+
+
+def _scored(*counts: int) -> dict[str, Any]:
+    """The sample benchmarks file with metrics that hold ``counts`` scores."""
+    data = _benchmarks_file()
+    data["metrics"] = [
+        {
+            "name": "DeepSWE",
+            "version": str(n),
+            "scores": {f"m{i}": 1.0 for i in range(c)},
+        }
+        for n, c in enumerate(counts)
+    ]
+    return data
+
+
+def test_a_download_that_lost_its_scores_is_rejected() -> None:
+    """Fails if a renamed upstream field can overwrite a copy that has scores."""
+    document = models_json_sample()
+    for entry in document.values():
+        entry["results"] = entry.pop("benchmarks")
+    data = _benchmarks_file(document)
+    assert len(data["entries"]) == 8
+    with pytest.raises(ScoresDataError, match="0 scores.*half.* 9"):
+        validate_benchmarks_file(data, previous=_benchmarks_file())
+
+
+def test_half_of_the_scores_over_all_metrics_is_enough() -> None:
+    """Fails if exactly half is refused, or metrics are not totalled."""
+    previous = _scored(4, 2)
+    validate_benchmarks_file(_scored(1, 2), previous=previous)
+    with pytest.raises(ScoresDataError, match="2 scores.*half.* 6"):
+        validate_benchmarks_file(_scored(1, 1), previous=previous)
+
+
+def test_lost_scores_are_allowed_when_the_benchmark_names_changed() -> None:
+    """Fails if asking for other benchmarks is mistaken for lost scores."""
+    previous = _benchmarks_file(names={"Terminal-Bench", "SWE-Bench Pro"})
+    validate_benchmarks_file(_scored(), previous=previous)
+
+
+def test_the_order_of_the_benchmark_names_does_not_matter() -> None:
+    """Fails if a reordered name list switches the score check off."""
+    previous = _benchmarks_file()
+    previous["benchmark_names"].reverse()
+    with pytest.raises(ScoresDataError, match="scores"):
+        validate_benchmarks_file(_scored(), previous=previous)
 
 
 @pytest.mark.parametrize(
