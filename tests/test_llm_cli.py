@@ -64,6 +64,7 @@ def _isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Keep the developer's own settings and cache out of every test."""
     monkeypatch.delenv("EMMYKIT_LLM_POLICY", raising=False)
     monkeypatch.delenv("EMMYKIT_LLM_REFRESH", raising=False)
+    monkeypatch.delenv("LLM_MODEL_SCORES_JSON", raising=False)
     monkeypatch.setenv("EMMYKIT_LLM_CACHE_DIR", str(tmp_path / "default-cache"))
     # A sample download would be refused beside the bundled snapshots: it is tiny.
     folder = tmp_path / "sample-snapshots"
@@ -986,6 +987,23 @@ def test_show_prints_skills_and_sources(capsys: pytest.CaptureFixture[str]) -> N
         "epoch index: memory, fetched 2026-12-24",
         "benchmarks: memory, fetched 2026-12-24",
     ]
+
+
+@pytest.mark.parametrize("path", ["/some/scores.json", ""], ids=["set", "empty"])
+def test_show_says_that_a_files_overrides_are_not_shown(
+    path: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Fails if the listed skills differ from those LLMs uses with no word of it."""
+    monkeypatch.setenv("LLM_MODEL_SCORES_JSON", path)
+
+    code = main(["show"], catalogue=sample_catalogue(), environ=ENV, now=NOW)
+
+    assert code == 0
+    lines = capsys.readouterr().err.splitlines()
+    assert len(lines) == bool(path)
+    for line in lines:
+        assert "$LLM_MODEL_SCORES_JSON" in line
+        assert "not shown" in line
 
 
 def test_show_has_a_header_row(capsys: pytest.CaptureFixture[str]) -> None:

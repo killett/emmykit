@@ -57,6 +57,9 @@ from emmykit.llm.scores import (
 from emmykit.llm.scores_data import MetricId, ScoresData
 
 _NOTHING_IN_VIEW = "no main host has credentials; use --all-hosts"
+_OVERRIDES_NOT_SHOWN = (
+    "the skill overrides in the file that $LLM_MODEL_SCORES_JSON names are not shown"
+)
 _SHOW_HEADER = [
     "model",
     "lab",
@@ -522,6 +525,9 @@ def main(
             )
         if rule is None:
             print(f"scores: {rule_problem}", file=sys.stderr)
+        # As LLMs reads it: from the process, and empty is not set.
+        if os.environ.get("LLM_MODEL_SCORES_JSON"):
+            print(_OVERRIDES_NOT_SHOWN, file=sys.stderr)
         return _show(loaded, scores, policy, strict=args.strict)
     # ValueError covers unusable data and a bad EMMYKIT_LLM_REFRESH.
     except (PolicyError, ValueError) as error:
