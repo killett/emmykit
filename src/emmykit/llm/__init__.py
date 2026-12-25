@@ -240,6 +240,7 @@ class LLMs:
         self._applied_cleared:                      frozenset[str] = frozenset()  # unlike the above, never a temporary config's
         self._model_info:   Mapping[str, Mapping[str, Any]] = MappingProxyType({})
         self._redirects_warned:                         set[str] = set()  # host ids; see _warn_redirected()
+        self._refusals_warned:                          set[str] = set()  # host ids; see _warn_refused()
         self._temperature_warned:                       set[str] = set()  # model names; see _temperature_args()
         self._litellm_ready:                                bool = False  # True when/if LiteLLM client has been imported
         self._litellm_mod:                            Any | None = None
@@ -1032,6 +1033,20 @@ class LLMs:
             logging.warning("Requests for host %s go where %s points", host_id, redirect)
             self._redirects_warned.add(host_id)
 
+    def _warn_refused(self, host_id: str, outcome: str, redirect: str) -> None:
+        """
+        Warn, once per host, that strict mode does not use a host because its requests would go elsewhere.
+
+        Args:
+            host_id:  The host.
+            outcome:  What becomes of the host, such as "left out".
+            redirect: The names of what redirects it.
+        """
+        if host_id not in self._refusals_warned:
+            logging.warning("Host %s is %s: its requests would not go to the cleared host, because %s is set",
+                            host_id, outcome, redirect)
+            self._refusals_warned.add(host_id)
+
     def _assert_local_id_kept(self, litellm_mod: Any, name: str, call_args: Mapping[str, Any]) -> None:
         """
         Refuse to send to a local server if LiteLLM would ask it for another model than the one checked.
@@ -1119,8 +1134,7 @@ class LLMs:
                       if (found := _redirects(loaded.hosts[host_id], os.environ))}
         if cfg.only_cleared_models:
             for host_id, variables in redirected.items():
-                logging.warning("Host %s is left out: its requests would not go to the cleared host, because %s is set",
-                                host_id, variables)
+                self._warn_refused(host_id, "left out", variables)
             loaded = loaded.restrict(loaded.hosts.keys() - redirected.keys())
         else:
             for host_id, variables in redirected.items():
@@ -1319,8 +1333,7 @@ class LLMs:
             import litellm  # type: ignore
             redirect = self._redirect_of(model, litellm) if cfg.only_cleared_models else ""
             if redirect:  # a probe is a request too; not cached, so clearing the setting takes effect at once
-                logging.warning("Host %s is unavailable: its requests would not go to the cleared host, because %s is set",
-                                host, redirect)
+                self._warn_refused(host, "unavailable", redirect)
                 return False
             # Minimal completion. Guard with tiny timeout & 1 token.
             try:

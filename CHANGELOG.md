@@ -74,8 +74,8 @@ All notable changes to `emmykit` are documented here. Format follows
   loaded, and a policy that contradicts itself raises `PolicyConflictError`.
   An edited or newly chosen policy file takes effect at the next
   `apply_config()`.
-- **Breaking:** with `only_cleared_models`, a host is left out, with a
-  warning, while an environment variable such as `OPENAI_BASE_URL` or
+- **Breaking:** with `only_cleared_models`, a host is left out, with one
+  warning per host, while an environment variable such as `OPENAI_BASE_URL` or
   `ANTHROPIC_API_BASE` changes the address its requests go to.
   `send_prompt()` checks again, and raises `NotClearedError` for a remote
   model if such a variable or `litellm.api_base` is set. LiteLLM's proxy

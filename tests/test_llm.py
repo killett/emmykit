@@ -1794,6 +1794,29 @@ def test_strict_mode_sends_no_probe_while_litellm_has_a_global_address(
     assert asked == ["openai/gpt-5-mini"]
 
 
+@pytest.mark.parametrize("probe", [True, False], ids=["probe", "no-probe"])
+def test_the_redirect_warning_is_logged_once_per_host(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, probe: bool
+) -> None:
+    """Fails if the warning comes once per model or per selection, or if one host's silences another's."""
+    monkeypatch.setenv("MISTRAL_API_KEY", "k")
+    asked = _fake_litellm(monkeypatch)
+    if probe:  # a variable would keep the host from being loaded, so the probe would not see it
+        monkeypatch.setattr(sys.modules["litellm"], "api_base", ELSEWHERE, raising=False)
+    else:
+        monkeypatch.setenv("USE_LITELLM_PROXY", "True")
+    models = _llms()
+    config = LLMConfig(availability_probe=probe, availability_probe_allow_costly=probe, only_cleared_models=True)
+    for _ in range(2):
+        with pytest.raises(RuntimeError, match="No candidates"):
+            models.apply_config(config)
+    if probe:
+        assert len(_openai_models(models)) == 4
+    warned = [r.getMessage().split()[1] for r in caplog.records if "would not go to the cleared host" in r.getMessage()]
+    assert sorted(warned) == ["mistral", "openai"]
+    assert asked == []
+
+
 def test_strict_mode_loads_no_remote_row_behind_the_proxy_switch(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
