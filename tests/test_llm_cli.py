@@ -1049,6 +1049,22 @@ def test_show_strict_leaves_out_a_redirected_host(
     assert "openai/" not in captured.out.split("catalogue:")[0]
     assert "mistral/mistral-large-4" in captured.out
     assert "secret" not in captured.out + captured.err
+    assert captured.err == "redirected host: openai (OPENAI_BASE_URL is set)\n"
+
+
+def test_show_names_no_redirected_host_that_it_lists(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Fails if a host is reported as left out although its rows are shown."""
+    environ = {**ENV, "OPENAI_BASE_URL": "http://secret"}
+
+    main(
+        ["show", "--no-strict"], catalogue=sample_catalogue(), environ=environ, now=NOW
+    )
+
+    captured = capsys.readouterr()
+    assert "openai/gpt-6-sol" in captured.out
+    assert captured.err == ""
 
 
 def test_show_does_not_blame_credentials_for_a_redirect(

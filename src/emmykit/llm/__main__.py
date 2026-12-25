@@ -257,15 +257,24 @@ def _date(fetched_at: datetime | None) -> str:
     return fetched_at.date().isoformat() if fetched_at else "unknown"
 
 
-def _show(loaded: LoadedRows, scores: ScoresData, policy: ClearedPolicy) -> int:
+def _redirected_host(host_id: str, variables: Sequence[str]) -> str:
+    """Name a host whose requests would go elsewhere, and what redirects them."""
+    return f"redirected host: {host_id} ({', '.join(variables)} is set)"
+
+
+def _show(
+    loaded: LoadedRows, scores: ScoresData, policy: ClearedPolicy, *, strict: bool
+) -> int:
     """Print the rows in view and where they, their skills and the policy are from.
 
-    With no rows in view for lack of credentials, a hint goes to stderr.
+    With no rows in view for lack of credentials, a hint goes to stderr. So does
+    each host that strict mode has left out for a redirect.
 
     Args:
         loaded: The rows to list.
         scores: The scores documents their skills were read from.
         policy: The policy in force.
+        strict: Whether the rows were loaded in strict mode.
 
     Returns:
         The exit status.
@@ -274,6 +283,9 @@ def _show(loaded: LoadedRows, scores: ScoresData, policy: ClearedPolicy) -> int:
     # A host left out for a redirect, or rows left out by the policy, are not this.
     if not kept.hosts and not loaded.redirected:
         print(_NOTHING_IN_VIEW, file=sys.stderr)
+    if strict:
+        for host_id, variables in sorted(loaded.redirected.items()):
+            print(_redirected_host(host_id, variables), file=sys.stderr)
     table = [
         _cells(entry, loaded.verdicts[name], loaded.scores[name])
         for name, entry in sorted(kept.entries.items())
@@ -373,7 +385,7 @@ def _check(
         and name not in policy.overrides
     ]
     problems += [
-        f"redirected host: {host_id} ({', '.join(variables)} is set)"
+        _redirected_host(host_id, variables)
         for host_id, host in sorted(view.hosts.items())
         if (variables := _redirects(host, environ))
     ]
@@ -475,7 +487,7 @@ def main(
         if checking:
             everything, full_policy = _every_chat_row(catalogue, policy)
             return _check(loaded, everything, full_policy, scores, rule, environ, now)
-        return _show(loaded, scores, policy)
+        return _show(loaded, scores, policy, strict=args.strict)
     # ValueError covers unusable data and a bad EMMYKIT_LLM_REFRESH.
     except (PolicyError, ValueError) as error:
         print(f"error: {error}", file=sys.stderr)
