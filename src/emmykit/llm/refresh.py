@@ -1,8 +1,11 @@
-"""Loading the catalogue from its cache layers, and refreshing them.
+"""Loading the downloaded documents from their cache layers, and refreshing them.
 
-Three layers are tried in this order: a fresh copy in the cache folder, the last
-good copy there, and a snapshot bundled in the package. A refresh never raises
-into a caller: whatever goes wrong, the last good copy is left as it was.
+There are three documents: the catalogue, and two that hold scores (Epoch's index
+and models.dev's benchmarks). Each has its own files, and one implementation
+serves them all. Three layers are tried in this order: a fresh copy in the cache
+folder, the last good copy there, and a snapshot bundled in the package. A
+refresh never raises into a caller: whatever goes wrong, the last good copy is
+left as it was.
 """
 
 from __future__ import annotations
@@ -30,6 +33,20 @@ from emmykit.llm.models_dev import (
     reduce_models_dev,
     validate_catalogue_file,
 )
+from emmykit.llm.scores_data import (
+    BENCHMARKS_URL,
+    EPOCH_URL,
+    Benchmarks,
+    EpochIndex,
+    ScoresData,
+    ScoresDataError,
+    parse_benchmarks_file,
+    parse_epoch_index_file,
+    reduce_benchmarks,
+    reduce_epoch_index,
+    validate_benchmarks_file,
+    validate_epoch_index_file,
+)
 
 MODELS_DEV_URL: Final = "https://models.dev/api.json"
 CACHE_FILENAME: Final = "catalogue.json"
@@ -48,6 +65,14 @@ _CHUNK_BYTES: Final = 64 * 1024
 STALE_WARNING_AGE: Final = timedelta(days=30)
 SNAPSHOT_PATH: Final = Path(__file__).parent / "data" / "catalogue_snapshot.json"
 SNAPSHOT_HOSTS: Final = DEFAULT_HOSTS
+EPOCH_CACHE_FILENAME: Final = "epoch_index.json"
+BENCHMARKS_CACHE_FILENAME: Final = "benchmarks.json"
+EPOCH_SNAPSHOT_PATH: Final = (
+    Path(__file__).parent / "data" / "epoch_index_snapshot.json"
+)
+BENCHMARKS_SNAPSHOT_PATH: Final = (
+    Path(__file__).parent / "data" / "benchmarks_snapshot.json"
+)
 
 _logger = logging.getLogger(__name__)
 
@@ -70,9 +95,12 @@ class FetchResult:
 # Called with (url, etag, timeout).
 type Fetcher = Callable[[str, str | None, float], FetchResult]
 
+# Called with a finished message about a problem.
+type _Report = Callable[[str], object]
+
 
 def default_cache_dir() -> Path:
-    """Find the folder that holds the cached catalogue.
+    """Find the folder that holds the cached documents.
 
     Returns:
         ``$EMMYKIT_LLM_CACHE_DIR`` if set, else ``<cache>/emmykit/llm``, where
@@ -151,65 +179,163 @@ def http_fetch(url: str, etag: str | None, timeout: float) -> FetchResult:
         raise
 
 
-def _read_file(path: Path) -> tuple[dict[str, Any], Catalogue]:
-    """Read, validate and parse a catalogue file.
+@dataclass(frozen=True)
+class _Document[T: (Catalogue, EpochIndex, Benchmarks)]:
+    """What sets one cached document apart; every other rule is common to all.
+
+    Attributes:
+        label: What log messages call it.
+        noun: What the error about a missing copy calls it.
+        url: Where it is downloaded from.
+        cache_filename: Its file in the cache folder.
+        lock_filename: Its lock file there.
+        failed_filename: Its marker of a failed refresh there.
+        error: Raised for a download or a snapshot that cannot be used.
+        reduce: Turns a downloaded body, the fetch time and the entity tag into
+            the content of the cache file.
+        validate: Raises if a file is unfit to be used, or to replace the
+            previous one when that is given.
+        parse: Turns a file into its parsed form, marked with a layer.
+        suits: Whether a cached copy holds what is asked for. One that does not
+            is never fresh, and is replaced by a full download.
+    """
+
+    label: str
+    noun: str
+    url: str
+    cache_filename: str
+    lock_filename: str
+    failed_filename: str
+    error: type[ValueError]
+    reduce: Callable[[bytes, datetime, str | None], dict[str, Any]]
+    validate: Callable[[dict[str, Any], dict[str, Any] | None], None]
+    parse: Callable[[dict[str, Any], str], T]
+    suits: Callable[[T], bool] = lambda _parsed: True
+
+
+_CATALOGUE: Final = _Document[Catalogue](
+    label="LLM catalogue",
+    noun="catalogue",
+    url=MODELS_DEV_URL,
+    cache_filename=CACHE_FILENAME,
+    lock_filename=LOCK_FILENAME,
+    failed_filename=FAILED_FILENAME,
+    error=CatalogueDataError,
+    reduce=lambda body, now, etag: reduce_models_dev(
+        json.loads(body), fetched_at=now, etag=etag
+    ),
+    validate=lambda data, previous: validate_catalogue_file(data, previous=previous),
+    parse=lambda data, layer: parse_catalogue_file(data, layer=layer),
+)
+
+_EPOCH_INDEX: Final = _Document[EpochIndex](
+    label="Epoch index",
+    noun="Epoch index",
+    url=EPOCH_URL,
+    cache_filename=EPOCH_CACHE_FILENAME,
+    lock_filename="epoch_index.lock",
+    failed_filename="epoch_index.failed",
+    error=ScoresDataError,
+    reduce=lambda body, now, etag: reduce_epoch_index(body, fetched_at=now, etag=etag),
+    validate=lambda data, previous: validate_epoch_index_file(data, previous=previous),
+    parse=lambda data, layer: parse_epoch_index_file(data, layer=layer),
+)
+
+
+def _benchmarks_document(benchmark_names: Collection[str]) -> _Document[Benchmarks]:
+    """Describe the benchmarks document for a choice of benchmarks.
 
     Args:
+        benchmark_names: The benchmarks whose scores to keep. A copy reduced
+            with any other names does not suit.
+
+    Returns:
+        The document.
+    """
+    names = frozenset(benchmark_names)
+    return _Document(
+        label="benchmarks",
+        noun="benchmarks",
+        url=BENCHMARKS_URL,
+        cache_filename=BENCHMARKS_CACHE_FILENAME,
+        lock_filename="benchmarks.lock",
+        failed_filename="benchmarks.failed",
+        error=ScoresDataError,
+        reduce=lambda body, now, etag: reduce_benchmarks(
+            body, benchmark_names=names, fetched_at=now, etag=etag
+        ),
+        validate=lambda data, previous: validate_benchmarks_file(
+            data, previous=previous
+        ),
+        parse=lambda data, layer: parse_benchmarks_file(data, layer=layer),
+        suits=lambda benchmarks: benchmarks.names == names,
+    )
+
+
+def _read_file[T: (Catalogue, EpochIndex, Benchmarks)](
+    document: _Document[T], path: Path
+) -> tuple[dict[str, Any], T]:
+    """Read, validate and parse a cache or snapshot file.
+
+    Args:
+        document: The document it holds.
         path: The file.
 
     Returns:
-        The decoded file and the catalogue in it.
+        The decoded file and its parsed form.
 
     Raises:
         Exception: Whatever makes the file unreadable or unfit for use.
     """
     data = json.loads(path.read_bytes())
-    validate_catalogue_file(data)
-    return data, parse_catalogue_file(data, layer="stale-cache")
+    document.validate(data, None)
+    return data, document.parse(data, "stale-cache")
 
 
-def _read_cache(path: Path, level: int) -> tuple[dict[str, Any], Catalogue] | None:
+def _read_cache[T: (Catalogue, EpochIndex, Benchmarks)](
+    document: _Document[T], path: Path, report: _Report
+) -> tuple[dict[str, Any], T] | None:
     """Read the cache file if it is there and usable.
 
     Args:
+        document: The document it holds.
         path: The cache file.
-        level: Logging level for reporting a file that cannot be used.
+        report: Told about a file that cannot be used.
 
     Returns:
-        The decoded file and its catalogue, or ``None``.
+        The decoded file and its parsed form, or ``None``.
     """
     try:
-        return _read_file(path)
+        return _read_file(document, path)
     except (FileNotFoundError, NotADirectoryError):
         return None
     except Exception as error:  # noqa: BLE001 - any failure means unusable
-        _logger.log(level, "Ignoring unusable LLM catalogue %s: %r", path, error)
+        report(f"Ignoring unusable {document.label} {path}: {error!r}")
         return None
 
 
-def _decode_download(result: FetchResult) -> Any:
-    """Decode the document in a successful response.
+def _checked_body(result: FetchResult, error: type[ValueError]) -> bytes:
+    """Return the content of a successful response.
 
     Args:
         result: The response.
+        error: What to raise if there is none.
 
     Returns:
-        The decoded JSON.
+        The body.
 
     Raises:
-        CatalogueDataError: The status is not 200 or there is no content.
-        ValueError: The content is not JSON.
+        ValueError: The status is not 200 or there is no content; of the type
+            given by ``error``.
     """
     if result.status != 200 or result.body is None:
         size = len(result.body or b"")
-        raise CatalogueDataError(
-            f"Unusable download: status {result.status}, {size} bytes"
-        )
-    return json.loads(result.body)
+        raise error(f"Unusable download: status {result.status}, {size} bytes")
+    return result.body
 
 
 def _write_file(path: Path, data: dict[str, Any]) -> None:
-    """Replace a catalogue file atomically.
+    """Replace a cache or snapshot file atomically.
 
     Args:
         path: The file to replace; its folder must exist.
@@ -219,10 +345,13 @@ def _write_file(path: Path, data: dict[str, Any]) -> None:
     _replace_atomically(path, payload, append=False)
 
 
-def _update_cache(path: Path, now: datetime, fetch: Fetcher) -> None:
-    """Fetch the catalogue and replace the cache file if the result is good.
+def _update_cache[T: (Catalogue, EpochIndex, Benchmarks)](
+    document: _Document[T], path: Path, now: datetime, fetch: Fetcher
+) -> None:
+    """Fetch a document and replace its cache file if the result is good.
 
     Args:
+        document: The document.
         path: The cache file.
         now: Time to record as the fetch time.
         fetch: Downloads the document.
@@ -232,21 +361,21 @@ def _update_cache(path: Path, now: datetime, fetch: Fetcher) -> None:
             file is then unchanged.
     """
     # An unusable file is reported by whoever loads it, so only note it here.
-    found = _read_cache(path, logging.DEBUG)
+    found = _read_cache(document, path, _logger.debug)
     previous = found[0] if found else None
-    etag = previous.get("etag") if previous else None
-    result = fetch(MODELS_DEV_URL, etag, FETCH_TIMEOUT_SECONDS)
-    if result.status == 304 and previous is not None:
-        data = {**previous, "fetched_at": now.isoformat()}
+    # A copy that does not suit must not be renewed by a "not modified" answer.
+    renewable = previous if found and document.suits(found[1]) else None
+    etag = renewable.get("etag") if renewable else None
+    result = fetch(document.url, etag, FETCH_TIMEOUT_SECONDS)
+    if result.status == 304 and renewable is not None:
+        data = {**renewable, "fetched_at": now.isoformat()}
     else:
-        data = reduce_models_dev(
-            _decode_download(result), fetched_at=now, etag=result.etag
-        )
+        data = document.reduce(_checked_body(result, document.error), now, result.etag)
         # The size rule guards against one bad download. It must not keep an old
         # cache for good if the source really has become much smaller.
         age = _age(found[1], now) if found else None
         outdated = age is not None and age > STALE_WARNING_AGE
-        validate_catalogue_file(data, previous=None if outdated else previous)
+        document.validate(data, None if outdated else previous)
     _write_file(path, data)
 
 
@@ -303,6 +432,177 @@ def _failed_recently(marker: Path, now: datetime) -> bool:
     return -CLOCK_SKEW_TOLERANCE <= now - failed_at <= REFRESH_RETRY_AFTER
 
 
+def _refresh[T: (Catalogue, EpochIndex, Benchmarks)](
+    document: _Document[T],
+    cache_dir: Path,
+    *,
+    now: datetime,
+    fetch: Fetcher,
+    report: _Report,
+) -> bool:
+    """Bring one cached document up to date, recording a failure.
+
+    Args:
+        document: The document.
+        cache_dir: The cache folder; created if missing.
+        now: The current time, with a time zone.
+        fetch: Downloads the document.
+        report: Told about a failure.
+
+    Returns:
+        ``True`` if the cache file was updated. ``False`` if another process is
+        refreshing it, or if anything failed.
+    """
+    lock = cache_dir / document.lock_filename
+    marker = cache_dir / document.failed_filename
+    try:
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        if not _acquire_lock(lock):
+            _logger.debug("%s refresh skipped: %s is held", document.label, lock)
+            return False
+        try:
+            _update_cache(document, cache_dir / document.cache_filename, now, fetch)
+        finally:
+            with contextlib.suppress(OSError):
+                lock.unlink()
+    except Exception as error:  # noqa: BLE001 - a refresh never raises
+        report(f"Could not refresh the {document.label}: {error!r}")
+        _record_failure(marker, now)
+        return False
+    with contextlib.suppress(OSError):
+        marker.unlink(missing_ok=True)
+    return True
+
+
+def _refresh_if_due[T: (Catalogue, EpochIndex, Benchmarks)](
+    document: _Document[T],
+    cache_dir: Path,
+    *,
+    now: datetime,
+    fetch: Fetcher,
+    report: _Report,
+) -> bool:
+    """Refresh one cached document unless that failed recently.
+
+    Args:
+        document: The document.
+        cache_dir: The cache folder.
+        now: The current time, with a time zone.
+        fetch: Downloads the document.
+        report: Told about a failure.
+
+    Returns:
+        Whether the cache file was updated.
+    """
+    if _failed_recently(cache_dir / document.failed_filename, now):
+        _logger.debug(
+            "%s refresh skipped: it failed less than an hour ago", document.label
+        )
+        return False
+    return _refresh(document, cache_dir, now=now, fetch=fetch, report=report)
+
+
+def _age(
+    parsed: Catalogue | EpochIndex | Benchmarks, now: datetime
+) -> timedelta | None:
+    """Return how old a document's data is, or ``None`` if that is unknown."""
+    fetched_at = parsed.fetched_at
+    if fetched_at is None or fetched_at.utcoffset() is None:
+        return None
+    return now - fetched_at
+
+
+def _load_snapshot[T: (Catalogue, EpochIndex, Benchmarks)](
+    document: _Document[T], path: Path
+) -> T:
+    """Load the snapshot, the layer with nothing left behind it.
+
+    Args:
+        document: The document it holds.
+        path: The snapshot file.
+
+    Returns:
+        Its parsed form.
+
+    Raises:
+        ValueError: The file is missing or unusable; of the document's ``error``
+            type.
+    """
+    try:
+        parsed = _read_file(document, path)[1]
+    except Exception as error:
+        raise document.error(
+            f"No usable cached {document.noun}, and the snapshot {path} is unusable: "
+            f"{error!r}"
+        ) from error
+    return replace(parsed, layer="snapshot")
+
+
+def _check_refresh_mode(refresh: str) -> None:
+    """Raise ``ValueError`` unless ``refresh`` is ``"auto"`` or ``"never"``."""
+    if refresh not in ("auto", "never"):
+        raise ValueError(f"refresh must be 'auto' or 'never', not {refresh!r}")
+
+
+def _load[T: (Catalogue, EpochIndex, Benchmarks)](
+    document: _Document[T],
+    cache_dir: Path,
+    *,
+    max_age: timedelta,
+    refresh: str,
+    now: datetime,
+    fetch: Fetcher,
+    snapshot_path: Path,
+    report: _Report,
+) -> T:
+    """Load one document from the best layer available.
+
+    Args:
+        document: The document.
+        cache_dir: The cache folder.
+        max_age: A cache younger than this is fresh, unless it is dated more
+            than ``CLOCK_SKEW_TOLERANCE`` in the future or does not suit.
+        refresh: ``"auto"`` to refresh a cache that is not fresh, unless that
+            failed within ``REFRESH_RETRY_AFTER``; ``"never"`` to make no
+            request.
+        now: The current time, with a time zone.
+        fetch: Downloads the document.
+        snapshot_path: The file to use when there is no usable cache.
+        report: Told about each problem that the caller's user should know of.
+
+    Returns:
+        The parsed document, with ``layer`` set to ``"cache"``,
+        ``"stale-cache"`` or ``"snapshot"``.
+
+    Raises:
+        ValueError: There is no usable cache and the snapshot is missing or
+            unusable; of the document's ``error`` type.
+    """
+    path = cache_dir / document.cache_filename
+    found = _read_cache(document, path, report)
+    parsed = found[1] if found else None
+    age = _age(parsed, now) if parsed else None
+    if (
+        parsed
+        and age is not None
+        and -CLOCK_SKEW_TOLERANCE <= age < max_age
+        and document.suits(parsed)
+    ):
+        parsed = replace(parsed, layer="cache")
+    elif refresh == "auto" and _refresh_if_due(
+        document, cache_dir, now=now, fetch=fetch, report=report
+    ):
+        updated = _read_cache(document, path, report)
+        if updated:
+            parsed = replace(updated[1], layer="cache")
+    if parsed is None:
+        parsed = _load_snapshot(document, snapshot_path)
+    age = _age(parsed, now)
+    if age is not None and age > STALE_WARNING_AGE:
+        report(f"The {document.label} data is {age.days} days old")
+    return parsed
+
+
 def refresh_cache(
     cache_dir: Path, *, now: datetime, fetch: Fetcher = http_fetch
 ) -> bool:
@@ -319,72 +619,7 @@ def refresh_cache(
         ``True`` if the cache file was updated. ``False`` if another process is
         refreshing it, or if anything failed, which is logged as a warning.
     """
-    lock = cache_dir / LOCK_FILENAME
-    marker = cache_dir / FAILED_FILENAME
-    try:
-        cache_dir.mkdir(parents=True, exist_ok=True)
-        if not _acquire_lock(lock):
-            _logger.debug("LLM catalogue refresh skipped: %s is held", lock)
-            return False
-        try:
-            _update_cache(cache_dir / CACHE_FILENAME, now, fetch)
-        finally:
-            with contextlib.suppress(OSError):
-                lock.unlink()
-    except Exception as error:  # noqa: BLE001 - a refresh never raises
-        _logger.warning("Could not refresh the LLM catalogue: %r", error)
-        _record_failure(marker, now)
-        return False
-    with contextlib.suppress(OSError):
-        marker.unlink(missing_ok=True)
-    return True
-
-
-def _refresh_if_due(cache_dir: Path, *, now: datetime, fetch: Fetcher) -> bool:
-    """Refresh the cache unless that failed recently.
-
-    Args:
-        cache_dir: The cache folder.
-        now: The current time, with a time zone.
-        fetch: Downloads the document.
-
-    Returns:
-        Whether the cache file was updated.
-    """
-    if _failed_recently(cache_dir / FAILED_FILENAME, now):
-        _logger.debug("LLM catalogue refresh skipped: it failed less than an hour ago")
-        return False
-    return refresh_cache(cache_dir, now=now, fetch=fetch)
-
-
-def _age(catalogue: Catalogue, now: datetime) -> timedelta | None:
-    """Return how old a catalogue's data is, or ``None`` if that is unknown."""
-    fetched_at = catalogue.fetched_at
-    if fetched_at is None or fetched_at.utcoffset() is None:
-        return None
-    return now - fetched_at
-
-
-def _load_snapshot(path: Path) -> Catalogue:
-    """Load the snapshot, the layer with nothing left behind it.
-
-    Args:
-        path: The snapshot file.
-
-    Returns:
-        Its catalogue.
-
-    Raises:
-        CatalogueDataError: The file is missing or unusable.
-    """
-    try:
-        catalogue = _read_file(path)[1]
-    except Exception as error:
-        raise CatalogueDataError(
-            f"No usable cached catalogue, and the snapshot {path} is unusable: "
-            f"{error!r}"
-        ) from error
-    return replace(catalogue, layer="snapshot")
+    return _refresh(_CATALOGUE, cache_dir, now=now, fetch=fetch, report=_logger.warning)
 
 
 def load_catalogue(
@@ -418,24 +653,17 @@ def load_catalogue(
         CatalogueDataError: There is no usable cache and the snapshot is
             missing or unusable.
     """
-    if refresh not in ("auto", "never"):
-        raise ValueError(f"refresh must be 'auto' or 'never', not {refresh!r}")
-    path = cache_dir / CACHE_FILENAME
-    found = _read_cache(path, logging.WARNING)
-    catalogue = found[1] if found else None
-    age = _age(catalogue, now) if catalogue else None
-    if catalogue and age is not None and -CLOCK_SKEW_TOLERANCE <= age < max_age:
-        catalogue = replace(catalogue, layer="cache")
-    elif refresh == "auto" and _refresh_if_due(cache_dir, now=now, fetch=fetch):
-        updated = _read_cache(path, logging.WARNING)
-        if updated:
-            catalogue = replace(updated[1], layer="cache")
-    if catalogue is None:
-        catalogue = _load_snapshot(snapshot_path)
-    age = _age(catalogue, now)
-    if age is not None and age > STALE_WARNING_AGE:
-        _logger.warning("The LLM catalogue data is %d days old", age.days)
-    return catalogue
+    _check_refresh_mode(refresh)
+    return _load(
+        _CATALOGUE,
+        cache_dir,
+        max_age=max_age,
+        refresh=refresh,
+        now=now,
+        fetch=fetch,
+        snapshot_path=snapshot_path,
+        report=_logger.warning,
+    )
 
 
 def write_snapshot(
@@ -460,7 +688,10 @@ def write_snapshot(
     """
     result = fetch(MODELS_DEV_URL, None, FETCH_TIMEOUT_SECONDS)
     data = reduce_models_dev(
-        _decode_download(result), fetched_at=now, etag=result.etag, hosts=hosts
+        json.loads(_checked_body(result, CatalogueDataError)),
+        fetched_at=now,
+        etag=result.etag,
+        hosts=hosts,
     )
     validate_catalogue_file(
         data,
@@ -469,3 +700,180 @@ def write_snapshot(
     )
     dest.parent.mkdir(parents=True, exist_ok=True)
     _write_file(dest, data)
+
+
+def _load_or_none[T: (EpochIndex, Benchmarks)](
+    document: _Document[T],
+    cache_dir: Path,
+    *,
+    max_age: timedelta,
+    refresh: str,
+    now: datetime,
+    fetch: Fetcher,
+    snapshot_path: Path,
+) -> T | None:
+    """Load a document that callers can do without.
+
+    Args:
+        document: The document.
+        cache_dir: The cache folder.
+        max_age: The age from which a cache is no longer fresh.
+        refresh: ``"auto"`` or ``"never"``.
+        now: The current time, with a time zone.
+        fetch: Downloads the document.
+        snapshot_path: The file to use when there is no usable cache.
+
+    Returns:
+        The parsed document, or ``None`` if no layer has a usable copy. One
+        warning then tells everything that went wrong.
+    """
+    problems: list[str] = []
+    try:
+        parsed = _load(
+            document,
+            cache_dir,
+            max_age=max_age,
+            refresh=refresh,
+            now=now,
+            fetch=fetch,
+            snapshot_path=snapshot_path,
+            report=problems.append,
+        )
+    except document.error as error:
+        reasons = "; ".join([*problems, str(error)])
+        _logger.warning("Continuing without the %s: %s", document.label, reasons)
+        return None
+    for problem in problems:
+        _logger.warning("%s", problem)
+    return parsed
+
+
+def load_scores(
+    cache_dir: Path,
+    *,
+    max_age: timedelta,
+    refresh: str,
+    now: datetime,
+    benchmark_names: Collection[str],
+    fetch: Fetcher = http_fetch,
+    epoch_snapshot: Path = EPOCH_SNAPSHOT_PATH,
+    benchmarks_snapshot: Path = BENCHMARKS_SNAPSHOT_PATH,
+) -> ScoresData:
+    """Load both scores documents, each from the best layer available.
+
+    The layers and their rules are those of ``load_catalogue``. In addition, a
+    cached benchmarks file that was reduced with other names than
+    ``benchmark_names`` is never fresh.
+
+    Args:
+        cache_dir: The cache folder.
+        max_age: A cache younger than this is fresh, unless it is dated more
+            than ``CLOCK_SKEW_TOLERANCE`` in the future.
+        refresh: ``"auto"`` to refresh a cache that is not fresh, unless that
+            failed within ``REFRESH_RETRY_AFTER``; ``"never"`` to make no
+            request.
+        now: The current time, with a time zone.
+        benchmark_names: The benchmarks whose scores are needed.
+        fetch: Downloads the documents.
+        epoch_snapshot: The index to use when there is no usable cache.
+        benchmarks_snapshot: The benchmarks to use when there is no usable
+            cache.
+
+    Returns:
+        The scores. A document with no usable copy in any layer is ``None``,
+        which is logged as one warning.
+
+    Raises:
+        ValueError: ``refresh`` is neither ``"auto"`` nor ``"never"``.
+    """
+    _check_refresh_mode(refresh)
+    return ScoresData(
+        epoch=_load_or_none(
+            _EPOCH_INDEX,
+            cache_dir,
+            max_age=max_age,
+            refresh=refresh,
+            now=now,
+            fetch=fetch,
+            snapshot_path=epoch_snapshot,
+        ),
+        benchmarks=_load_or_none(
+            _benchmarks_document(benchmark_names),
+            cache_dir,
+            max_age=max_age,
+            refresh=refresh,
+            now=now,
+            fetch=fetch,
+            snapshot_path=benchmarks_snapshot,
+        ),
+    )
+
+
+def refresh_scores(
+    cache_dir: Path,
+    *,
+    now: datetime,
+    benchmark_names: Collection[str],
+    fetch: Fetcher = http_fetch,
+) -> dict[str, bool]:
+    """Bring both cached scores documents up to date, each on its own.
+
+    A failure is recorded in the cache folder, for ``load_scores``.
+
+    Args:
+        cache_dir: The cache folder; created if missing.
+        now: The current time, with a time zone.
+        benchmark_names: The benchmarks whose scores to keep.
+        fetch: Downloads the documents.
+
+    Returns:
+        Whether each cache file was updated, under ``"Epoch index"`` and
+        ``"benchmarks"``. ``False`` if another process is refreshing it, or if
+        anything failed, which is logged as a warning.
+    """
+    documents: tuple[_Document[Any], ...] = (
+        _EPOCH_INDEX,
+        _benchmarks_document(benchmark_names),
+    )
+    return {
+        document.label: _refresh(
+            document, cache_dir, now=now, fetch=fetch, report=_logger.warning
+        )
+        for document in documents
+    }
+
+
+def write_scores_snapshots(
+    dest_dir: Path,
+    *,
+    now: datetime,
+    benchmark_names: Collection[str],
+    fetch: Fetcher = http_fetch,
+) -> None:
+    """Download both scores documents and write a snapshot of each.
+
+    Nothing is written unless both downloads are usable.
+
+    Args:
+        dest_dir: The folder to write to; created if missing.
+        now: Time to record as the fetch time.
+        benchmark_names: The benchmarks whose scores to keep.
+        fetch: Downloads the documents.
+
+    Raises:
+        OSError: A download or a write failed.
+        ScoresDataError: A download is not usable.
+    """
+    snapshots: dict[str, dict[str, Any]] = {}
+    for document, filename in (
+        (_EPOCH_INDEX, EPOCH_SNAPSHOT_PATH.name),
+        (_benchmarks_document(benchmark_names), BENCHMARKS_SNAPSHOT_PATH.name),
+    ):
+        result = fetch(document.url, None, FETCH_TIMEOUT_SECONDS)
+        body = _checked_body(result, document.error)
+        data = document.reduce(body, now, result.etag)
+        document.validate(data, None)
+        snapshots[filename] = data
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    for filename, data in snapshots.items():
+        _write_file(dest_dir / filename, data)
