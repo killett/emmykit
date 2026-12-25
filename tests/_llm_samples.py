@@ -12,7 +12,9 @@ from typing import Any
 
 from emmykit.llm.catalogue import Catalogue
 from emmykit.llm.models_dev import parse_catalogue_file, reduce_models_dev
+from emmykit.llm.scores import ScoreRule
 from emmykit.llm.scores_data import (
+    MetricId,
     ScoresData,
     parse_benchmarks_file,
     parse_epoch_index_file,
@@ -347,4 +349,16 @@ def sample_scores() -> ScoresData:
             ),
             layer="memory",
         ),
+    )
+
+
+def sample_rule() -> ScoreRule:
+    """The accepted rule: Terminal-Bench, then DeepSWE, and the one alias."""
+    return ScoreRule(
+        code_metrics=(
+            MetricId("Terminal-Bench", "4.1", "max effort"),
+            MetricId("DeepSWE", "1.1"),
+        ),
+        general_aliases={"Mistral Small 3.1 24B": "Mistral Small 3.1"},
+        source="sample",
     )
