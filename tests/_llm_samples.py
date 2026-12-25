@@ -1,12 +1,24 @@
-"""Miniature models.dev data shared by the LLM tests."""
+"""Miniature models.dev and Epoch data shared by the LLM tests."""
 
 from __future__ import annotations
 
+import csv
+import io
+import json
+import zipfile
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any
 
 from emmykit.llm.catalogue import Catalogue
 from emmykit.llm.models_dev import parse_catalogue_file, reduce_models_dev
+from emmykit.llm.scores_data import (
+    ScoresData,
+    parse_benchmarks_file,
+    parse_epoch_index_file,
+    reduce_benchmarks,
+    reduce_epoch_index,
+)
 
 FETCHED = datetime(2026, 12, 24, 12, 0, tzinfo=UTC)
 
@@ -202,4 +214,137 @@ def sample_catalogue() -> Catalogue:
     """The sample, reduced and parsed, as an in-memory catalogue."""
     return parse_catalogue_file(
         reduce_models_dev(models_dev_sample(), fetched_at=FETCHED), layer="memory"
+    )
+
+
+EPOCH_SAMPLE: dict[str, float] = {
+    "Mistral Small 3.1": 100.0,
+    "Claude Haiku 5": 110.0,
+    "GPT-6 Luna": 120.0,
+    "GPT-6 Sol": 150.0,
+    "Claude Sonnet 5.6": 160.0,
+}
+
+
+def epoch_zip_sample(scores: Mapping[str, float] = EPOCH_SAMPLE) -> bytes:
+    """Epoch's benchmark archive in miniature, with one unrelated member."""
+    table = io.StringIO()
+    writer = csv.writer(table)
+    writer.writerow(["Model", "Display name", "eci", "date", "Organization"])
+    for number, (name, value) in enumerate(scores.items()):
+        writer.writerow([f"model-{number}", name, value, "2026-06-01", "Some Lab"])
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("epoch_capabilities_index/eci_scores.csv", table.getvalue())
+        archive.writestr("benchmarks/unrelated.csv", "Display name,eci\nIntruder,999\n")
+    return buffer.getvalue()
+
+
+def _item(
+    name: str,
+    score: float,
+    version: str | None = None,
+    variant: str | None = None,
+    source: str = "https://www.tbench.ai/a",
+) -> dict[str, Any]:
+    """Build one models.dev benchmark item."""
+    item: dict[str, Any] = {"name": name, "score": score, "source": source}
+    if version is not None:
+        item["version"] = version
+    if variant is not None:
+        item["variant"] = variant
+    return item
+
+
+def _tb(
+    score: float,
+    variant: str = "max effort",
+    source: str = "https://www.tbench.ai/a",
+) -> dict[str, Any]:
+    """A Terminal-Bench 4.1 item."""
+    return _item("Terminal-Bench", score, "4.1", variant, source)
+
+
+def _ds(score: float) -> dict[str, Any]:
+    """A DeepSWE 1.1 item."""
+    return _item("DeepSWE", score, "1.1")
+
+
+def models_json_sample() -> dict[str, Any]:
+    """models.dev's ``models.json`` in miniature."""
+    rows: list[tuple[str, str, str, str, list[dict[str, Any]]]] = [
+        (
+            "openai/gpt-6-sol",
+            "GPT-6 Sol",
+            "gpt-sol",
+            "2026-06-01",
+            [
+                _tb(60.0),
+                _tb(55.0, source="https://openai.com/a"),
+                _tb(99.0, source="https://artificialanalysis.ai/a"),
+            ],
+        ),
+        ("openai/gpt-6-luna", "GPT-6 Luna", "gpt-luna", "2026-06-01", [_tb(30.0)]),
+        ("openai/gpt-5-luna", "GPT-5 Luna", "gpt-luna", "2025-12-01", [_tb(20.0)]),
+        (
+            "anthropic/claude-sonnet-5-6",
+            "Claude Sonnet 5.6",
+            "claude-sonnet",
+            "2026-06-01",
+            [_tb(60.0), _ds(70.0), _item("SWE-Bench Pro", 50.0)],
+        ),
+        (
+            "anthropic/claude-haiku-5",
+            "Claude Haiku 5",
+            "claude-haiku",
+            "2026-01-15",
+            [_ds(40.0)],
+        ),
+        (
+            "mistral/mistral-large-4",
+            "Mistral Large 4",
+            "mistral-large",
+            "2026-06-01",
+            [_ds(50.0), _tb(80.0, "xhigh effort")],
+        ),
+        (
+            "mistral/mistral-small-3-1",
+            "Mistral Small 3.1 24B",
+            "mistral-small",
+            "2025-03-17",
+            [],
+        ),
+        (
+            "zhipuai/glm-5.4",
+            "GLM-5.4",
+            "glm",
+            "2026-06-01",
+            [_tb(45.0), _tb(46.0, source="https://data.openrouter.ai/a")],
+        ),
+    ]
+    return {
+        key: {
+            "name": name,
+            "family": family,
+            "release_date": released,
+            "benchmarks": items,
+        }
+        for key, name, family, released, items in rows
+    }
+
+
+def sample_scores() -> ScoresData:
+    """Both scores documents, reduced and parsed, as an in-memory copy."""
+    return ScoresData(
+        epoch=parse_epoch_index_file(
+            reduce_epoch_index(epoch_zip_sample(), fetched_at=FETCHED), layer="memory"
+        ),
+        benchmarks=parse_benchmarks_file(
+            reduce_benchmarks(
+                json.dumps(models_json_sample()).encode(),
+                benchmark_names={"Terminal-Bench", "DeepSWE"},
+                fetched_at=FETCHED,
+            ),
+            layer="memory",
+        ),
     )
