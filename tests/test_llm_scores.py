@@ -413,7 +413,7 @@ def test_a_missing_document_makes_its_skill_unknown() -> None:
     for row, (_, code) in EXPECTED.items():
         assert without_epoch[row].general == UNKNOWN
         _assert_skill(without_epoch[row].code, *code)
-    # Only the rows' own display names still reach the Epoch index.
+    # Entry names are lost: only catalogue display names reach the Epoch index.
     named = {
         "openai/gpt-6-sol": 0.75,
         "openai/gpt-6-luna": 0.5,
@@ -589,3 +589,49 @@ def test_a_rule_metric_without_a_version_has_no_newer_one() -> None:
     assert problems == [
         "metric has fewer than 2 scores: Terminal-Bench / no version / max effort"
     ]
+
+
+@pytest.mark.parametrize(
+    "aliases", [{}, {"！": "GPT-6 Sol"}], ids=["no alias", "empty alias key"]
+)
+def test_a_name_that_normalizes_to_nothing_matches_nothing(
+    aliases: dict[str, str],
+) -> None:
+    """Fails if unrelated non-Latin names all match through the empty string."""
+    data = _data(
+        _with_entries({"lab/x": _entry("混元")}),
+        {**EPOCH_SAMPLE, "模型": 90.0},
+    )
+    rows = [
+        _zed("display", "混元"),
+        _zed("entry", "Zed 9", canonical="lab/x"),
+        _zed("sol", "GPT-6 Sol"),
+    ]
+    rule = replace(sample_rule(), general_aliases=aliases)
+
+    found = _score(data, rows, rule)
+
+    assert found["h/display"].general == UNKNOWN
+    assert found["h/entry"].general == UNKNOWN
+    # The unmatchable Epoch model still counts: 4 of the other 5 are below Sol.
+    _assert_skill(found["h/sol"].general, 0.8, "measured")
+
+
+def test_names_that_normalize_to_nothing_are_not_called_ambiguous() -> None:
+    """Fails if two unrelated non-Latin Epoch names are reported as a collision."""
+    data = _data(epoch={**EPOCH_SAMPLE, "模型": 90.0, "工具": 80.0})
+
+    assert scores_problems(data, sample_rule()) == []
+
+
+def test_twin_names_survive_a_missing_benchmarks_document() -> None:
+    """Fails if twins, which come from the catalogue, are lost with the benchmarks."""
+    latest = _zed("zed-latest", "Zed 1 (latest)")
+    plain = _zed("zed-1", "Zed 1", canonical="lab/zed-1")
+
+    found = _score(replace(_zed_data(), benchmarks=None), [latest, plain])
+
+    # 130 has four of the six other Epoch values below it.
+    _assert_skill(found["h/zed-latest"].general, 4 / 6, "measured")
+    assert found["h/zed-latest"].code == UNKNOWN
+    assert found["h/zed-1"].code == UNKNOWN

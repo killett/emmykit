@@ -209,10 +209,14 @@ class _Model:
 
 
 def _by_normalized_name(names: Iterable[str]) -> dict[str, list[str]]:
-    """Group display names that normalize alike."""
+    """Group display names that normalize alike.
+
+    A name that normalizes to nothing is in no group: it cannot be compared.
+    """
     groups: dict[str, list[str]] = {}
     for name in names:
-        groups.setdefault(normalize_name(name), []).append(name)
+        if normalized := normalize_name(name):
+            groups.setdefault(normalized, []).append(name)
     return groups
 
 
@@ -233,7 +237,8 @@ def _general_measure(
     }
 
     def measure(model: _Model) -> float | None:
-        for name in map(normalize_name, model.names):
+        # An empty name is dropped before the aliases, so that no alias applies.
+        for name in filter(None, map(normalize_name, model.names)):
             name = aliases.get(name, name)
             if name in index:
                 return index[name]
