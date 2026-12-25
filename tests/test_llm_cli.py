@@ -25,6 +25,7 @@ from emmykit.llm.refresh import (
     BENCHMARKS_SNAPSHOT_PATH,
     CACHE_FILENAME,
     EPOCH_SNAPSHOT_PATH,
+    MODELS_DEV_URL,
     SNAPSHOT_HOSTS,
     SNAPSHOT_PATH,
     FetchResult,
@@ -1332,6 +1333,28 @@ def test_scores_are_loaded_from_the_cache_dir(
         assert "benchmarks: cache, fetched 2026-12-24\n" in out
     else:
         assert "general known for 2 of 5, code for 3 of 5" in out
+
+
+@pytest.mark.parametrize(
+    ("days", "requested"), [(6, []), (7, [EPOCH_URL, BENCHMARKS_URL])]
+)
+def test_scores_are_downloaded_again_after_a_week(
+    days: int, requested: list[str], tmp_path: Path
+) -> None:
+    """Fails if show asks for the scores daily, or for the catalogue weekly."""
+    asked: list[str] = []
+
+    def recording(url: str, etag: str | None, timeout: float) -> FetchResult:
+        asked.append(url)
+        return _sample_fetch(url, etag, timeout)
+
+    argv = ["--cache-dir", str(tmp_path)]
+    assert main(["refresh", *argv], fetch=_sample_fetch, now=NOW) == 0
+
+    later = NOW + timedelta(days=days)
+    main(["show", *argv], scores=None, environ=ENV, fetch=recording, now=later)
+
+    assert asked == [MODELS_DEV_URL, *requested]
 
 
 @pytest.mark.parametrize("how", ["flag", "variable"])

@@ -33,6 +33,7 @@ from emmykit.llm.policy import (
 from emmykit.llm.refresh import (
     BENCHMARKS_SNAPSHOT_PATH,
     EPOCH_SNAPSHOT_PATH,
+    SCORES_MAX_AGE,
     SNAPSHOT_PATH,
     STALE_WARNING_AGE,
     Fetcher,
@@ -485,7 +486,7 @@ def main(
         elif scores is None:
             scores = load_scores(
                 cache_dir,
-                max_age=LLMConfig.catalogue_max_age,
+                max_age=max(SCORES_MAX_AGE, LLMConfig.catalogue_max_age),
                 refresh=mode,
                 now=now,
                 code_metrics=rule.code_metrics,

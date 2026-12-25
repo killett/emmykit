@@ -2230,6 +2230,19 @@ def _recorded_scores(monkeypatch: pytest.MonkeyPatch, data: ScoresData) -> list[
     return calls
 
 
+@pytest.mark.parametrize(("catalogue_age", "scores_age"), [(timedelta(hours=3), timedelta(days=7)),
+                                                         (timedelta(days=9), timedelta(days=9))])
+def test_scores_are_refreshed_at_most_weekly(
+    monkeypatch: pytest.MonkeyPatch, catalogue_age: timedelta, scores_age: timedelta
+) -> None:
+    """Fails if the scores are downloaded as often as the catalogue, or more often than the user asked."""
+    catalogues = _recorded_loads(monkeypatch)
+    calls = _recorded_scores(monkeypatch, sample_scores())
+    LLMs().apply_config(LLMConfig(**CONFIG, catalogue_max_age=catalogue_age))
+    assert catalogues[0][1]["max_age"] == catalogue_age
+    assert calls[0][1]["max_age"] == scores_age
+
+
 def test_scores_load_with_the_catalogue(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Fails if a setting isn't passed on, the result is unused, or each config loads again."""
     catalogues = _recorded_loads(monkeypatch)
@@ -2239,7 +2252,7 @@ def test_scores_load_with_the_catalogue(tmp_path: Path, monkeypatch: pytest.Monk
     models.apply_config(config)
     models.apply_config(config)
     [(cache_dir, kwargs)] = calls
-    assert (cache_dir, kwargs["refresh"], kwargs["max_age"]) == (tmp_path, "never", timedelta(hours=3))
+    assert (cache_dir, kwargs["refresh"]) == (tmp_path, "never")
     assert kwargs["code_metrics"] == sample_rule().code_metrics
     assert kwargs["now"] == catalogues[0][1]["now"]
     assert models.model_info["openai/gpt-6-sol"]["code_skill"] == 0.875

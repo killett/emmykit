@@ -113,7 +113,7 @@ from emmykit.llm.policy import (
     policy_file,
     unknown_override_hosts,
 )
-from emmykit.llm.refresh import default_cache_dir, load_catalogue, load_scores
+from emmykit.llm.refresh import SCORES_MAX_AGE, default_cache_dir, load_catalogue, load_scores
 from emmykit.llm.scores import RowScores, ScoreRule, ScoreRuleError, load_rule
 from emmykit.llm.scores_data import MIN_METRIC_MODELS, Benchmarks, EpochIndex, ScoresData
 from emmykit.network import is_internet_available
@@ -1249,7 +1249,8 @@ class LLMs:
                 scores = ScoresData()
             else:
                 # After a refresh that failed, the caller doesn't wait for two more downloads.
-                scores = load_scores(cache_dir, max_age=cfg.catalogue_max_age, now=now, code_metrics=rule.code_metrics,
+                scores = load_scores(cache_dir, max_age=max(SCORES_MAX_AGE, cfg.catalogue_max_age), now=now,
+                                     code_metrics=rule.code_metrics,
                                      refresh=refresh if catalogue.layer == "cache" else "never")
             self._catalogue, self._scores = catalogue, scores  # both or neither
             self._refresh_held_back = hold_back  # if so, load again once a refresh is of use

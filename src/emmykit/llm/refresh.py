@@ -55,6 +55,8 @@ CACHE_FILENAME: Final = "catalogue.json"
 LOCK_FILENAME: Final = "catalogue.lock"
 FAILED_FILENAME: Final = "catalogue.failed"
 REFRESH_RETRY_AFTER: Final = timedelta(hours=1)
+# Skills move slowly, and the two scores downloads are large.
+SCORES_MAX_AGE: Final = timedelta(days=7)
 LOCK_STALE_SECONDS: Final = 120.0
 FETCH_TIMEOUT_SECONDS: Final = 15.0
 # Under LOCK_STALE_SECONDS, so a download normally ends before its lock goes
