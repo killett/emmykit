@@ -1248,8 +1248,9 @@ class LLMs:
             elif rule is None:  # which scores to keep is not known
                 scores = ScoresData()
             else:
-                scores = load_scores(cache_dir, max_age=cfg.catalogue_max_age, refresh=refresh, now=now,
-                                     code_metrics=rule.code_metrics)
+                # After a refresh that failed, the caller doesn't wait for two more downloads.
+                scores = load_scores(cache_dir, max_age=cfg.catalogue_max_age, now=now, code_metrics=rule.code_metrics,
+                                     refresh=refresh if catalogue.layer == "cache" else "never")
             self._catalogue, self._scores = catalogue, scores  # both or neither
             self._refresh_held_back = hold_back  # if so, load again once a refresh is of use
         policy    = self._policy_in_force(cfg)

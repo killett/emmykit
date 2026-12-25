@@ -588,7 +588,7 @@ def _recorded_loads(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Path, dict[st
 
     def load(cache_dir: Path, **kwargs: Any) -> Catalogue:
         calls.append((cache_dir, kwargs))
-        return sample_catalogue()
+        return replace(sample_catalogue(), layer="cache")
 
     monkeypatch.setattr(llm, "load_catalogue", load)
     monkeypatch.setattr(llm, "load_scores", lambda *args, **kwargs: sample_scores())
@@ -2263,6 +2263,20 @@ def test_scores_are_loaded_again_whenever_the_catalogue_is(monkeypatch: pytest.M
     assert [kwargs["refresh"] for _, kwargs in after] == ["auto"]
     assert (len(before), len(catalogues)) == (1, 2)
     assert models.model_info["openai/gpt-6-sol"]["code_skill"] == 0.875
+
+
+@pytest.mark.parametrize(("setting", "layer", "expected"), [
+    ("auto", "cache", "auto"), ("auto", "stale-cache", "never"), ("auto", "snapshot", "never"),
+    ("never", "stale-cache", "never"),
+])
+def test_scores_are_not_downloaded_after_the_catalogue_could_not_be(
+    monkeypatch: pytest.MonkeyPatch, setting: str, layer: str, expected: str
+) -> None:
+    """Fails if one source that does not answer is waited for three times, or a good one stops the scores."""
+    monkeypatch.setattr(llm, "load_catalogue", lambda *args, **kwargs: replace(sample_catalogue(), layer=layer))
+    calls = _recorded_scores(monkeypatch, sample_scores())
+    LLMs().apply_config(LLMConfig(**CONFIG, catalogue_refresh=setting))
+    assert [kwargs["refresh"] for _, kwargs in calls] == [expected]
 
 
 def test_a_failed_scores_load_does_not_replace_the_catalogue(monkeypatch: pytest.MonkeyPatch) -> None:
