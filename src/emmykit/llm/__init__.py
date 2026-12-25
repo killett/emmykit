@@ -15,7 +15,8 @@ from typing import Any, Final, Literal, TypeAlias, overload
 
 from emmykit.constants import DEFAULT_ENCODING
 from emmykit.hosts import IS_NASA_COMPUTER
-from emmykit.llm.catalogue import AmbiguousModelError, Catalogue, CatalogueEntry, HostInfo, active_hosts, credentials_present, redirect_variables
+from emmykit.llm.catalogue import AmbiguousModelError, Catalogue, CatalogueEntry, HostInfo, credentials_present, redirect_variables
+from emmykit.llm.loading import load_rows, refresh_mode
 from emmykit.llm.local import LocalEndpoint, discover_local, http_get_json
 from emmykit.llm.policy import (
     ClearedPolicy,
@@ -24,13 +25,14 @@ from emmykit.llm.policy import (
     PolicyError,
     Verdict,
     _unknown_hosts_error,
-    apply_policy,
     judge,
     load_policy,
     policy_file,
     unknown_override_hosts,
 )
-from emmykit.llm.refresh import default_cache_dir, load_catalogue
+from emmykit.llm.refresh import default_cache_dir, load_catalogue, load_scores
+from emmykit.llm.scores import RowScores, ScoreRule, load_rule
+from emmykit.llm.scores_data import Benchmarks, EpochIndex, ScoresData
 from emmykit.network import is_internet_available
 
 LITELLM_PROVIDER: Final[dict[str, str]] = {"google": "gemini"}  # host id -> LiteLLM provider prefix, where they differ
@@ -146,6 +148,8 @@ class ModelInfo:
     lab:              str | None = None  # who trained the model; None = unknown
     max_output_tokens: int | None = None  # None = unknown
     release_date:     str | None = None  # None = unknown
+    code_skill_source:       str = "none"  # "measured", "inherited:<lab/model>", "override" or "none"
+    general_skill_source:    str = "none"  # likewise
 
     def __post_init__(self) -> None:
         """Post-initialization checks."""
@@ -175,7 +179,14 @@ def _as_names(value: str | Sequence[str] | None) -> set[str]:
         return set()
     return {value} if isinstance(value, str) else set(value)
 
-def _old_shape(row: CatalogueEntry, provider: str, cleared: bool) -> Mapping[str, Any]:
+def _layer_facts(data: Catalogue | EpochIndex | Benchmarks | None) -> dict[str, str | None]:
+    """Return which layer some data came from and when it was fetched, for describe_selection()."""
+    return {
+        "layer"      : data.layer if data else None,
+        "fetched_at" : data.fetched_at.isoformat() if data and data.fetched_at else None,
+    }
+
+def _old_shape(row: CatalogueEntry, provider: str, cleared: bool, scores: RowScores) -> Mapping[str, Any]:
     """Return a catalogue row as a read-only `LLMs.model_info` value."""
     if row.is_local:  # unlimited
         rate_limit = {"scope": "model", "rpm": 0, "tpm_in": 0, "tpm_out": 0}
@@ -189,8 +200,10 @@ def _old_shape(row: CatalogueEntry, provider: str, cleared: bool) -> Mapping[str
         "host"          : row.host,
         "lab"           : row.lab,
         "context"       : row.context or 0,
-        "code_skill"    : None,
-        "general_skill" : None,
+        "code_skill"    : scores.code.value,
+        "general_skill" : scores.general.value,
+        "code_skill_source"    : scores.code.source,
+        "general_skill_source" : scores.general.source,
         "TTFT"          : None,
         "speed"         : None,
         "local"         : row.is_local,
@@ -210,13 +223,16 @@ class LLMs:
     - Applies registered/built-in selection strategy
     - Exposes stable send_prompt(...)
     """
-    def __init__(self, *, catalogue: Catalogue | None = None) -> None:
+    def __init__(self, *, catalogue: Catalogue | None = None, scores: ScoresData | None = None) -> None:
         """
         Initialize LLMs manager. Call apply_config() before use.
 
         Args:
             catalogue: The catalogue to take models from. By default the first
                 apply_config() loads one from the cache layers.
+            scores: The data to take skills from. By default it is loaded
+                along with the catalogue; a catalogue given without scores
+                leaves every skill unknown, except those in the config.
         """
         self._config:                           LLMConfig | None = None
         self._base_config:                      LLMConfig | None = None  # re-apply after failure/reconnect
@@ -227,6 +243,11 @@ class LLMs:
         self._strategies:                  dict[str, StrategyFn] = {}
         self._last_strategy:                                 str = str(SelectionStrategy.CHEAPEST.value)
         self._catalogue:                        Catalogue | None = catalogue  # every host, before any restriction
+        self._scores:                          ScoresData | None = scores  # replaced only together with the catalogue
+        if catalogue is not None and scores is None:
+            self._scores = ScoresData()
+        self._scores_given:                                 bool = scores is not None
+        self._score_rule:                       ScoreRule | None = None  # the packaged one, once read
         self._refresh_held_back:                            bool = False  # see _load_models()
         # The last policy read, with what identified its file; see _policy_in_force().
         self._policy_cache: tuple[tuple[Path, int, int, int, int], ClearedPolicy] | None = None
@@ -241,6 +262,7 @@ class LLMs:
         self._model_info:   Mapping[str, Mapping[str, Any]] = MappingProxyType({})
         self._redirects_warned:                         set[str] = set()  # host ids; see _warn_redirected()
         self._refusals_warned:                          set[str] = set()  # host ids; see _warn_refused()
+        self._benchmarks_warned:                            bool = False  # see _warn_missing_benchmarks()
         self._temperature_warned:                       set[str] = set()  # model names; see _temperature_args()
         self._litellm_ready:                                bool = False  # True when/if LiteLLM client has been imported
         self._litellm_mod:                            Any | None = None
@@ -284,7 +306,7 @@ class LLMs:
         except Exception:
             # Fail closed: models loaded under an earlier, laxer config must not outlive this one.
             self._config = replace(config)
-            self._set_loaded({}, {}, {}, {})
+            self._set_loaded({}, {}, {}, {}, {})
             self._policy = self._policy_cache = None
             self._applied_cleared = frozenset()
             self._forget_unloaded_models()
@@ -623,7 +645,7 @@ class LLMs:
                 "strategy"     : getattr(self, "_last_strategy", str(cfg.selection_strategy)),
                 "explanation"  : "No selection computed yet. Call apply_config().",
             }
-        catalogue  = self._catalogue
+        scores     = self._scores or ScoresData()
         considered = []
         for mi in self._candidates_after_filter:
             meta: dict[str, Any] = {"filter_reasons": mi.meta.get("filter_reasons", [])}
@@ -637,6 +659,8 @@ class LLMs:
                 "output_cost_per_token" : mi.output_cost_per_token,
                 "code_skill"            : mi.code_skill,
                 "general_skill"         : mi.general_skill,
+                "code_skill_source"     : mi.code_skill_source,
+                "general_skill_source"  : mi.general_skill_source,
                 "TTFT"                  : mi.TTFT,
                 "speed"                 : mi.speed,
                 "estimated_cost"        : mi.estimate_cost(cfg.assumed_prompt_tokens,
@@ -644,6 +668,8 @@ class LLMs:
                 "available"             : mi.available,
                 "local"                 : mi.is_local,
                 "runtime"               : mi.runtime,
+                "source"                : mi.meta.get("source"),  # of the catalogue fields
+                "lab_source"            : mi.meta.get("lab_source"),
                 "meta"                  : meta,
             })
         return {
@@ -673,10 +699,10 @@ class LLMs:
                 "only_cleared_models" : cfg.only_cleared_models,
             },
             "considered"     : considered,
-            "catalogue"      : {
-                "layer"               : catalogue.layer if catalogue else None,
-                "fetched_at"          : (catalogue.fetched_at.isoformat()
-                                         if catalogue and catalogue.fetched_at else None),
+            "catalogue"      : _layer_facts(self._catalogue),
+            "scores"         : {
+                "epoch"               : _layer_facts(scores.epoch),
+                "benchmarks"          : _layer_facts(scores.benchmarks),
             },
         }
 
@@ -1047,6 +1073,22 @@ class LLMs:
                             host_id, outcome, redirect)
             self._refusals_warned.add(host_id)
 
+    def _warn_missing_benchmarks(self, scores: ScoresData, rule: ScoreRule) -> None:
+        """
+        Warn, once, that the benchmarks in use were reduced without some that the scoring rule reads.
+
+        Args:
+            scores: The scores in use.
+            rule:   The scoring rule.
+        """
+        if scores.benchmarks is None or self._benchmarks_warned:
+            return
+        missing = sorted(rule.benchmark_names - scores.benchmarks.names)
+        if missing:
+            logging.warning("The benchmark data in use lacks %s, which the coding skill is read from; "
+                            "`python -m emmykit.llm refresh` fetches it", ", ".join(missing))
+            self._benchmarks_warned = True
+
     def _assert_local_id_kept(self, litellm_mod: Any, name: str, call_args: Mapping[str, Any]) -> None:
         """
         Refuse to send to a local server if LiteLLM would ask it for another model than the one checked.
@@ -1093,16 +1135,17 @@ class LLMs:
                 itself, or overrides a model on an unknown host.
             ValueError: Two local endpoints have the same name.
         """
-        refresh = cfg.catalogue_refresh or os.environ.get("EMMYKIT_LLM_REFRESH") or "auto"
         # only_local_models is set by _resolve_config() when offline too: a download would only be waited for in vain.
-        hold_back = cfg.only_local_models and refresh != "never"
-        if self._catalogue is None or (self._refresh_held_back and not cfg.only_local_models and refresh != "never"):
-            self._catalogue = load_catalogue(
-                cfg.cache_dir or default_cache_dir(),
-                max_age=cfg.catalogue_max_age,
-                refresh="never" if hold_back else refresh,
-                now=datetime.now(UTC),
-            )
+        refresh   = refresh_mode(cfg.catalogue_refresh, os.environ, local_only=cfg.only_local_models)
+        hold_back = refresh != refresh_mode(cfg.catalogue_refresh, os.environ, local_only=False)
+        rule      = self._score_rule = self._score_rule or load_rule()
+        if self._catalogue is None or (self._refresh_held_back and refresh != "never"):
+            cache_dir = cfg.cache_dir or default_cache_dir()
+            now       = datetime.now(UTC)
+            catalogue = load_catalogue(cache_dir, max_age=cfg.catalogue_max_age, refresh=refresh, now=now)
+            scores    = self._scores if self._scores_given else load_scores(
+                cache_dir, max_age=cfg.catalogue_max_age, refresh=refresh, now=now, benchmark_names=rule.benchmark_names)
+            self._catalogue, self._scores = catalogue, scores  # both or neither
             self._refresh_held_back = hold_back  # if so, load again once a refresh is of use
         policy    = self._policy_in_force(cfg)
         endpoints = self._configured_endpoints(cfg) if cfg.allow_local_models else {}
@@ -1114,37 +1157,26 @@ class LLMs:
         for key in unknown:
             logging.warning("The cleared policy in %s overrides %s, whose host is unknown", policy.source, key)
 
-        # The policy sees local rows, but not those of hosts that can't be called.
-        usable = self._catalogue.restrict(active_hosts(self._catalogue, os.environ, cfg.hosts))
-        for endpoint in endpoints.values():
-            host, rows = self._discover(endpoint, cfg.availability_probe_ttl_sec)
-            usable     = usable.extended([host], rows)
-
-        named      = {*cfg.candidate_models, *_as_names(cfg.model_filter)}
-        named_ids  = named - usable.entries.keys()  # as in Catalogue.resolve, a canonical name is not also a bare id
-        candidates = {name: row for name, row in usable.entries.items()
-                      if row.is_chat and (not row.is_deprecated or name in named or row.model_id in named_ids)}
-        # An override for a row just left out is not misspelt, so it must not be reported as matching no model.
-        overrides  = {key: value for key, value in policy.overrides.items()
-                      if key not in usable.entries or key in candidates}
-        loaded, verdicts = apply_policy(replace(usable, entries=candidates),
-                                        replace(policy, overrides=overrides),
-                                        strict=cfg.only_cleared_models)
-        redirected = {host_id: ", ".join(found) for host_id in sorted({row.host for row in loaded.entries.values()})
-                      if (found := _redirects(loaded.hosts[host_id], os.environ))}
-        if cfg.only_cleared_models:
-            for host_id, variables in redirected.items():
-                self._warn_refused(host_id, "left out", variables)
-            loaded = loaded.restrict(loaded.hosts.keys() - redirected.keys())
-        else:
-            for host_id, variables in redirected.items():
-                self._warn_redirected(host_id, variables)
-        for name, row in loaded.entries.items():
+        loaded = load_rows(
+            self._catalogue, policy, self._scores or ScoresData(), rule, os.environ,
+            strict=cfg.only_cleared_models,
+            redirects=_redirects,
+            hosts=cfg.hosts,
+            named={*cfg.candidate_models, *_as_names(cfg.model_filter)},
+            local=[self._discover(endpoint, cfg.availability_probe_ttl_sec) for endpoint in endpoints.values()],
+        )
+        for host_id, found in loaded.redirected.items():
+            if cfg.only_cleared_models:
+                self._warn_refused(host_id, "left out", ", ".join(found))
+            else:
+                self._warn_redirected(host_id, ", ".join(found))
+        for name, row in loaded.catalogue.entries.items():
             if row.is_deprecated:
                 logging.warning("Model %s is deprecated; it is a candidate only because it was named", name)
+        self._warn_missing_benchmarks(self._scores or ScoresData(), rule)
         self._policy = policy
-        self._set_loaded(dict(loaded.entries), dict(loaded.hosts),
-                         {name: verdicts[name] for name in loaded.entries}, endpoints)
+        self._set_loaded(dict(loaded.catalogue.entries), dict(loaded.catalogue.hosts),
+                         dict(loaded.verdicts), endpoints, loaded.scores)
 
     def _policy_in_force(self, cfg: LLMConfig) -> ClearedPolicy:
         """Return the cleared policy, reading its file again only when the file in force has changed."""
@@ -1161,14 +1193,16 @@ class LLMs:
         return cached[1]
 
     def _set_loaded(self, entries: dict[str, CatalogueEntry], hosts: dict[str, HostInfo],
-                    verdicts: dict[str, Verdict], endpoints: dict[str, LocalEndpoint]) -> None:
+                    verdicts: dict[str, Verdict], endpoints: dict[str, LocalEndpoint],
+                    scores: Mapping[str, RowScores]) -> None:
         """Replace the loaded models, and the model_info view of them."""
         self._entries    = entries
         self._hosts      = hosts
         self._verdicts   = verdicts
         self._endpoints  = endpoints
         self._model_info = MappingProxyType({
-            name: _old_shape(row, hosts[row.host].name, verdicts[name].cleared) for name, row in entries.items()
+            name: _old_shape(row, hosts[row.host].name, verdicts[name].cleared, scores[name])
+            for name, row in entries.items()
         })
 
     def _forget_unloaded_models(self) -> None:
@@ -1392,12 +1426,12 @@ class LLMs:
         in_cost, out_cost, ctx = self._get_model_pricing_and_context(model)
 
         # ---- an unknown skill or speed stays None ----
-        code_skill = self._score_override(cfg, model, "code")
+        code_skill,    code_source    = self._score_override(cfg, model, "code"),    "override"
         if code_skill is None:
-            code_skill = entry.get("code_skill")
-        general_skill = self._score_override(cfg, model, "general")
+            code_skill,    code_source    = entry.get("code_skill"),    entry.get("code_skill_source",    "none")
+        general_skill, general_source = self._score_override(cfg, model, "general"), "override"
         if general_skill is None:
-            general_skill = entry.get("general_skill")
+            general_skill, general_source = entry.get("general_skill"), entry.get("general_skill_source", "none")
         TTFT       = entry.get("TTFT")
         speed      = entry.get("speed")
         parameters = entry.get("parameters", _DEFAULT_MODEL_PARAMETERS)
@@ -1432,6 +1466,8 @@ class LLMs:
             lab=entry.get("lab"),
             max_output_tokens=row.max_output if row else None,
             release_date=row.release_date if row else None,
+            code_skill_source=code_source,
+            general_skill_source=general_source,
         )
 
     def _ensure_litellm(self) -> None:

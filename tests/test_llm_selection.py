@@ -92,6 +92,8 @@ def test_model_info_leaves_new_and_skill_fields_unknown_by_default() -> None:
 
     assert mi.code_skill is None
     assert mi.general_skill is None
+    assert mi.code_skill_source == "none"
+    assert mi.general_skill_source == "none"
     assert mi.host == ""
     assert mi.lab is None
     assert mi.max_output_tokens is None

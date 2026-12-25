@@ -34,8 +34,8 @@ stays open, unmerged, until stage 2 is on it (the owner's decision).
   `llm-catalogue-and-policy` with one subagent per task and a review after
   each (the owner's choice, 2026-12-24). Task state is in the plan's
   `.tasks.json`; the execution ledger is the git-ignored
-  `.superpowers/sdd/2026-12-24-llm-scores/progress.md`. Tasks 0 to 4 are done.
-  Next: Task 5.
+  `.superpowers/sdd/2026-12-24-llm-scores/progress.md`. Tasks 0 to 5 are done.
+  Next: Task 6.
 
 ## Deferred items
 

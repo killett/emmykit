@@ -130,7 +130,7 @@
   },
   "LLMs": {
     "kind": "type",
-    "signature": "(*, catalogue: 'Catalogue | None' = None) -> 'None'"
+    "signature": "(*, catalogue: 'Catalogue | None' = None, scores: 'ScoresData | None' = None) -> 'None'"
   },
   "LSQUOTE": {
     "kind": "str"
@@ -158,7 +158,7 @@
   },
   "ModelInfo": {
     "kind": "type",
-    "signature": "(name: 'str', provider: 'str', context_window: 'int', input_cost_per_token: 'float', output_cost_per_token: 'float', available: 'bool', is_local: 'bool', cleared: 'bool', runtime: 'str | None' = None, parameters: 'float' = 9e+99, code_skill: 'float | None' = None, general_skill: 'float | None' = None, TTFT: 'float | None' = None, speed: 'float | None' = None, meta: 'dict[str, Any]' = <factory>, host: 'str' = '', lab: 'str | None' = None, max_output_tokens: 'int | None' = None, release_date: 'str | None' = None) -> None"
+    "signature": "(name: 'str', provider: 'str', context_window: 'int', input_cost_per_token: 'float', output_cost_per_token: 'float', available: 'bool', is_local: 'bool', cleared: 'bool', runtime: 'str | None' = None, parameters: 'float' = 9e+99, code_skill: 'float | None' = None, general_skill: 'float | None' = None, TTFT: 'float | None' = None, speed: 'float | None' = None, meta: 'dict[str, Any]' = <factory>, host: 'str' = '', lab: 'str | None' = None, max_output_tokens: 'int | None' = None, release_date: 'str | None' = None, code_skill_source: 'str' = 'none', general_skill_source: 'str' = 'none') -> None"
   },
   "MyPopenResult": {
     "kind": "type",

@@ -20,8 +20,14 @@ All notable changes to `emmykit` are documented here. Format follows
   candidates, and flagged in `describe_selection()`; with no such price it
   is still left out. For a remote model, a price of zero for input or for
   output counts as unknown.
-- `ModelInfo` has four new fields: `host`, `lab`, `max_output_tokens` and
-  `release_date`.
+- `ModelInfo` has six new fields: `host`, `lab`, `max_output_tokens`,
+  `release_date`, `code_skill_source` and `general_skill_source`. The last
+  two say where a skill came from: `measured`, `inherited:<lab/model>`,
+  `override` or `none`. `LLMs.model_info` has them too.
+- A model's general skill now comes from Epoch AI's capability index, and its
+  coding skill from the benchmark entries of models.dev. Each is a percentile
+  from 0 to 1. A model with no score of its own takes that of the newest
+  earlier scored model of its lab and family; failing that, it is unknown.
 - **Breaking:** `LLMs` takes its models from a catalogue built from
   models.dev, cached on disk, instead of a table in the code. By default it
   uses OpenAI, Anthropic, Mistral, Google, xAI and Groq, each only if its
@@ -119,8 +125,14 @@ All notable changes to `emmykit` are documented here. Format follows
   `hosts`, `catalogue_refresh`, `catalogue_max_age`, `cache_dir` and
   `policy_path`.
 - `LocalEndpoint`, `PolicyConflictError` and `NotClearedError`.
-- `describe_selection()` reports which catalogue layer was used and when it
-  was fetched.
+- `LLMs(scores=...)` sets the data that skills are taken from. By default it
+  is loaded, cached and refreshed along with the catalogue. A catalogue given
+  without scores leaves every skill unknown, except those in
+  `LLMConfig.model_scores`.
+- `describe_selection()` reports which layer of the catalogue and of each
+  scores document was used and when it was fetched. For each model it says
+  where the skills, the catalogue fields (`source`) and the lab
+  (`lab_source`) came from.
 
 ### Removed
 

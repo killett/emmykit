@@ -38,7 +38,8 @@ from emmykit.llm.catalogue import (
     HostInfo,
 )
 from emmykit.llm.policy import DEFAULT_POLICY_PATH, PolicyError, Verdict, load_policy
-from tests._llm_samples import sample_catalogue
+from emmykit.llm.scores_data import ScoresData
+from tests._llm_samples import FETCHED, sample_catalogue, sample_scores
 
 # Restrict selection to OpenAI, and skip the availability probe, so a set API
 # key is enough.
@@ -564,7 +565,8 @@ def test_model_info_keeps_the_old_shape() -> None:
     assert entry.pop("parameters") > 1e90
     assert dict(entry.pop("rate_limit")) == {"scope": "provider", "rpm": 50, "tpm_in": 30_000, "tpm_out": 8_000}
     assert entry == {"provider": "OpenAI", "host": "openai", "lab": "openai", "context": 200_000,
-                     "code_skill": None, "general_skill": None, "TTFT": None, "speed": None,
+                     "code_skill": None, "general_skill": None, "code_skill_source": "none",
+                     "general_skill_source": "none", "TTFT": None, "speed": None,
                      "local": False, "runtime": None, "cleared": True}
 
 
@@ -576,7 +578,11 @@ def test_describe_selection_reports_where_the_catalogue_came_from() -> None:
 
 
 def _recorded_loads(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Path, dict[str, Any]]]:
-    """Replace `load_catalogue` with one that returns the sample; return the calls it gets."""
+    """
+    Replace `load_catalogue` with one that returns the sample; return the calls it gets.
+
+    `load_scores` returns the sample too: the real one would try to download.
+    """
     calls: list[tuple[Path, dict[str, Any]]] = []
 
     def load(cache_dir: Path, **kwargs: Any) -> Catalogue:
@@ -584,6 +590,7 @@ def _recorded_loads(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Path, dict[st
         return sample_catalogue()
 
     monkeypatch.setattr(llm, "load_catalogue", load)
+    monkeypatch.setattr(llm, "load_scores", lambda *args, **kwargs: sample_scores())
     return calls
 
 
@@ -2065,6 +2072,234 @@ def test_counting_for_a_local_model_uses_no_library(monkeypatch: pytest.MonkeyPa
     models.send_prompt("Hello, world!", "Be brief.", model="Meta-Llama-3-8B", temperature=0.0)
     assert counted == [7]
     assert len(calls) == 1
+
+
+# --- skills and where they came from ------------------------------------------
+
+THREE_HOSTS = ["openai", "anthropic", "mistral"]
+
+
+@pytest.fixture
+def three_keys(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fake the keys of Anthropic and Mistral too."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "k")
+    monkeypatch.setenv("MISTRAL_API_KEY", "k")
+
+
+def _scored(**config: Any) -> LLMs:
+    """Apply a config to an `LLMs` that has the sample catalogue and the sample scores."""
+    models = LLMs(catalogue=sample_catalogue(), scores=sample_scores())
+    models.apply_config(LLMConfig(**{**LENIENT, "hosts": THREE_HOSTS, **config}))
+    return models
+
+
+def _skills(facts: Mapping[str, Any]) -> tuple[Any, ...]:
+    """Return the general skill, its source, the coding skill and its source."""
+    return (facts["general_skill"], facts["general_skill_source"], facts["code_skill"], facts["code_skill_source"])
+
+
+@pytest.mark.usefixtures("three_keys")
+def test_model_info_carries_skills_and_sources() -> None:
+    """Fails if a skill or its source is lost, swapped or not passed on to `ModelInfo`."""
+    models = _scored()
+    listed = {mi.name: vars(mi) for mi in models.list_candidates()}
+    haiku  = "inherited:anthropic/claude-haiku-5"
+    for facts in (models.model_info, listed):
+        assert _skills(facts["openai/gpt-6-sol"]) == (0.75, "measured", 0.875, "measured")
+        assert _skills(facts["anthropic/claude-haiku-5-5"]) == (0.25, haiku, 0.0, haiku)
+        assert _skills(facts["mistral/mistral-large-4"]) == (None, "none", 0.5, "measured")
+
+
+@pytest.mark.usefixtures("three_keys")
+@pytest.mark.parametrize(("strategy", "config", "chosen"), [
+    ("code_skill_then_price", {"hosts": ["openai"]}, "openai/gpt-6-sol"),
+    # It ties openai/gpt-6-sol at 0.875 and costs less.
+    ("code_skill_then_price", {}, "anthropic/claude-sonnet-5-6"),
+    # Its general skill is 0.0; that of mistral-large-4 is unknown.
+    ("general_skill_then_price", {"hosts": ["mistral"], "only_cleared_models": True}, "mistral/mistral-small-2603"),
+    ("code_skill_then_price", {"hosts": ["mistral"], "only_cleared_models": True}, "mistral/mistral-large-4"),
+], ids=["best measured", "tie goes to the cheaper", "zero beats unknown", "known beats unknown"])
+def test_skill_strategies_rank_by_the_scores(strategy: str, config: dict[str, Any], chosen: str) -> None:
+    """Fails if a skill doesn't reach selection, a tie ignores the price, or 0.0 counts as unknown."""
+    assert _scored(**config, selection_strategy=strategy).model == chosen
+
+
+@pytest.mark.parametrize("given_by", ["config", "environment"])
+def test_an_override_wins_and_says_so(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, given_by: str) -> None:
+    """Fails if the measured value wins, or the override also changes the other skill or its source."""
+    config: dict[str, Any] = {}
+    if given_by == "config":
+        config["model_scores"] = {"openai/gpt-6-luna": {"code": 0.99}}
+    else:
+        path = tmp_path / "scores.json"
+        path.write_text('{"gpt-6-luna": {"code": 0.99}}', encoding="utf-8")
+        monkeypatch.setenv("LLM_MODEL_SCORES_JSON", str(path))
+    listed = {mi.name: vars(mi) for mi in _scored(**config).list_candidates()}
+    assert _skills(listed["openai/gpt-6-luna"]) == (0.5, "measured", 0.99, "override")
+    assert _skills(listed["openai/gpt-6-sol"]) == (0.75, "measured", 0.875, "measured")
+
+
+def test_an_override_of_zero_is_an_override() -> None:
+    """Fails if an override is tested for truth, so that 0.0 lets the measured value through."""
+    models = _scored(model_scores={"openai/gpt-6-sol": {"general": 0.0}})
+    listed = {mi.name: vars(mi) for mi in models.list_candidates()}
+    assert _skills(listed["openai/gpt-6-sol"]) == (0.0, "override", 0.875, "measured")
+
+
+@pytest.mark.usefixtures("three_keys")
+@pytest.mark.parametrize("scores", [{}, {"scores": ScoresData()}], ids=["not given", "both absent"])
+def test_a_catalogue_without_scores_leaves_skills_unknown(
+    monkeypatch: pytest.MonkeyPatch, scores: dict[str, ScoresData]
+) -> None:
+    """Fails if scores are loaded for the caller's own catalogue, or absent ones break or invent something."""
+    monkeypatch.setattr(llm, "load_scores", lambda *args, **kwargs: pytest.fail("scores were loaded"))
+    models = LLMs(catalogue=sample_catalogue(), **scores)
+    models.apply_config(LLMConfig(**LENIENT, hosts=THREE_HOSTS))
+    assert "openai/gpt-6-sol" in models.model_info
+    assert {_skills(facts) for facts in models.model_info.values()} == {(None, "none", None, "none")}
+    absent = {"layer": None, "fetched_at": None}
+    assert models.describe_selection()["scores"] == {"epoch": absent, "benchmarks": absent}
+
+
+@pytest.mark.usefixtures("three_keys")
+def test_strict_mode_keeps_no_scores_for_refused_models() -> None:
+    """Fails if the scores bring back a model the policy refused; lenient mode shows it is scored."""
+    refused = "mistral/zai-glm-5-4"
+    assert _scored().model_info[refused]["code_skill"] == 0.5
+    models = _scored(only_cleared_models=True)
+    assert refused not in models.model_info
+    assert refused not in str(models.describe_selection())
+
+
+def test_describe_selection_reports_sources_and_the_scores_layers() -> None:
+    """Fails if a source is missing, or the two scores documents are mixed up."""
+    data = sample_scores()
+    assert data.epoch is not None and data.benchmarks is not None
+    data   = replace(data, epoch=replace(data.epoch, layer="cache", fetched_at=FETCHED - timedelta(days=1)))
+    models = LLMs(catalogue=sample_catalogue(), scores=data)
+    models.apply_config(LLMConfig(**LENIENT))
+    described  = models.describe_selection()
+    considered = {row["name"]: row for row in described["considered"]}
+    assert _skills(considered["openai/gpt-6-sol"]) == (0.75, "measured", 0.875, "measured")
+    assert {(row["source"], row["lab_source"]) for name, row in considered.items()
+            if name == "openai/gpt-6-sol"} == {("models.dev", "canonical")}
+    assert described["scores"] == {
+        "epoch"      : {"layer": "cache",  "fetched_at": "2026-12-23T12:00:00+00:00"},
+        "benchmarks" : {"layer": "memory", "fetched_at": "2026-12-24T12:00:00+00:00"},
+    }
+
+
+def test_a_local_model_names_its_host_as_the_source(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fails if a declared local model is said to come from models.dev."""
+    models = _llms()
+    monkeypatch.setattr(models, "_http_get_json", _serving("llama-local"))
+    models.apply_config(LLMConfig(**LENIENT, local_endpoints=[LLAMACPP], only_local_models=True))
+    [row] = models.describe_selection()["considered"]
+    assert (row["source"], row["lab_source"]) == ("local:llamacpp", "declared")
+
+
+def _recorded_scores(monkeypatch: pytest.MonkeyPatch, data: ScoresData) -> list[tuple[Path, dict[str, Any]]]:
+    """Replace `load_scores` with one that returns `data`; return the calls it gets."""
+    calls: list[tuple[Path, dict[str, Any]]] = []
+
+    def load(cache_dir: Path, **kwargs: Any) -> ScoresData:
+        calls.append((cache_dir, kwargs))
+        return data
+
+    monkeypatch.setattr(llm, "load_scores", load)
+    return calls
+
+
+def test_scores_load_with_the_catalogue(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fails if a setting isn't passed on, the result is unused, or each config loads again."""
+    catalogues = _recorded_loads(monkeypatch)
+    calls  = _recorded_scores(monkeypatch, sample_scores())
+    models = LLMs()
+    config = LLMConfig(**CONFIG, cache_dir=tmp_path, catalogue_refresh="never", catalogue_max_age=timedelta(hours=3))
+    models.apply_config(config)
+    models.apply_config(config)
+    [(cache_dir, kwargs)] = calls
+    assert (cache_dir, kwargs["refresh"], kwargs["max_age"]) == (tmp_path, "never", timedelta(hours=3))
+    assert kwargs["benchmark_names"] == {"Terminal-Bench", "DeepSWE"}
+    assert kwargs["now"] == catalogues[0][1]["now"]
+    assert models.model_info["openai/gpt-6-sol"]["code_skill"] == 0.875
+
+
+def test_scores_are_loaded_again_whenever_the_catalogue_is(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fails if scores are downloaded while offline, or kept from then when the catalogue is replaced."""
+    catalogues = _recorded_loads(monkeypatch)
+    before = _recorded_scores(monkeypatch, ScoresData())
+    online = False
+    monkeypatch.setattr(llm, "is_internet_available", lambda *args, **kwargs: online)
+    models = LLMs()
+    monkeypatch.setattr(models, "_http_get_json", _serving("llama-local"))
+    config = LLMConfig(**LENIENT, local_endpoints=[LLAMACPP])
+    models.apply_config(config)
+    assert [kwargs["refresh"] for _, kwargs in before] == ["never"]
+    online = True
+    after  = _recorded_scores(monkeypatch, sample_scores())
+    models.apply_config(config)
+    models.apply_config(config)
+    assert [kwargs["refresh"] for _, kwargs in after] == ["auto"]
+    assert (len(before), len(catalogues)) == (1, 2)
+    assert models.model_info["openai/gpt-6-sol"]["code_skill"] == 0.875
+
+
+def test_a_failed_scores_load_does_not_replace_the_catalogue(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fails if a new catalogue is kept without its scores when loading those raises."""
+    _recorded_loads(monkeypatch)
+
+    def fail(*args: object, **kwargs: object) -> ScoresData:
+        raise ValueError("broken rule")
+
+    monkeypatch.setattr(llm, "load_scores", fail)
+    models = LLMs()
+    with pytest.raises(ValueError, match="broken rule"):
+        models.apply_config(LLMConfig(**CONFIG))
+    assert (models._catalogue, models._scores) == (None, None)
+
+
+def test_given_scores_are_used_with_a_loaded_catalogue(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fails if the caller's own scores are ignored or replaced when the catalogue is loaded."""
+    _recorded_loads(monkeypatch)
+    calls  = _recorded_scores(monkeypatch, ScoresData())
+    models = LLMs(scores=sample_scores())
+    models.apply_config(LLMConfig(**CONFIG))
+    assert calls == []
+    assert models.model_info["openai/gpt-6-sol"]["code_skill"] == 0.875
+
+
+def test_alternative_model_restores_the_skills() -> None:
+    """Fails if a look at another host leaves its models or loses the skills of the loaded ones."""
+    models = _scored(hosts=["openai"])
+    before = dict(models.model_info)
+    found  = models.alternative_model(strategy="code_skill_then_price", model_filter="openai/gpt-6-luna")
+    assert (found.name, found.code_skill, found.code_skill_source) == ("openai/gpt-6-luna", 0.25, "measured")
+    assert dict(models.model_info) == before
+
+
+def test_benchmarks_reduced_with_other_names_cause_one_warning(caplog: pytest.LogCaptureFixture) -> None:
+    """Fails if a benchmark the rule needs is missing unnoticed, or that is said at every config."""
+    data = sample_scores()
+    assert data.benchmarks is not None
+    old    = replace(data, benchmarks=replace(data.benchmarks, names=frozenset({"Terminal-Bench", "Other"})))
+    models = LLMs(catalogue=sample_catalogue(), scores=old)
+    models.apply_config(LLMConfig(**CONFIG))
+    models.apply_config(LLMConfig(**CONFIG))
+    [record] = [r for r in caplog.records if "python -m emmykit.llm refresh" in r.getMessage()]
+    assert record.levelname == "WARNING"
+    assert "DeepSWE" in record.getMessage()
+    assert "Terminal-Bench" not in record.getMessage()
+
+
+def test_benchmarks_with_more_names_than_the_rule_needs_cause_no_warning(caplog: pytest.LogCaptureFixture) -> None:
+    """Fails if the names have to be equal, when it is enough that they cover the rule's."""
+    data = sample_scores()
+    assert data.benchmarks is not None
+    names  = data.benchmarks.names | {"Other"}
+    models = LLMs(catalogue=sample_catalogue(), scores=replace(data, benchmarks=replace(data.benchmarks, names=names)))
+    models.apply_config(LLMConfig(**CONFIG))
+    assert "python -m emmykit.llm refresh" not in caplog.text
 
 
 # --- reply text extraction ----------------------------------------------------
