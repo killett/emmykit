@@ -54,10 +54,13 @@ class Skill:
     Attributes:
         value: The percentile, or ``None`` when unknown.
         source: ``"measured"``, ``"inherited:<lab/model>"`` or ``"none"``.
+        metric: For a known coding skill, the label of the benchmark metric that
+            scored the model, or the model it is inherited from.
     """
 
     value: float | None
     source: str
+    metric: str | None = None
 
 
 @dataclass(frozen=True)
@@ -74,6 +77,9 @@ class RowScores:
 
 
 UNKNOWN: Final = Skill(None, "none")
+
+# A measured value and, for a coding skill, the label of the metric it is from.
+type _Measured = tuple[float, str | None]
 
 
 def _table(
@@ -215,7 +221,7 @@ def _by_normalized_name(names: Iterable[str]) -> dict[str, list[str]]:
 
 def _general_measure(
     data: ScoresData, rule: ScoreRule
-) -> Callable[[_Model], float | None]:
+) -> Callable[[_Model], _Measured | None]:
     """Build the function that gives a model its measured general skill."""
     scores = {} if data.epoch is None else data.epoch.scores
     ranks = percentiles(scores)
@@ -229,12 +235,12 @@ def _general_measure(
         for name, target in rule.general_aliases.items()
     }
 
-    def measure(model: _Model) -> float | None:
+    def measure(model: _Model) -> _Measured | None:
         # An empty name is dropped before the aliases, so that no alias applies.
         for name in filter(None, map(normalize_name, model.names)):
             name = aliases.get(name, name)
             if name in index:
-                return index[name]
+                return index[name], None
         return None
 
     return measure
@@ -242,16 +248,19 @@ def _general_measure(
 
 def _code_measure(
     data: ScoresData, rule: ScoreRule
-) -> Callable[[_Model], float | None]:
+) -> Callable[[_Model], _Measured | None]:
     """Build the function that gives a model its measured coding skill."""
     metrics = {} if data.benchmarks is None else data.benchmarks.metrics
-    ranked = [percentiles(metrics.get(metric, {})) for metric in rule.code_metrics]
+    ranked = [
+        (percentiles(metrics.get(metric, {})), metric.label)
+        for metric in rule.code_metrics
+    ]
 
-    def measure(model: _Model) -> float | None:
-        for ranks in ranked:
+    def measure(model: _Model) -> _Measured | None:
+        for ranks, label in ranked:
             for key in model.keys:
                 if key in ranks:
-                    return ranks[key]
+                    return ranks[key], label
         return None
 
     return measure
@@ -298,8 +307,8 @@ def _row_models(
 def _skill(
     row: CatalogueEntry,
     model: _Model,
-    measure: Callable[[_Model], float | None],
-    parents: Iterable[tuple[LabEntry, float]],
+    measure: Callable[[_Model], _Measured | None],
+    parents: Iterable[tuple[LabEntry, _Measured]],
 ) -> Skill:
     """Give a row its measured, inherited or unknown skill.
 
@@ -312,9 +321,10 @@ def _skill(
     Returns:
         The skill.
     """
-    value = measure(model)
-    if value is not None:
-        return Skill(value, "measured")
+    measured = measure(model)
+    if measured is not None:
+        value, metric = measured
+        return Skill(value, "measured", metric)
     if not (row.lab and row.family and row.release_date):
         return UNKNOWN
     earlier = [
@@ -326,8 +336,8 @@ def _skill(
     ]
     if not earlier:
         return UNKNOWN
-    _, key, inherited = max(earlier)
-    return Skill(inherited, f"inherited:{key}")
+    _, key, (value, metric) = max(earlier)
+    return Skill(value, f"inherited:{key}", metric)
 
 
 def score_rows(

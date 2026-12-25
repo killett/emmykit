@@ -287,6 +287,7 @@ def _old_shape(row: CatalogueEntry, provider: str, cleared: bool, scores: RowSco
         "general_skill" : scores.general.value,
         "code_skill_source"    : scores.code.source,
         "general_skill_source" : scores.general.source,
+        "code_skill_metric"    : scores.code.metric,  # the benchmark metric that gave it
         "TTFT"          : None,
         "speed"         : None,
         "local"         : row.is_local,
@@ -744,6 +745,7 @@ class LLMs:
                 "general_skill"         : mi.general_skill,
                 "code_skill_source"     : mi.code_skill_source,
                 "general_skill_source"  : mi.general_skill_source,
+                "code_skill_metric"     : mi.meta.get("code_skill_metric"),
                 "TTFT"                  : mi.TTFT,
                 "speed"                 : mi.speed,
                 "estimated_cost"        : mi.estimate_cost(cfg.assumed_prompt_tokens,
@@ -1526,7 +1528,9 @@ class LLMs:
         cleared    = bool(entry.get("cleared", False))
         runtime    = entry.get("runtime")
 
-        meta: dict[str, Any] = {}
+        meta: dict[str, Any] = {
+            "code_skill_metric": None if code_source == "override" else entry.get("code_skill_metric"),
+        }
         if row is not None:
             meta["source"]     = row.host if row.is_local else "models.dev"
             meta["lab_source"] = row.lab_source

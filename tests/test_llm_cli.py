@@ -160,7 +160,8 @@ def test_show_lists_each_candidate_with_lab_cleared_flag_and_prices(
     out = capsys.readouterr().out
     assert re.search(
         r"^openai/gpt-6-sol\s+openai\s+yes\s+5\.00\s+20\.00\s+1000000\s+64000"
-        r"\s+2026-06-01\s+0\.750\s+measured\s+0\.875\s+measured$",
+        r"\s+2026-06-01\s+0\.750\s+measured\s+0\.875\s+measured"
+        r"\s+Terminal-Bench / 4\.1 / max effort$",
         out,
         re.MULTILINE,
     )
@@ -218,7 +219,9 @@ def test_show_prints_a_question_mark_for_every_unknown_value(
 
     out = capsys.readouterr().out
     assert re.search(
-        r"^openai/zz-unknown\s+\?\s+no(\s+\?){5}(\s+\?\s+none){2}$", out, re.MULTILINE
+        r"^openai/zz-unknown\s+\?\s+no(\s+\?){5}(\s+\?\s+none){2}\s+-$",
+        out,
+        re.MULTILINE,
     )
 
 
@@ -946,9 +949,9 @@ def test_an_unknown_command_exits_2() -> None:
 
 
 def _cells_of(out: str, name: str) -> list[str]:
-    """The last four cells of the ``show`` line of one row."""
+    """The last five cells of the ``show`` line of one row."""
     (line,) = [line for line in out.splitlines() if line.split("  ")[0] == name]
-    return re.split(r"\s{2,}", line)[-4:]
+    return re.split(r"\s{2,}", line)[-5:]
 
 
 def test_show_prints_skills_and_sources(capsys: pytest.CaptureFixture[str]) -> None:
@@ -967,12 +970,14 @@ def test_show_prints_skills_and_sources(capsys: pytest.CaptureFixture[str]) -> N
         "measured",
         "0.875",
         "measured",
+        "Terminal-Bench / 4.1 / max effort",
     ]
     assert _cells_of(out, "mistral/mistral-small-2603") == [
         "0.000",
         "inherited:mistral/mistral-small-3-1",
         "?",
         "none",
+        "-",
     ]
     assert out.splitlines()[-4:-1] == [
         "catalogue: memory, fetched 2026-12-24",
@@ -1004,6 +1009,7 @@ def test_show_has_a_header_row(capsys: pytest.CaptureFixture[str]) -> None:
         "general source",
         "code skill",
         "code source",
+        "code metric",
     ]
     assert lines[0].index("lab") == lines[1].index("openai ", 1 + len("openai/"))
 
@@ -1022,7 +1028,7 @@ def test_show_without_scores_prints_question_marks(
 
     assert code == 0
     out = capsys.readouterr().out
-    assert _cells_of(out, "openai/gpt-6-sol") == ["?", "none", "?", "none"]
+    assert _cells_of(out, "openai/gpt-6-sol") == ["?", "none", "?", "none", "-"]
     assert "epoch index: none\nbenchmarks: none\n" in out
 
 
@@ -1089,7 +1095,7 @@ def test_show_and_llms_agree(
 
     lines = capsys.readouterr().out.split("catalogue:")[0].splitlines()[1:]
     shown = {
-        cells[0]: cells[-4:]
+        cells[0]: cells[-5:]
         for cells in (re.split(r"\s{2,}", line) for line in lines)
         if not cells[0].endswith(" (deprecated)")
     }
@@ -1099,6 +1105,7 @@ def test_show_and_llms_agree(
             info["general_skill_source"],
             "?" if info["code_skill"] is None else f"{info['code_skill']:.3f}",
             info["code_skill_source"],
+            info["code_skill_metric"] or "-",
         ]
         for name, info in models.model_info.items()
     }

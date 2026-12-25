@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 
 from emmykit.llm.refresh import SNAPSHOT_PATH
+from emmykit.llm.scores import load_rule
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -32,7 +33,7 @@ def test_the_bundled_data_gives_the_stored_ranking() -> None:
     assert llm_ranking.compute_ranking() == _stored()
 
 
-def test_the_ranking_has_the_current_chat_rows_of_the_main_hosts() -> None:
+def test_the_ranking_has_the_current_chat_rows_of_every_default_host() -> None:
     """Fails if a deprecated, non-chat or other host's row is ranked, or one is lost.
 
     Also fails if the rows are not sorted by name.
@@ -40,7 +41,7 @@ def test_the_ranking_has_the_current_chat_rows_of_the_main_hosts() -> None:
     hosts = json.loads(SNAPSHOT_PATH.read_text(encoding="utf-8"))["hosts"]
     expected = sorted(
         f"{host}/{model_id}"
-        for host in ("openai", "anthropic", "mistral")
+        for host in ("openai", "anthropic", "mistral", "google", "xai", "groq")
         for model_id, fields in hosts[host]["models"].items()
         if fields.get("type") in (None, "chat")
         and "text" in fields.get("output", ["text"])
@@ -57,6 +58,17 @@ def test_every_skill_is_unknown_or_a_percentile_with_a_source() -> None:
             value = row[f"{skill}_skill"]
             assert value is None or 0.0 <= value <= 1.0, row["name"]
             assert (row[f"{skill}_source"] == "none") is (value is None), row["name"]
+
+
+def test_a_code_skill_names_the_rule_metric_that_gave_it() -> None:
+    """Fails if a metric is missing, made up, or given without a skill."""
+    labels = {metric.label for metric in load_rule().code_metrics}
+    found = set()
+    for row in llm_ranking.compute_ranking():
+        assert (row["code_metric"] is None) is (row["code_skill"] is None), row["name"]
+        found.add(row["code_metric"])
+
+    assert found == {None, *labels}
 
 
 def test_the_ranking_scores_at_least_thirty_rows() -> None:

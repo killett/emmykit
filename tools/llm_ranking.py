@@ -19,6 +19,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, Final
 
+from emmykit.llm.catalogue import DEFAULT_HOSTS
 from emmykit.llm.models_dev import parse_catalogue_file, validate_catalogue_file
 from emmykit.llm.refresh import (
     BENCHMARKS_SNAPSHOT_PATH,
@@ -36,7 +37,6 @@ from emmykit.llm.scores_data import (
 
 ROOT: Final = Path(__file__).resolve().parent.parent
 FIXTURE_PATH: Path = ROOT / "tests" / "data" / "llm_ranking.json"
-HOSTS: Final = frozenset({"openai", "anthropic", "mistral"})
 _PLACES: Final = 6
 
 
@@ -52,11 +52,11 @@ def _rounded(value: float | None) -> float | None:
 
 
 def compute_ranking() -> list[dict[str, Any]]:
-    """Score the current chat rows of the main hosts from the bundled files.
+    """Score the current chat rows of the default hosts from the bundled files.
 
     Returns:
-        One mapping per row with its name, both skills and both sources, sorted
-        by name.
+        One mapping per row with its name, both skills, both sources and the
+        metric that gave the coding skill, sorted by name.
 
     Raises:
         OSError: A bundled file cannot be read.
@@ -73,7 +73,7 @@ def compute_ranking() -> list[dict[str, Any]]:
     rows = [
         entry
         for entry in catalogue.entries.values()
-        if entry.host in HOSTS and entry.is_chat and not entry.is_deprecated
+        if entry.host in DEFAULT_HOSTS and entry.is_chat and not entry.is_deprecated
     ]
     data = ScoresData(
         epoch=parse_epoch_index_file(epoch_file, layer="snapshot"),
@@ -86,6 +86,7 @@ def compute_ranking() -> list[dict[str, Any]]:
             "general_source": scores.general.source,
             "code_skill": _rounded(scores.code.value),
             "code_source": scores.code.source,
+            "code_metric": scores.code.metric,
         }
         for name, scores in sorted(score_rows(rows, data, load_rule()).items())
     ]

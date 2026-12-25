@@ -98,12 +98,15 @@ def test_lenient_mode_keeps_refused_rows_with_their_verdicts() -> None:
     assert refused == REFUSED
 
 
+TERMINAL_BENCH = "Terminal-Bench / 4.1 / max effort"
+
+
 def test_every_row_gets_its_two_skills() -> None:
     """Fails if the scores are swapped, or an unknown skill is left out."""
     scores = _load().scores
 
     assert scores["openai/gpt-6-luna"] == RowScores(
-        general=Skill(0.5, "measured"), code=Skill(0.25, "measured")
+        general=Skill(0.5, "measured"), code=Skill(0.25, "measured", TERMINAL_BENCH)
     )
     assert scores["openai/gpt-5-mini"] == RowScores(
         general=Skill(None, "none"), code=Skill(None, "none")
@@ -116,7 +119,9 @@ def test_a_refused_row_still_scores_its_twin() -> None:
     loaded = _load(catalogue=_with_latest_twin(sol), policy=_policy(gpt_6_sol=False))
 
     assert "openai/gpt-6-sol" not in loaded.catalogue.entries
-    assert loaded.scores["openai/sol-latest"].code == Skill(0.875, "measured")
+    assert loaded.scores["openai/sol-latest"].code == Skill(
+        0.875, "measured", TERMINAL_BENCH
+    )
 
 
 def test_a_row_that_is_not_a_chat_model_scores_nothing() -> None:

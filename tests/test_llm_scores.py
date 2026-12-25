@@ -207,6 +207,24 @@ def test_the_sample_rows_get_the_expected_skills() -> None:
         _assert_skill(found[row].code, *code)
 
 
+def test_a_code_skill_says_which_metric_gave_it() -> None:
+    """Fails if a metric is lost, mixed up, or given to a general skill."""
+    terminal_bench = "Terminal-Bench / 4.1 / max effort"
+    deep_swe = "DeepSWE / 1.1 / no variant"
+
+    found = _score(sample_scores())
+
+    assert {name: skills.code.metric for name, skills in found.items()} == {
+        name: None if code[0] is None else terminal_bench
+        for name, (_, code) in EXPECTED.items()
+    } | {
+        "mistral/mistral-large-4": deep_swe,
+        # Inherited: the metric is the one that scored the parent.
+        "anthropic/claude-haiku-5-5": deep_swe,
+    }
+    assert {skills.general.metric for skills in found.values()} == {None}
+
+
 def test_the_first_metric_wins_over_a_better_later_one() -> None:
     """Fails if metrics are averaged (0.9375) or the best one is taken (1.0)."""
     found = _score(sample_scores())

@@ -565,7 +565,7 @@ def test_model_info_keeps_the_old_shape() -> None:
     assert entry.pop("parameters") > 1e90
     assert dict(entry.pop("rate_limit")) == {"scope": "provider", "rpm": 50, "tpm_in": 30_000, "tpm_out": 8_000}
     assert entry == {"provider": "OpenAI", "host": "openai", "lab": "openai", "context": 200_000,
-                     "code_skill": None, "general_skill": None, "code_skill_source": "none",
+                     "code_skill": None, "general_skill": None, "code_skill_source": "none", "code_skill_metric": None,
                      "general_skill_source": "none", "TTFT": None, "speed": None,
                      "local": False, "runtime": None, "cleared": True}
 
@@ -2108,6 +2108,25 @@ def test_model_info_carries_skills_and_sources() -> None:
         assert _skills(facts["openai/gpt-6-sol"]) == (0.75, "measured", 0.875, "measured")
         assert _skills(facts["anthropic/claude-haiku-5-5"]) == (0.25, haiku, 0.0, haiku)
         assert _skills(facts["mistral/mistral-large-4"]) == (None, "none", 0.5, "measured")
+
+
+@pytest.mark.usefixtures("three_keys")
+def test_the_metric_of_a_code_skill_is_reported_everywhere() -> None:
+    """Fails if `model_info`, `ModelInfo.meta` or `describe_selection()` lacks it, or an override keeps it."""
+    models  = _scored(model_scores={"openai/gpt-6-luna": {"code": 0.99}, "openai/gpt-6-sol": {"general": 0.5}})
+    metrics = {
+        "openai/gpt-6-sol"           : "Terminal-Bench / 4.1 / max effort",
+        "anthropic/claude-haiku-5-5" : "DeepSWE / 1.1 / no variant",
+        "openai/gpt-5-mini"          : None,
+        "openai/gpt-6-luna"          : None,
+    }
+    listed     = {mi.name: mi.meta["code_skill_metric"] for mi in models.list_candidates()}
+    considered = {row["name"]: row["code_skill_metric"] for row in models.describe_selection()["considered"]}
+    for name, metric in metrics.items():
+        assert (listed[name], considered[name]) == (metric, metric)
+    loaded = {name: facts["code_skill_metric"] for name, facts in models.model_info.items()}
+    assert {name: loaded[name] for name in metrics} == {
+        **metrics, "openai/gpt-6-luna": "Terminal-Bench / 4.1 / max effort"}
 
 
 @pytest.mark.usefixtures("three_keys")

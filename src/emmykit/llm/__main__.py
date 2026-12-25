@@ -68,6 +68,7 @@ _SHOW_HEADER = [
     "general source",
     "code skill",
     "code source",
+    "code metric",
 ]
 # The names refresh_scores answers with, and the ones printed for them.
 _SCORES_DOCUMENTS = (("Epoch index", "epoch index"), ("benchmarks", "benchmarks"))
@@ -247,6 +248,7 @@ def _cells(entry: CatalogueEntry, verdict: Verdict, skills: RowScores) -> list[s
         entry.release_date or "?",
         *_skill_cells(skills.general),
         *_skill_cells(skills.code),
+        skills.code.metric or "-",
     ]
 
 
