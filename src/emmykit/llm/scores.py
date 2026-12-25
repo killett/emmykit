@@ -3,8 +3,9 @@
 A skill is a percentile from 0 (lowest) to 1 (highest). The general skill ranks
 Epoch's capability index; the coding skill ranks the benchmark metrics that a
 hand-maintained rule file names. A row without a score of its own inherits that
-of the newest earlier scored model of its lab and family. A model that nothing
-scores has no skill: ``None``, which is not the same as ``0.0``.
+of the newest earlier scored model of its lab and family; of several released on
+one day, that of the lowest. A model that nothing scores has no skill: ``None``,
+which is not the same as ``0.0``.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ RULE_PATH: Final = Path(__file__).parent / "data" / "scores_rule.toml"
 _LATEST: Final = " (latest)"
 _METRIC_KEYS: Final = ("name", "version", "variant", "dataset")
 _DOTTED: Final = re.compile(r"[0-9]+(\.[0-9]+)*")
+_FULL_DATE: Final = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
 
 class ScoreRuleError(ValueError):
@@ -317,6 +319,11 @@ def _row_models(
     return models
 
 
+def _day(released: str | None) -> str | None:
+    """Return a release date if it names a day; a month can't be compared with one."""
+    return released if released and _FULL_DATE.fullmatch(released) else None
+
+
 def _skill(
     row: CatalogueEntry,
     model: _Model,
@@ -338,18 +345,23 @@ def _skill(
     if measured is not None:
         value, metric = measured
         return Skill(value, "measured", metric)
-    if not (row.lab and row.family and row.release_date):
+    released = _day(row.release_date)
+    if not (row.lab and row.family and released):
         return UNKNOWN
     earlier = [
-        (entry.release_date, entry.key, inherited)
+        (day, entry.key, inherited)
         for entry, inherited in parents
         if (entry.lab, entry.family) == (row.lab, row.family)
-        and entry.release_date
-        and entry.release_date < row.release_date
+        and (day := _day(entry.release_date))
+        and day < released
     ]
     if not earlier:
         return UNKNOWN
-    _, key, (value, metric) = max(earlier)
+    # Nothing says which of several models of one day is meant, so the lowest
+    # score is taken. The key only decides which of two equal ones is named.
+    _, key, (value, metric) = max(
+        earlier, key=lambda parent: (parent[0], -parent[2][0], parent[1])
+    )
     return Skill(value, f"inherited:{key}", metric)
 
 

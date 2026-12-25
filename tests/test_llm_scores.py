@@ -269,9 +269,11 @@ def test_a_parent_must_be_strictly_earlier() -> None:
     [
         # Older, though it scores higher: the newest parent wins, not the best.
         ("openai/gpt-4-luna", "2025-01-01", "openai/gpt-5-luna"),
-        # Same day as gpt-5-luna: the key that sorts last wins, in either order.
-        ("openai/gpt-5.1-luna", "2025-12-01", "openai/gpt-5.1-luna"),
+        # Same day as gpt-5-luna, which scores lower, whichever key sorts last.
+        ("openai/gpt-5.1-luna", "2025-12-01", "openai/gpt-5-luna"),
         ("openai/a-luna", "2025-12-01", "openai/gpt-5-luna"),
+        # Newer, though it scores higher.
+        ("openai/gpt-5.1-luna", "2025-12-02", "openai/gpt-5.1-luna"),
     ],
 )
 def test_the_most_recent_scored_parent_is_chosen(
@@ -284,6 +286,37 @@ def test_the_most_recent_scored_parent_is_chosen(
     found = _score(_data(document))
 
     assert found["openai/gpt-free"].code.source == f"inherited:{parent}"
+
+
+def test_between_equal_parents_of_one_day_the_last_key_is_named() -> None:
+    """Fails if the source of an inherited skill depends on the entries' order."""
+    entries = {
+        key: _entry("Other Luna", tb=20.0)
+        for key in ("openai/gpt-5.1-luna", "openai/a-luna")
+    }
+
+    found = _score(_data(_with_entries(entries)))["openai/gpt-free"].code
+
+    assert found.source == "inherited:openai/gpt-5.1-luna"
+
+
+@pytest.mark.parametrize("released", ["2026-05", "2026", "2026-05-1", "20260501"])
+def test_a_parent_without_a_full_date_is_no_parent(released: str) -> None:
+    """Fails if a month is read as earlier than the days in it."""
+    entry = _entry("Other Luna", released=released, tb=90.0)
+    data = _data(_with_entries({"openai/gpt-5.1-luna": entry}))
+
+    assert _score(data)["openai/gpt-free"].code.source == "inherited:openai/gpt-5-luna"
+
+
+@pytest.mark.parametrize("released", ["2026-06", "2027"])
+def test_a_row_without_a_full_date_inherits_nothing(released: str) -> None:
+    """Fails if a row dated by month or year is compared with full dates."""
+    row = sample_catalogue().entries["anthropic/claude-haiku-5-5"]
+
+    found = _score(sample_scores(), [replace(row, release_date=released)])
+
+    assert found[row.name] == RowScores(UNKNOWN, UNKNOWN)
 
 
 def test_each_skill_inherits_on_its_own() -> None:
