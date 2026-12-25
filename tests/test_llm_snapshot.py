@@ -15,7 +15,20 @@ from emmykit import llm
 from emmykit.llm import LLMConfig, LLMs
 from emmykit.llm.models_dev import parse_catalogue_file, validate_catalogue_file
 from emmykit.llm.policy import DEFAULT_POLICY_PATH, apply_policy, judge, load_policy
-from emmykit.llm.refresh import SNAPSHOT_HOSTS, SNAPSHOT_PATH, load_catalogue
+from emmykit.llm.refresh import (
+    BENCHMARKS_SNAPSHOT_PATH,
+    EPOCH_SNAPSHOT_PATH,
+    SNAPSHOT_HOSTS,
+    SNAPSHOT_PATH,
+    load_catalogue,
+    load_scores,
+)
+from emmykit.llm.scores import load_rule, scores_problems
+from emmykit.llm.scores_data import (
+    ScoresData,
+    validate_benchmarks_file,
+    validate_epoch_index_file,
+)
 
 _MAIN_HOSTS = {"openai", "anthropic", "mistral"}
 
@@ -126,3 +139,73 @@ def test_the_snapshot_ships_with_its_licence_notice() -> None:
         in text
     )
     assert 'THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND' in text
+
+
+def _scores_from_the_snapshots(cache_dir: Path) -> ScoresData:
+    """Load the scores as a first run with no cache and no network does."""
+    return load_scores(
+        cache_dir,
+        max_age=timedelta(hours=24),
+        refresh="never",
+        now=datetime.now(UTC),
+        benchmark_names=load_rule().benchmark_names,
+    )
+
+
+def test_the_bundled_scores_snapshots_are_valid() -> None:
+    """Fails if a shipped scores file is missing, truncated or of another format."""
+    validate_epoch_index_file(
+        json.loads(EPOCH_SNAPSHOT_PATH.read_text(encoding="utf-8"))
+    )
+    validate_benchmarks_file(
+        json.loads(BENCHMARKS_SNAPSHOT_PATH.read_text(encoding="utf-8"))
+    )
+
+
+def test_the_scores_snapshots_are_loadable_as_the_last_layer(tmp_path: Path) -> None:
+    """Fails if a first run with no cache and no network has no scores."""
+    data = _scores_from_the_snapshots(tmp_path / "empty")
+
+    assert data.epoch is not None
+    assert data.benchmarks is not None
+    assert data.epoch.layer == "snapshot"
+    assert data.benchmarks.layer == "snapshot"
+
+
+def test_the_scores_snapshots_give_the_packaged_rule_what_it_reads(
+    tmp_path: Path,
+) -> None:
+    """Fails if a snapshot was cut short or reduced with other benchmark names.
+
+    Also fails if two Epoch names collide or an alias target is gone.
+    """
+    rule = load_rule()
+    data = _scores_from_the_snapshots(tmp_path / "empty")
+
+    assert data.epoch is not None
+    assert data.benchmarks is not None
+    assert len(data.epoch.scores) >= 250
+    assert len(rule.code_metrics) == 2
+    for metric in rule.code_metrics:
+        assert len(data.benchmarks.metrics.get(metric, {})) >= 20, metric.label
+    assert scores_problems(data, rule) == []
+
+
+def test_the_notice_credits_epoch_as_its_licence_asks() -> None:
+    """Fails if Epoch's data is bundled without the attribution of CC BY 4.0."""
+    notice = EPOCH_SNAPSHOT_PATH.with_name("THIRD_PARTY_NOTICES.md").read_text(
+        encoding="utf-8"
+    )
+    text = " ".join(notice.split())
+    for required in (
+        EPOCH_SNAPSHOT_PATH.name,
+        BENCHMARKS_SNAPSHOT_PATH.name,
+        "Capabilities & benchmarking",
+        "Epoch AI",
+        "<https://epoch.ai/benchmarks>",
+        "CC BY 4.0",
+        "https://creativecommons.org/licenses/by/4.0/",
+        "reduced to model names and index values",
+        "`fetched_at`",
+    ):
+        assert required in text, required
