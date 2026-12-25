@@ -1170,6 +1170,25 @@ def test_check_reports_a_host_with_no_measured_code_skill(
     ]
 
 
+def test_check_does_not_count_a_deprecated_model_as_measured(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Fails if a host's only measured model may be one that is not offered."""
+    catalogue = sample_catalogue()
+    sol = replace(catalogue.entries["openai/gpt-6-sol"], status="deprecated")
+    mini = catalogue.entries["openai/gpt-5-mini"]
+    catalogue = replace(catalogue, entries={sol.name: sol, mini.name: mini})
+
+    code = main(["check"], catalogue=catalogue, environ=OPENAI_ONLY, now=NOW)
+
+    assert code == 1
+    assert capsys.readouterr().out.splitlines()[1:] == [
+        "skills: general known for 1 of 2, code for 1 of 2",
+        "scores: no measured general skill on host openai",
+        "scores: no measured code skill on host openai",
+    ]
+
+
 def _scores(*, metrics: Collection[MetricId], fetched_at: datetime) -> ScoresData:
     """The sample scores, reduced with other metrics or at another time."""
     return ScoresData(

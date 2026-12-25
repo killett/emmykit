@@ -394,7 +394,7 @@ def _check(
         rows = [
             loaded.scores[name]
             for name, entry in view.entries.items()
-            if entry.host == host_id
+            if entry.host == host_id and not entry.is_deprecated
         ]
         # An absent document is already reported, once for all hosts.
         if scores.epoch is not None and not any(
