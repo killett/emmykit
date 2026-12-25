@@ -38,6 +38,7 @@ from emmykit.llm.catalogue import (
     HostInfo,
 )
 from emmykit.llm.policy import DEFAULT_POLICY_PATH, PolicyError, Verdict, load_policy
+from emmykit.llm import scores as scores_module
 from emmykit.llm.scores_data import MetricId, ScoresData
 from tests._llm_samples import FETCHED, sample_catalogue, sample_rule, sample_scores
 
@@ -2276,6 +2277,37 @@ def test_a_failed_scores_load_does_not_replace_the_catalogue(monkeypatch: pytest
     with pytest.raises(ValueError, match="broken rule"):
         models.apply_config(LLMConfig(**CONFIG))
     assert (models._catalogue, models._scores) == (None, None)
+
+
+@pytest.mark.usefixtures("three_keys")
+@pytest.mark.parametrize("given", [{}, {"scores": sample_scores()}], ids=["loaded", "given"])
+def test_a_broken_rule_file_costs_only_the_skills(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, given: dict[str, ScoresData]
+) -> None:
+    """Fails if a rule file that can't be read stops the caller, changes the models or is not named once."""
+    _recorded_loads(monkeypatch)
+    calls  = _recorded_scores(monkeypatch, sample_scores())
+    config = LLMConfig(**{**LENIENT, "hosts": THREE_HOSTS, "model_scores": {"openai/gpt-6-luna": 0.9}})
+    intact = LLMs(**given)
+    intact.apply_config(config)
+    calls.clear()
+    path = tmp_path / "rule.toml"
+    path.write_text("[code\n", encoding="utf-8")
+    monkeypatch.setattr(scores_module, "RULE_PATH", path)
+    caplog.clear()
+
+    models = LLMs(**given)
+    models.apply_config(config)
+    models.apply_config(config)
+
+    assert calls == []  # which benchmark scores to keep is not known
+    assert (list(models.model_info), models.model) == (list(intact.model_info), intact.model)
+    assert {_skills(facts) for facts in models.model_info.values()} == {(None, "none", None, "none")}
+    listed = {mi.name: vars(mi) for mi in models.list_candidates()}
+    assert _skills(listed["openai/gpt-6-luna"]) == (None, "none", 0.9, "override")
+    [record] = [r for r in caplog.records if str(path) in r.getMessage()]
+    assert record.levelname == "WARNING"
+    assert "Cannot read the rule file" in record.getMessage()
 
 
 def test_given_scores_are_used_with_a_loaded_catalogue(monkeypatch: pytest.MonkeyPatch) -> None:

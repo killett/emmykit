@@ -63,7 +63,7 @@ def load_rows(
     catalogue: Catalogue,
     policy: ClearedPolicy,
     scores: ScoresData,
-    rule: ScoreRule,
+    rule: ScoreRule | None,
     environ: Mapping[str, str],
     *,
     strict: bool,
@@ -83,7 +83,8 @@ def load_rows(
         catalogue: Every known host and row.
         policy: The cleared policy in force.
         scores: The scores documents.
-        rule: How to read them.
+        rule: How to read them; ``None`` if the rule file is unusable, which
+            leaves every skill unknown.
         environ: Environment variables, such as ``os.environ``.
         strict: Keep only cleared rows, on hosts that nothing redirects.
         redirects: Lists the variables that redirect a host's requests.

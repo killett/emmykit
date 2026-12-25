@@ -114,7 +114,7 @@ from emmykit.llm.policy import (
     unknown_override_hosts,
 )
 from emmykit.llm.refresh import default_cache_dir, load_catalogue, load_scores
-from emmykit.llm.scores import RowScores, ScoreRule, load_rule
+from emmykit.llm.scores import RowScores, ScoreRule, ScoreRuleError, load_rule
 from emmykit.llm.scores_data import MIN_METRIC_MODELS, Benchmarks, EpochIndex, ScoresData
 from emmykit.network import is_internet_available
 
@@ -331,7 +331,8 @@ class LLMs:
         if catalogue is not None and scores is None:
             self._scores = ScoresData()
         self._scores_given:                                 bool = scores is not None
-        self._score_rule:                       ScoreRule | None = None  # the packaged one, once read
+        self._score_rule:                       ScoreRule | None = None  # the packaged one, once read; see _rule_in_force()
+        self._score_rule_read:                              bool = False  # also if that failed
         self._refresh_held_back:                            bool = False  # see _load_models()
         # The last policy read, with what identified its file; see _policy_in_force().
         self._policy_cache: tuple[tuple[Path, int, int, int, int], ClearedPolicy] | None = None
@@ -1158,15 +1159,25 @@ class LLMs:
                             host_id, outcome, redirect)
             self._refusals_warned.add(host_id)
 
-    def _warn_short_metrics(self, scores: ScoresData, rule: ScoreRule) -> None:
+    def _rule_in_force(self) -> ScoreRule | None:
+        """Return the scoring rule, read once; None, with one warning, if its file is unusable."""
+        if not self._score_rule_read:
+            self._score_rule_read = True
+            try:
+                self._score_rule = load_rule()
+            except ScoreRuleError as e:  # it names the file
+                logging.warning("Every skill is unknown, except those in the config: %s", e)
+        return self._score_rule
+
+    def _warn_short_metrics(self, scores: ScoresData, rule: ScoreRule | None) -> None:
         """
         Warn, once per metric, that the benchmarks in use hardly score a metric that the scoring rule reads.
 
         Args:
             scores: The scores in use.
-            rule:   The scoring rule.
+            rule:   The scoring rule; None if its file is unusable.
         """
-        if scores.benchmarks is None:  # load_scores() has said so
+        if rule is None or scores.benchmarks is None:  # there was a warning about that
             return
         for metric in rule.code_metrics:
             count = len(scores.benchmarks.metrics.get(metric, {}))
@@ -1227,13 +1238,18 @@ class LLMs:
         # only_local_models is set by _resolve_config() when offline too: a download would only be waited for in vain.
         refresh   = refresh_mode(cfg.catalogue_refresh, os.environ, local_only=cfg.only_local_models)
         hold_back = refresh != refresh_mode(cfg.catalogue_refresh, os.environ, local_only=False)
-        rule      = self._score_rule = self._score_rule or load_rule()
+        rule      = self._rule_in_force()
         if self._catalogue is None or (self._refresh_held_back and refresh != "never"):
             cache_dir = cfg.cache_dir or default_cache_dir()
             now       = datetime.now(UTC)
             catalogue = load_catalogue(cache_dir, max_age=cfg.catalogue_max_age, refresh=refresh, now=now)
-            scores    = self._scores if self._scores_given else load_scores(
-                cache_dir, max_age=cfg.catalogue_max_age, refresh=refresh, now=now, code_metrics=rule.code_metrics)
+            if self._scores_given:
+                scores = self._scores
+            elif rule is None:  # which scores to keep is not known
+                scores = ScoresData()
+            else:
+                scores = load_scores(cache_dir, max_age=cfg.catalogue_max_age, refresh=refresh, now=now,
+                                     code_metrics=rule.code_metrics)
             self._catalogue, self._scores = catalogue, scores  # both or neither
             self._refresh_held_back = hold_back  # if so, load again once a refresh is of use
         policy    = self._policy_in_force(cfg)

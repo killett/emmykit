@@ -18,6 +18,7 @@ import pytest
 from emmykit import llm
 from emmykit.llm import LLMConfig, LLMs
 from emmykit.llm import __main__ as cli
+from emmykit.llm import scores as scores_module
 from emmykit.llm.catalogue import Catalogue, HostInfo
 from emmykit.llm.models_dev import CatalogueDataError, parse_catalogue_file
 from emmykit.llm.refresh import (
@@ -1397,6 +1398,95 @@ def test_refresh_fails_when_a_download_is_refused(
     assert f"epoch index: refreshed in {tmp_path}" in captured.out
     assert "benchmarks" not in captured.out
     assert not (tmp_path / "benchmarks.json").exists()
+
+
+@pytest.fixture
+def broken_rule(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Put a rule file that cannot be read in place of the packaged one."""
+    path = tmp_path / "broken" / "rule.toml"
+    path.parent.mkdir()
+    path.write_text("[code\n", encoding="utf-8")
+    monkeypatch.setattr(scores_module, "RULE_PATH", path)
+    return path
+
+
+@pytest.mark.parametrize("given", [True, False], ids=["given", "loaded"])
+def test_check_goes_on_after_a_broken_rule_file(
+    broken_rule: Path, given: bool, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Fails if a broken rule hides the policy's problems or causes other lines."""
+    policy = _policy_file(tmp_path, '"openai/gpt-9" = false')
+
+    code = main(
+        ["check", "--policy", str(policy)],
+        catalogue=sample_catalogue(),
+        scores=sample_scores() if given else None,
+        environ=OPENAI_ONLY,
+        now=NOW,
+    )
+
+    assert code == 1
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[1] == "skills: general known for 0 of 5, code for 0 of 5"
+    assert lines[2] == "unmatched override: openai/gpt-9"
+    [problem] = lines[3:]
+    assert problem.startswith("scores: rule file: ")
+    assert str(broken_rule) in problem
+
+
+def test_show_lists_the_rows_despite_a_broken_rule_file(
+    broken_rule: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Fails if a broken rule hides the models, or the skills vanish unexplained."""
+    code = main(
+        ["show", "--no-strict"],
+        catalogue=sample_catalogue(),
+        environ=OPENAI_ONLY,
+        now=NOW,
+    )
+
+    captured = capsys.readouterr()
+    assert code == 0
+    assert _cells_of(captured.out, "openai/gpt-6-sol") == [
+        "?",
+        "none",
+        "?",
+        "none",
+        "-",
+    ]
+    [line] = captured.err.splitlines()
+    assert str(broken_rule) in line
+
+
+def test_refresh_updates_the_catalogue_despite_a_broken_rule_file(
+    broken_rule: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Fails if a broken rule blocks the catalogue, or a scores file is touched."""
+    folder = tmp_path / "cache"
+
+    code = main(["refresh", "--cache-dir", str(folder)], fetch=_sample_fetch, now=NOW)
+
+    captured = capsys.readouterr()
+    assert code == 1
+    assert captured.out.splitlines() == [f"refreshed the catalogue in {folder}"]
+    epoch, benchmarks = captured.err.splitlines()
+    for line, label in ((epoch, "epoch index"), (benchmarks, "benchmarks")):
+        assert line.startswith(f"{label}: refresh failed: {folder} was not updated")
+        assert str(broken_rule) in line
+    assert [path.name for path in folder.glob("*.json")] == [CACHE_FILENAME]
+
+
+def test_refresh_snapshot_writes_nothing_with_a_broken_rule_file(
+    broken_rule: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Fails if a release gets a new catalogue beside old scores."""
+    path = tmp_path / "out" / "snapshot.json"
+
+    code = main(["refresh", "--snapshot", str(path)], fetch=_no_fetch, now=NOW)
+
+    assert code == 1
+    assert str(broken_rule) in capsys.readouterr().err
+    assert not path.parent.exists()
 
 
 def test_refresh_snapshot_writes_three_files(

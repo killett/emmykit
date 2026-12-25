@@ -341,7 +341,7 @@ def _skill(
 
 
 def score_rows(
-    rows: Iterable[CatalogueEntry], data: ScoresData, rule: ScoreRule
+    rows: Iterable[CatalogueEntry], data: ScoresData, rule: ScoreRule | None
 ) -> dict[str, RowScores]:
     """Give each catalogue row its general and coding skill.
 
@@ -349,12 +349,15 @@ def score_rows(
         rows: The catalogue rows. Local rows are never scored.
         data: The scores documents; a missing one leaves unknown every skill it
             would have given.
-        rule: How to read them.
+        rule: How to read them; ``None`` if the rule file is unusable, which
+            leaves every skill unknown.
 
     Returns:
         The skills by row name, one per row.
     """
     rows = list(rows)
+    if rule is None:
+        return {row.name: RowScores(UNKNOWN, UNKNOWN) for row in rows}
     entries = {} if data.benchmarks is None else data.benchmarks.entries
     models = _row_models(rows, entries)
     measures = (_general_measure(data, rule), _code_measure(data, rule))

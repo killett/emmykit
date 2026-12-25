@@ -48,6 +48,7 @@ from emmykit.llm.refresh import (
 from emmykit.llm.scores import (
     RowScores,
     ScoreRule,
+    ScoreRuleError,
     Skill,
     load_rule,
     scores_problems,
@@ -140,15 +141,22 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _read_rule() -> tuple[ScoreRule | None, str]:
+    """Read the scoring rule: the rule and "", or ``None`` and what is wrong."""
+    try:
+        return load_rule(), ""
+    except ScoreRuleError as error:
+        return None, f"rule file: {error}"
+
+
 def _refresh(args: argparse.Namespace, fetch: Fetcher, now: datetime) -> int:
     """Run ``refresh`` and return the exit status."""
-    try:
-        code_metrics = load_rule().code_metrics
-    except ValueError as error:
-        print(f"error: {error}", file=sys.stderr)
-        return 1
+    rule, rule_problem = _read_rule()
     if args.snapshot is not None:
-        return _write_snapshots(args.snapshot, code_metrics, fetch, now)
+        if rule is None:  # a new catalogue beside old scores is no release
+            print(f"snapshot failed: {rule_problem}", file=sys.stderr)
+            return 1
+        return _write_snapshots(args.snapshot, rule.code_metrics, fetch, now)
     cache_dir = args.cache_dir or default_cache_dir()
     failure = "(the download failed or was refused, or another refresh is running)"
     status = 0
@@ -160,9 +168,15 @@ def _refresh(args: argparse.Namespace, fetch: Fetcher, now: datetime) -> int:
             file=sys.stderr,
         )
         status = 1
-    updated = refresh_scores(cache_dir, now=now, code_metrics=code_metrics, fetch=fetch)
+    updated: dict[str, bool] = {}
+    if rule is None:
+        failure = f"({rule_problem})"
+    else:
+        updated = refresh_scores(
+            cache_dir, now=now, code_metrics=rule.code_metrics, fetch=fetch
+        )
     for key, label in _SCORES_DOCUMENTS:
-        if updated[key]:
+        if updated.get(key):
             print(f"{label}: refreshed in {cache_dir}")
         else:
             print(
@@ -333,7 +347,8 @@ def _check(
     everything: Catalogue,
     policy: ClearedPolicy,
     scores: ScoresData,
-    rule: ScoreRule,
+    rule: ScoreRule | None,
+    rule_problem: str,
     environ: Mapping[str, str],
     now: datetime,
 ) -> int:
@@ -347,7 +362,8 @@ def _check(
             are set.
         policy: The policy in force, fit for ``everything``.
         scores: The scores documents.
-        rule: How they are read.
+        rule: How they are read; ``None`` if the rule file is unusable.
+        rule_problem: What is then wrong with it.
         environ: Environment variables, which may redirect a host.
         now: The current time, with a time zone.
 
@@ -389,7 +405,8 @@ def _check(
         for host_id, host in sorted(view.hosts.items())
         if (variables := _redirects(host, environ))
     ]
-    problems += [f"scores: {line}" for line in scores_problems(scores, rule)]
+    found = [rule_problem] if rule is None else scores_problems(scores, rule)
+    problems += [f"scores: {line}" for line in found]
     for host_id in hosts:
         rows = [
             loaded.scores[name]
@@ -447,7 +464,7 @@ def main(
         return _refresh(args, fetch, now)
     try:
         policy = load_policy(args.policy)
-        rule = load_rule()
+        rule, rule_problem = _read_rule()
         environ = os.environ if environ is None else environ
         cache_dir = args.cache_dir or default_cache_dir()
         mode = refresh_mode(args.refresh, os.environ, local_only=False)
@@ -459,7 +476,9 @@ def main(
                 now=now,
                 fetch=fetch,
             )
-        if scores is None:
+        if rule is None:  # nothing can be read from the scores
+            scores = ScoresData()
+        elif scores is None:
             scores = load_scores(
                 cache_dir,
                 max_age=LLMConfig.catalogue_max_age,
@@ -486,7 +505,18 @@ def main(
         )
         if checking:
             everything, full_policy = _every_chat_row(catalogue, policy)
-            return _check(loaded, everything, full_policy, scores, rule, environ, now)
+            return _check(
+                loaded,
+                everything,
+                full_policy,
+                scores,
+                rule,
+                rule_problem,
+                environ,
+                now,
+            )
+        if rule is None:
+            print(f"scores: {rule_problem}", file=sys.stderr)
         return _show(loaded, scores, policy, strict=args.strict)
     # ValueError covers unusable data and a bad EMMYKIT_LLM_REFRESH.
     except (PolicyError, ValueError) as error:

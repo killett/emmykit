@@ -21,7 +21,7 @@ from emmykit.llm.policy import (
     PolicyConflictError,
     load_policy,
 )
-from emmykit.llm.scores import RowScores, Skill
+from emmykit.llm.scores import UNKNOWN, RowScores, Skill
 from tests._llm_samples import sample_catalogue, sample_rule, sample_scores
 
 KEYS = {"OPENAI_API_KEY": "k", "MISTRAL_API_KEY": "k"}
@@ -111,6 +111,22 @@ def test_every_row_gets_its_two_skills() -> None:
     assert scores["openai/gpt-5-mini"] == RowScores(
         general=Skill(None, "none"), code=Skill(None, "none")
     )
+
+
+def test_without_a_rule_every_skill_is_unknown() -> None:
+    """Fails if some skill is still given when the rule file cannot be read."""
+    loaded = load_rows(
+        sample_catalogue(),
+        _policy(),
+        sample_scores(),
+        None,
+        KEYS,
+        strict=False,
+        redirects=lambda host, environ: (),
+    )
+
+    assert "openai/gpt-6-sol" in loaded.scores
+    assert set(loaded.scores.values()) == {RowScores(UNKNOWN, UNKNOWN)}
 
 
 def test_a_refused_row_still_scores_its_twin() -> None:
