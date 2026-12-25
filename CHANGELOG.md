@@ -38,7 +38,8 @@ All notable changes to `emmykit` are documented here. Format follows
   folder, at most once a day. `LLMConfig(catalogue_refresh="never")` or
   `EMMYKIT_LLM_REFRESH=never` turns that off. After a failed download, none
   is tried for an hour, except by `python -m emmykit.llm refresh`. None is
-  tried without an internet connection or with `only_local_models`.
+  tried without an internet connection or with `only_local_models`; the
+  first `apply_config()` where neither holds then loads the catalogue again.
 - **Breaking:** a model whose context window is known to be smaller than
   `assumed_prompt_tokens` plus `assumed_output_tokens` is left out, with the
   filter reason `context_too_small`.

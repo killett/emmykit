@@ -636,6 +636,57 @@ def test_the_catalogue_is_not_refreshed_when_offline_or_only_local(
     assert len(checked) == checks
 
 
+@pytest.mark.parametrize("held_back_by", ["only_local_models", "no internet"])
+def test_a_catalogue_first_loaded_offline_is_loaded_again_online(
+    monkeypatch: pytest.MonkeyPatch, held_back_by: str
+) -> None:
+    """Fails if a long process keeps the catalogue it began with offline, or loads one at every config."""
+    calls = _recorded_loads(monkeypatch)
+    online = held_back_by != "no internet"
+    monkeypatch.setattr(llm, "is_internet_available", lambda *args, **kwargs: online)
+    models = LLMs()
+    monkeypatch.setattr(models, "_http_get_json", _serving("llama-local"))
+    remote = LLMConfig(**LENIENT, local_endpoints=[LLAMACPP])
+    first = replace(remote, only_local_models=online)
+    models.apply_config(first)
+    models.apply_config(first)
+    assert [kwargs["refresh"] for _, kwargs in calls] == ["never"]
+
+    online = True
+    models.apply_config(remote)
+    assert [kwargs["refresh"] for _, kwargs in calls] == ["never", "auto"]
+    models.apply_config(remote)
+    assert len(calls) == 2
+
+
+@pytest.mark.parametrize("asked_by", ["config", "environment"])
+def test_a_catalogue_that_may_not_be_refreshed_is_loaded_once(
+    monkeypatch: pytest.MonkeyPatch, asked_by: str
+) -> None:
+    """Fails if going online loads the catalogue again although the user turned refreshing off."""
+    calls = _recorded_loads(monkeypatch)
+    if asked_by == "environment":
+        monkeypatch.setenv("EMMYKIT_LLM_REFRESH", "never")
+    models = LLMs()
+    monkeypatch.setattr(models, "_http_get_json", _serving("llama-local"))
+    config = LLMConfig(**LENIENT, local_endpoints=[LLAMACPP],
+                       catalogue_refresh="never" if asked_by == "config" else None)
+    models.apply_config(replace(config, only_local_models=True))
+    models.apply_config(config)
+    assert [kwargs["refresh"] for _, kwargs in calls] == ["never"]
+
+
+def test_an_injected_catalogue_is_kept_when_coming_online(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fails if the caller's own catalogue is replaced by the cached one."""
+    calls = _recorded_loads(monkeypatch)
+    models = _llms()
+    monkeypatch.setattr(models, "_http_get_json", _serving("llama-local"))
+    config = LLMConfig(**LENIENT, local_endpoints=[LLAMACPP])
+    models.apply_config(replace(config, only_local_models=True))
+    models.apply_config(config)
+    assert calls == []
+
+
 # --- strict mode and the cleared policy ----------------------------------------
 
 STRICT  = {"availability_probe": False, "only_cleared_models": True}

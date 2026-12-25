@@ -227,6 +227,7 @@ class LLMs:
         self._strategies:                  dict[str, StrategyFn] = {}
         self._last_strategy:                                 str = str(SelectionStrategy.CHEAPEST.value)
         self._catalogue:                        Catalogue | None = catalogue  # every host, before any restriction
+        self._refresh_held_back:                            bool = False  # see _load_models()
         # The last policy read, with what identified its file; see _policy_in_force().
         self._policy_cache: tuple[tuple[Path, int, int, int, int], ClearedPolicy] | None = None
         self._discovered: dict[tuple[Any, ...], tuple[HostInfo, list[CatalogueEntry], float]] = {}
@@ -1077,15 +1078,17 @@ class LLMs:
                 itself, or overrides a model on an unknown host.
             ValueError: Two local endpoints have the same name.
         """
-        if self._catalogue is None:
+        refresh = cfg.catalogue_refresh or os.environ.get("EMMYKIT_LLM_REFRESH") or "auto"
+        # only_local_models is set by _resolve_config() when offline too: a download would only be waited for in vain.
+        hold_back = cfg.only_local_models and refresh != "never"
+        if self._catalogue is None or (self._refresh_held_back and not cfg.only_local_models and refresh != "never"):
             self._catalogue = load_catalogue(
                 cfg.cache_dir or default_cache_dir(),
                 max_age=cfg.catalogue_max_age,
-                # Set by _resolve_config() when offline too: a download would only be waited for in vain.
-                refresh="never" if cfg.only_local_models else
-                        cfg.catalogue_refresh or os.environ.get("EMMYKIT_LLM_REFRESH") or "auto",
+                refresh="never" if hold_back else refresh,
                 now=datetime.now(UTC),
             )
+            self._refresh_held_back = hold_back  # if so, load again once a refresh is of use
         policy    = self._policy_in_force(cfg)
         endpoints = self._configured_endpoints(cfg) if cfg.allow_local_models else {}
 
