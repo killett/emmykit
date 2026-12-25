@@ -111,6 +111,12 @@ All notable changes to `emmykit` are documented here. Format follows
   remote hosts and whether each is cleared, and `check` reports problems in
   the cleared policy and the data, models that have lost their lab, and
   hosts that an environment variable redirects.
+- The three commands cover the skills too. `refresh` also updates both scores
+  documents, and `refresh --snapshot` writes their snapshots beside the
+  catalogue's. `show` has a header row and prints each model's general and
+  coding skill with their sources; with `--strict` it leaves out the rows of a
+  redirected host, as `LLMs` does. `check` counts the known skills and reports
+  scoring-rule problems, hosts with no measured skill and stale scores.
 - Three environment variables: `EMMYKIT_LLM_REFRESH` (`auto` or `never`),
   `EMMYKIT_LLM_POLICY` (the cleared-policy file) and
   `EMMYKIT_LLM_CACHE_DIR` (the folder of the cached catalogue).

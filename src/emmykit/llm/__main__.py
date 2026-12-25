@@ -1,8 +1,9 @@
 """The command line: ``python -m emmykit.llm``.
 
-``refresh`` updates the cached catalogue, ``show`` lists what the library would
-choose from and ``check`` finds problems in the policy file and the data. None
-of them calls a model provider, and local endpoints are not known here.
+``refresh`` updates the cached catalogue and scores, ``show`` lists what the
+library would choose from and ``check`` finds problems in the policy file and the
+data. None of them calls a model provider, and local endpoints are not known
+here.
 """
 
 from __future__ import annotations
@@ -10,45 +11,75 @@ from __future__ import annotations
 import argparse
 import os
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
 from emmykit.hosts import IS_NASA_COMPUTER
 from emmykit.llm import LLMConfig, _redirects
-from emmykit.llm.catalogue import Catalogue, CatalogueEntry, active_hosts
+from emmykit.llm.catalogue import Catalogue, CatalogueEntry
+from emmykit.llm.loading import LoadedRows, load_rows, refresh_mode
 from emmykit.llm.policy import (
     ClearedPolicy,
     PolicyError,
     Verdict,
     _unknown_hosts_error,
-    apply_policy,
-    judge,
     load_policy,
     unclassified_labs,
     unknown_override_hosts,
     unmatched_overrides,
 )
 from emmykit.llm.refresh import (
+    BENCHMARKS_SNAPSHOT_PATH,
+    EPOCH_SNAPSHOT_PATH,
     SNAPSHOT_PATH,
     STALE_WARNING_AGE,
     Fetcher,
     default_cache_dir,
     http_fetch,
     load_catalogue,
+    load_scores,
     refresh_cache,
+    refresh_scores,
+    write_scores_snapshots,
     write_snapshot,
 )
+from emmykit.llm.scores import (
+    RowScores,
+    ScoreRule,
+    Skill,
+    load_rule,
+    scores_problems,
+)
+from emmykit.llm.scores_data import ScoresData
 
 _NOTHING_IN_VIEW = "no main host has credentials; use --all-hosts"
+_SHOW_HEADER = [
+    "model",
+    "lab",
+    "cleared",
+    "input USD/Mtok",
+    "output USD/Mtok",
+    "context",
+    "max output",
+    "released",
+    "general skill",
+    "general source",
+    "code skill",
+    "code source",
+]
+# The names refresh_scores answers with, and the ones printed for them.
+_SCORES_DOCUMENTS = (("Epoch index", "epoch index"), ("benchmarks", "benchmarks"))
 
 
 def _parser() -> argparse.ArgumentParser:
     """Build the argument parser."""
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument(
-        "--cache-dir", type=Path, help="folder that holds the cached catalogue"
+        "--cache-dir",
+        type=Path,
+        help="folder that holds the cached catalogue and scores",
     )
 
     reading = argparse.ArgumentParser(add_help=False, parents=[common])
@@ -72,12 +103,12 @@ def _parser() -> argparse.ArgumentParser:
 
     parser = argparse.ArgumentParser(
         prog="python -m emmykit.llm",
-        description="Manage the LLM model catalogue.",
+        description="Manage the LLM model catalogue and scores.",
     )
     commands = parser.add_subparsers(dest="command", required=True)
 
     refresh = commands.add_parser(
-        "refresh", parents=[common], help="update the cached catalogue"
+        "refresh", parents=[common], help="update the cached catalogue and scores"
     )
     refresh.add_argument(
         "--snapshot",
@@ -85,8 +116,8 @@ def _parser() -> argparse.ArgumentParser:
         nargs="?",
         const=SNAPSHOT_PATH,
         metavar="PATH",
-        help="write a snapshot of the main hosts instead (default PATH: the "
-        "bundled one)",
+        help="write a snapshot of the main hosts instead, and the scores "
+        "snapshots beside it (default PATH: the bundled one)",
     )
 
     about_show = "list the chat models of remote hosts only (no local endpoints)"
@@ -103,55 +134,86 @@ def _parser() -> argparse.ArgumentParser:
     commands.add_parser(
         "check",
         parents=[reading],
-        help="report problems in the policy file and the catalogue data",
+        help="report problems in the policy file, the catalogue and the scores",
     )
     return parser
 
 
 def _refresh(args: argparse.Namespace, fetch: Fetcher, now: datetime) -> int:
     """Run ``refresh`` and return the exit status."""
+    try:
+        names = load_rule().benchmark_names
+    except ValueError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
     if args.snapshot is not None:
-        try:
-            write_snapshot(args.snapshot, now=now, fetch=fetch)
-        except Exception as error:  # noqa: BLE001 - report any failure
-            print(f"snapshot failed: {error}", file=sys.stderr)
-            return 1
-        print(f"wrote the snapshot {args.snapshot}")
-        return 0
+        return _write_snapshots(args.snapshot, names, fetch, now)
     cache_dir = args.cache_dir or default_cache_dir()
-    if not refresh_cache(cache_dir, now=now, fetch=fetch):
+    failure = "(the download failed or another refresh is running)"
+    status = 0
+    if refresh_cache(cache_dir, now=now, fetch=fetch):
+        print(f"refreshed the catalogue in {cache_dir}")
+    else:
         print(
-            f"refresh failed: the catalogue in {cache_dir} was not updated "
-            "(the download failed or another refresh is running)",
+            f"refresh failed: the catalogue in {cache_dir} was not updated {failure}",
             file=sys.stderr,
         )
+        status = 1
+    updated = refresh_scores(cache_dir, now=now, benchmark_names=names, fetch=fetch)
+    for key, label in _SCORES_DOCUMENTS:
+        if updated[key]:
+            print(f"{label}: refreshed in {cache_dir}")
+        else:
+            print(
+                f"{label}: refresh failed: {cache_dir} was not updated {failure}",
+                file=sys.stderr,
+            )
+            status = 1
+    return status
+
+
+def _write_snapshots(
+    dest: Path, benchmark_names: Collection[str], fetch: Fetcher, now: datetime
+) -> int:
+    """Write the three snapshots and return the exit status.
+
+    Args:
+        dest: The catalogue snapshot; the scores go into its folder.
+        benchmark_names: The benchmarks whose scores to keep.
+        fetch: Downloads the documents.
+        now: Time to record as the fetch time.
+
+    Returns:
+        1 if a snapshot could not be written, else 0.
+    """
+    try:
+        write_snapshot(dest, now=now, fetch=fetch)
+        print(f"wrote the snapshot {dest}")
+        write_scores_snapshots(
+            dest.parent, now=now, benchmark_names=benchmark_names, fetch=fetch
+        )
+    except Exception as error:  # noqa: BLE001 - report any failure
+        print(f"snapshot failed: {error}", file=sys.stderr)
         return 1
-    print(f"refreshed the catalogue in {cache_dir}")
+    print(f"epoch index: wrote {dest.parent / EPOCH_SNAPSHOT_PATH.name}")
+    print(f"benchmarks: wrote {dest.parent / BENCHMARKS_SNAPSHOT_PATH.name}")
     return 0
 
 
-def _chat_view(
-    catalogue: Catalogue,
-    policy: ClearedPolicy,
-    environ: Mapping[str, str],
-    *,
-    all_hosts: bool,
+def _every_chat_row(
+    catalogue: Catalogue, policy: ClearedPolicy
 ) -> tuple[Catalogue, ClearedPolicy]:
-    """Narrow a catalogue to the chat rows in view.
+    """Narrow a catalogue to its chat rows, whichever hosts are in view.
 
     Args:
         catalogue: Everything that is known.
         policy: The policy in force.
-        environ: Environment variables that hold the credentials.
-        all_hosts: Keep every host, not only those LLMs uses by default.
 
     Returns:
-        The chat rows of the hosts in view, and the policy without the overrides
-        of the rows of those hosts that are not chat models: those keys are not
-        misspelt, so they must not be reported as naming no model.
+        The chat rows, and the policy without the overrides of the rows that are
+        not chat models: those keys are not misspelt, so they must not be
+        reported as naming no model.
     """
-    if not all_hosts:
-        catalogue = catalogue.restrict(active_hosts(catalogue, environ))
     chat = {name: row for name, row in catalogue.entries.items() if row.is_chat}
     overrides = {
         key: value
@@ -161,7 +223,12 @@ def _chat_view(
     return replace(catalogue, entries=chat), replace(policy, overrides=overrides)
 
 
-def _cells(entry: CatalogueEntry, verdict: Verdict) -> list[str]:
+def _skill_cells(skill: Skill) -> list[str]:
+    """Format one skill and its source."""
+    return ["?" if skill.value is None else f"{skill.value:.3f}", skill.source]
+
+
+def _cells(entry: CatalogueEntry, verdict: Verdict, skills: RowScores) -> list[str]:
     """Format one row of ``show``."""
     prices = [
         f"{price * 1e6:.2f}" if entry.price_known and price is not None else "?"
@@ -178,60 +245,113 @@ def _cells(entry: CatalogueEntry, verdict: Verdict) -> list[str]:
         *prices,
         *limits,
         entry.release_date or "?",
+        *_skill_cells(skills.general),
+        *_skill_cells(skills.code),
     ]
 
 
-def _show(catalogue: Catalogue, policy: ClearedPolicy, *, strict: bool) -> int:
-    """Print the rows in view and where they and the policy come from.
+def _date(fetched_at: datetime | None) -> str:
+    """Format the day something was fetched."""
+    return fetched_at.date().isoformat() if fetched_at else "unknown"
 
-    With no rows in view, a hint goes to stderr.
 
-    Raises:
-        PolicyConflictError: ``strict`` is set and the policy has a conflict.
+def _show(loaded: LoadedRows, scores: ScoresData, policy: ClearedPolicy) -> int:
+    """Print the rows in view and where they, their skills and the policy are from.
+
+    With no rows in view for lack of credentials, a hint goes to stderr.
+
+    Args:
+        loaded: The rows to list.
+        scores: The scores documents their skills were read from.
+        policy: The policy in force.
+
+    Returns:
+        The exit status.
     """
-    kept, verdicts = apply_policy(catalogue, policy, strict=strict)
-    if not catalogue.entries:  # before the policy: rows it left out are not this
+    kept = loaded.catalogue
+    # A host left out for a redirect, or rows left out by the policy, are not this.
+    if not kept.hosts and not loaded.redirected:
         print(_NOTHING_IN_VIEW, file=sys.stderr)
     table = [
-        _cells(entry, verdicts[name]) for name, entry in sorted(kept.entries.items())
+        _cells(entry, loaded.verdicts[name], loaded.scores[name])
+        for name, entry in sorted(kept.entries.items())
     ]
+    if table:
+        table.insert(0, _SHOW_HEADER)
     widths = [max(map(len, column)) for column in zip(*table, strict=True)]
     for row in table:
         print("  ".join(map(str.ljust, row, widths)).rstrip())
-    fetched = kept.fetched_at.date().isoformat() if kept.fetched_at else "unknown"
-    print(f"catalogue: {kept.layer}, fetched {fetched}")
+    print(f"catalogue: {kept.layer}, fetched {_date(kept.fetched_at)}")
+    for label, document in (
+        ("epoch index", scores.epoch),
+        ("benchmarks", scores.benchmarks),
+    ):
+        source = (
+            "none"
+            if document is None
+            else f"{document.layer}, fetched {_date(document.fetched_at)}"
+        )
+        print(f"{label}: {source}")
     print(f"policy: {policy.source}")
     return 0
 
 
+def _stale(document: str, fetched_at: datetime | None, now: datetime) -> list[str]:
+    """Say whether a document is too old to be trusted.
+
+    Args:
+        document: What to call it.
+        fetched_at: When it was downloaded, if known.
+        now: The current time, with a time zone.
+
+    Returns:
+        The problem, if there is one.
+    """
+    if fetched_at is None or fetched_at.utcoffset() is None:
+        return [f"stale data: the {document} does not say when it was fetched"]
+    if now - fetched_at > STALE_WARNING_AGE:
+        return [f"stale data: the {document} is {(now - fetched_at).days} days old"]
+    return []
+
+
 def _check(
-    view: Catalogue,
+    loaded: LoadedRows,
     everything: Catalogue,
     policy: ClearedPolicy,
+    scores: ScoresData,
+    rule: ScoreRule,
     environ: Mapping[str, str],
     now: datetime,
 ) -> int:
     """Print what was checked, then one line per problem or ``ok``.
 
     Args:
-        view: The chat rows whose verdicts and labs are checked.
+        loaded: The chat rows in view, whose verdicts, labs and skills are
+            checked.
         everything: The chat rows of every host, against which the overrides
             are checked, so that the result does not depend on which API keys
             are set.
         policy: The policy in force, fit for ``everything``.
+        scores: The scores documents.
+        rule: How they are read.
         environ: Environment variables, which may redirect a host.
         now: The current time, with a time zone.
 
     Returns:
         The exit status.
     """
+    view = loaded.catalogue
     hosts = sorted({entry.host for entry in view.entries.values()})
-    print(f"checked: {len(view.entries)} models on {', '.join(hosts) or 'no host'}")
+    count = len(view.entries)
+    print(f"checked: {count} models on {', '.join(hosts) or 'no host'}")
+    general = sum(row.general.value is not None for row in loaded.scores.values())
+    code = sum(row.code.value is not None for row in loaded.scores.values())
+    print(f"skills: general known for {general} of {count}, code for {code} of {count}")
     problems = [] if view.entries else [f"nothing checked: {_NOTHING_IN_VIEW}"]
     problems += [
         f"conflict: {verdict.conflict}"
-        for _, entry in sorted(view.entries.items())
-        if (verdict := judge(entry, policy)).conflict is not None
+        for _, verdict in sorted(loaded.verdicts.items())
+        if verdict.conflict is not None
     ]
     problems += [
         f"unmatched override: {key}" for key in unmatched_overrides(everything, policy)
@@ -255,13 +375,27 @@ def _check(
         for host_id, host in sorted(view.hosts.items())
         if (variables := _redirects(host, environ))
     ]
-    fetched_at = view.fetched_at
-    if fetched_at is None or fetched_at.utcoffset() is None:
-        problems.append("stale data: the catalogue does not say when it was fetched")
-    elif now - fetched_at > STALE_WARNING_AGE:
-        problems.append(
-            f"stale data: the catalogue is {(now - fetched_at).days} days old"
-        )
+    problems += [f"scores: {line}" for line in scores_problems(scores, rule)]
+    for host_id in hosts:
+        rows = [
+            loaded.scores[name]
+            for name, entry in view.entries.items()
+            if entry.host == host_id
+        ]
+        # An absent document is already reported, once for all hosts.
+        if scores.epoch is not None and not any(
+            row.general.source == "measured" for row in rows
+        ):
+            problems.append(f"scores: no measured general skill on host {host_id}")
+        if scores.benchmarks is not None and not any(
+            row.code.source == "measured" for row in rows
+        ):
+            problems.append(f"scores: no measured code skill on host {host_id}")
+    problems += _stale("catalogue", view.fetched_at, now)
+    if scores.epoch is not None:
+        problems += _stale("Epoch index", scores.epoch.fetched_at, now)
+    if scores.benchmarks is not None:
+        problems += _stale("benchmark data", scores.benchmarks.fetched_at, now)
     print("\n".join(problems) or "ok")
     return 1 if problems else 0
 
@@ -270,6 +404,7 @@ def main(
     argv: Sequence[str] | None = None,
     *,
     catalogue: Catalogue | None = None,
+    scores: ScoresData | None = None,
     environ: Mapping[str, str] | None = None,
     fetch: Fetcher = http_fetch,
     now: datetime | None = None,
@@ -279,9 +414,10 @@ def main(
     Args:
         argv: The arguments; defaults to those of the process.
         catalogue: Used instead of loading one.
+        scores: Used instead of loading them.
         environ: Variables that hold the credentials; defaults to
             ``os.environ``.
-        fetch: Downloads the catalogue.
+        fetch: Downloads the catalogue and the scores.
         now: The current time, with a time zone; defaults to now.
 
     Returns:
@@ -297,26 +433,47 @@ def main(
         return _refresh(args, fetch, now)
     try:
         policy = load_policy(args.policy)
+        rule = load_rule()
+        environ = os.environ if environ is None else environ
+        cache_dir = args.cache_dir or default_cache_dir()
+        mode = refresh_mode(args.refresh, os.environ, local_only=False)
         if catalogue is None:
             catalogue = load_catalogue(
-                args.cache_dir or default_cache_dir(),
+                cache_dir,
                 max_age=LLMConfig.catalogue_max_age,
-                refresh=args.refresh or os.environ.get("EMMYKIT_LLM_REFRESH") or "auto",
+                refresh=mode,
                 now=now,
                 fetch=fetch,
             )
-        environ = os.environ if environ is None else environ
-        view, view_policy = _chat_view(
-            catalogue, policy, environ, all_hosts=args.all_hosts
-        )
-        everything, full_policy = _chat_view(catalogue, policy, environ, all_hosts=True)
-        if args.command == "check":
-            return _check(view, everything, full_policy, environ, now)
+        if scores is None:
+            scores = load_scores(
+                cache_dir,
+                max_age=LLMConfig.catalogue_max_age,
+                refresh=mode,
+                now=now,
+                benchmark_names=rule.benchmark_names,
+                fetch=fetch,
+            )
+        checking = args.command == "check"
         # As LLMs does: a mistyped host would silently disable a refusal.
         unknown = unknown_override_hosts(policy, catalogue.hosts)
-        if args.strict and unknown:
+        if not checking and args.strict and unknown:
             raise _unknown_hosts_error(policy, unknown, catalogue.layer)
-        return _show(view, view_policy, strict=args.strict)
+        loaded = load_rows(
+            catalogue,
+            policy,
+            scores,
+            rule,
+            environ,
+            strict=not checking and args.strict,
+            redirects=_redirects,
+            keep_deprecated=True,
+            all_hosts=args.all_hosts,
+        )
+        if checking:
+            everything, full_policy = _every_chat_row(catalogue, policy)
+            return _check(loaded, everything, full_policy, scores, rule, environ, now)
+        return _show(loaded, scores, policy)
     # ValueError covers unusable data and a bad EMMYKIT_LLM_REFRESH.
     except (PolicyError, ValueError) as error:
         print(f"error: {error}", file=sys.stderr)
