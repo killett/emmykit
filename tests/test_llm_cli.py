@@ -513,6 +513,18 @@ def test_check_reports_hosts_in_view_that_variables_redirect(
     )
 
 
+def test_check_reports_the_proxy_switch(capsys: pytest.CaptureFixture[str]) -> None:
+    """Fails if the check passes although LiteLLM would send everything to a proxy."""
+    environ = {**OPENAI_ONLY, "USE_LITELLM_PROXY": "True"}
+
+    code = main(["check"], catalogue=sample_catalogue(), environ=environ, now=NOW)
+
+    assert code == 1
+    assert capsys.readouterr().out == (
+        OPENAI_CHECKED + "redirected host: openai (USE_LITELLM_PROXY is set)\n"
+    )
+
+
 def test_check_knows_the_litellm_name_of_a_host(
     capsys: pytest.CaptureFixture[str],
 ) -> None:

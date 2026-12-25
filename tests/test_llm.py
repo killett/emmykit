@@ -55,7 +55,7 @@ def offline_with_openai_key(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(socket.socket, "connect_ex", refuse)
     monkeypatch.setattr(llm, "is_internet_available", lambda *args, **kwargs: True)
     for var in ("ANTHROPIC_API_KEY", "MISTRAL_API_KEY", "MIRROR_API_KEY", "VLLM_BASE_URL",
-                "EMMYKIT_LLM_REFRESH", "EMMYKIT_LLM_POLICY", "LLM_MODEL_SCORES_JSON"):
+                "EMMYKIT_LLM_REFRESH", "EMMYKIT_LLM_POLICY", "LLM_MODEL_SCORES_JSON", "USE_LITELLM_PROXY"):
         monkeypatch.delenv(var, raising=False)
     for var in list(os.environ):
         if var.endswith(("BASE_URL", "API_BASE")):
@@ -1726,18 +1726,77 @@ def test_strict_mode_refuses_remote_models_while_litellm_has_a_global_address(mo
     assert [call["api_base"] for call in calls] == ["http://localhost:8080/v1"]
 
 
-def test_strict_mode_sends_no_probe_while_litellm_has_a_global_address(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(("attribute", "value"), [("api_base", ELSEWHERE), ("use_litellm_proxy", True)])
+def test_strict_mode_sends_no_probe_while_litellm_has_a_global_address(
+    monkeypatch: pytest.MonkeyPatch, attribute: str, value: object
+) -> None:
     """Fails if the paid probe, which is a request too, goes to the global address with the host's key."""
     asked = _fake_litellm(monkeypatch)
-    sys.modules["litellm"].api_base = ELSEWHERE  # type: ignore[attr-defined]
+    setattr(sys.modules["litellm"], attribute, value)
     models = _llms()
     with pytest.raises(RuntimeError, match="No candidates"):
         models.apply_config(LLMConfig(**PAID, only_cleared_models=True))
     assert asked == []
 
-    sys.modules["litellm"].api_base = None  # type: ignore[attr-defined]
+    setattr(sys.modules["litellm"], attribute, None)
     models.apply_config(LLMConfig(**PAID, only_cleared_models=True))
     assert asked == ["openai/gpt-5-mini"]
+
+
+def test_strict_mode_loads_no_remote_row_behind_the_proxy_switch(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Fails if the switch is tied to one host, takes out a local server, or has its value logged."""
+    monkeypatch.setenv("MISTRAL_API_KEY", "k")
+    monkeypatch.setenv("USE_LITELLM_PROXY", "hunter2")
+    models = _llms()
+    monkeypatch.setattr(models, "_http_get_json", _serving("llama-local"))
+    models.apply_config(LLMConfig(**STRICT, local_endpoints=[LLAMACPP]))
+    assert set(models.model_info) == {"local:llamacpp/llama-local"}
+    warnings = [r.getMessage() for r in caplog.records if "USE_LITELLM_PROXY" in r.getMessage()]
+    assert [next(host for host in ("mistral", "openai") if host in w) for w in warnings] == ["mistral", "openai"]
+    assert "hunter2" not in caplog.text
+
+
+def test_a_send_is_refused_when_the_switch_is_set_after_loading(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fails if the switch is read only when the models are loaded."""
+    asked = _fake_litellm(monkeypatch)
+    models = _llms()
+    models.apply_config(LLMConfig(**STRICT, rate_throttle=False))
+    monkeypatch.setenv("USE_LITELLM_PROXY", "True")
+    with pytest.raises(NotClearedError, match="because USE_LITELLM_PROXY is set"):
+        models.send_prompt("hi", "sys", model="gpt-5-mini", temperature=0.0)
+    assert asked == []
+
+
+def test_the_module_switch_is_refused_in_strict_mode(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fails if `litellm.use_litellm_proxy` is ignored, or refused merely for existing."""
+    models = _llms()
+    models.apply_config(LLMConfig(**STRICT, rate_throttle=False))
+    calls = _capture(monkeypatch, models)
+    models._litellm_mod.use_litellm_proxy = False
+    assert models.send_prompt("hi", "sys", model="gpt-5-mini", temperature=0.0) == "ok"
+    models._litellm_mod.use_litellm_proxy = True
+    with pytest.raises(NotClearedError, match=r"because litellm\.use_litellm_proxy is set"):
+        models.send_prompt("hi", "sys", model="gpt-5-mini", temperature=0.0)
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize(("attribute", "value"), [("api_base", ELSEWHERE), ("use_litellm_proxy", True)])
+def test_outside_strict_mode_a_module_setting_causes_one_warning(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, attribute: str, value: object
+) -> None:
+    """Fails if the request is refused, the caller is not told, or is told at every send."""
+    models = _llms()
+    models.apply_config(LLMConfig(**LENIENT, rate_throttle=False))
+    calls = _capture(monkeypatch, models)
+    setattr(models._litellm_mod, attribute, value)
+    for _ in range(2):
+        assert models.send_prompt("hi", "sys", model="gpt-5-mini", temperature=0.0) == "ok"
+    assert [call["model"] for call in calls] == ["openai/gpt-5-mini"] * 2
+    [warning] = [r.getMessage() for r in caplog.records if f"litellm.{attribute}" in r.getMessage()]
+    assert "openai" in warning
+    assert "hunter2" not in caplog.text
 
 
 @pytest.mark.parametrize("failures", [1, 2])

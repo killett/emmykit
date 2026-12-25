@@ -16,6 +16,7 @@ from emmykit.llm.catalogue import (
     credentials_present,
     redirect_variables,
 )
+from tests._llm_samples import sample_catalogue
 
 
 def _cat(*entries: CatalogueEntry) -> Catalogue:
@@ -181,6 +182,37 @@ def test_redirects_are_found_by_every_prefix_and_sorted() -> None:
         "GOOGLE_BASE_URL",
     ]
     assert redirect_variables(host, environ) == ["GOOGLE_BASE_URL"]
+
+
+@pytest.mark.parametrize(
+    ("value", "redirects"),
+    [
+        ("True", True),
+        ("true", True),
+        ("1", True),
+        ("yes", True),
+        ("anything", True),
+        ("", False),
+        (" ", False),
+        ("0", False),
+        ("false", False),
+        ("False", False),
+        (" false ", False),
+        ("no", False),
+        ("off", False),
+        ("OFF", False),
+    ],
+)
+def test_the_proxy_switch_redirects_every_remote_host(
+    value: str, redirects: bool
+) -> None:
+    """Fails if the switch goes unnoticed, is on when turned off, or is local too."""
+    environ = {"USE_LITELLM_PROXY": value}
+    expected = ["USE_LITELLM_PROXY"] if redirects else []
+    for host in (sample_catalogue().hosts["openai"], HostInfo(id="cloud", name="C")):
+        assert redirect_variables(host, environ) == expected
+    local = HostInfo(id="local:x", name="x", is_local=True)
+    assert redirect_variables(local, environ) == []
 
 
 def test_a_local_host_is_never_redirected() -> None:

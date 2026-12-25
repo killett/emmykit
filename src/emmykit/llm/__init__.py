@@ -36,7 +36,7 @@ from emmykit.network import is_internet_available
 LITELLM_PROVIDER: Final[dict[str, str]] = {"google": "gemini"}  # host id -> LiteLLM provider prefix, where they differ
 
 def _redirects(host: HostInfo, environ: Mapping[str, str]) -> list[str]:
-    """Return the names of the variables from which LiteLLM would take another address for a host."""
+    """Return the names of the variables that make LiteLLM use another address for a host."""
     return redirect_variables(host, environ, prefixes=[LITELLM_PROVIDER.get(host.id, host.id)])
 
 class SelectionStrategy(str, Enum):
@@ -238,7 +238,7 @@ class LLMs:
         self._policy:                         ClearedPolicy | None = None
         self._applied_cleared:                      frozenset[str] = frozenset()  # unlike the above, never a temporary config's
         self._model_info:   Mapping[str, Mapping[str, Any]] = MappingProxyType({})
-        self._redirects_warned:                         set[str] = set()  # host ids; see _load_models()
+        self._redirects_warned:                         set[str] = set()  # host ids; see _warn_redirected()
         self._temperature_warned:                       set[str] = set()  # model names; see _temperature_args()
         self._litellm_ready:                                bool = False  # True when/if LiteLLM client has been imported
         self._litellm_mod:                            Any | None = None
@@ -957,6 +957,8 @@ class LLMs:
         """
         Refuse, in strict mode, a model that is not both loaded and cleared, or that LiteLLM would send elsewhere.
 
+        Outside strict mode, the latter is only a warning.
+
         Args:
             name: The model's canonical name.
 
@@ -964,6 +966,8 @@ class LLMs:
             NotClearedError: only_cleared_models is set and the model may not be sent to.
         """
         if not (self._config or LLMConfig()).only_cleared_models:
+            if name in self._entries:
+                self._warn_redirected(self._entries[name].host, self._redirect_of(name, self._litellm_mod))
             return
         verdict = self._verdicts.get(name) if name in self._entries else None
         if verdict is None and self._is_deprecated_but_cleared(name):
@@ -1011,9 +1015,21 @@ class LLMs:
         if host.is_local:  # requests for it carry its own address
             return ""
         found = _redirects(host, os.environ)
-        if getattr(litellm_mod, "api_base", None):
-            found.append("litellm.api_base")
+        found += [f"litellm.{attribute}" for attribute in ("api_base", "use_litellm_proxy")
+                  if getattr(litellm_mod, attribute, None)]
         return ", ".join(found)
+
+    def _warn_redirected(self, host_id: str, redirect: str) -> None:
+        """
+        Warn, once per host, that a host's requests go to another address; for use outside strict mode.
+
+        Args:
+            host_id:  The host.
+            redirect: The names of what redirects it; "" if nothing does.
+        """
+        if redirect and host_id not in self._redirects_warned:
+            logging.warning("Requests for host %s go where %s points", host_id, redirect)
+            self._redirects_warned.add(host_id)
 
     def _assert_local_id_kept(self, litellm_mod: Any, name: str, call_args: Mapping[str, Any]) -> None:
         """
@@ -1105,9 +1121,7 @@ class LLMs:
             loaded = loaded.restrict(loaded.hosts.keys() - redirected.keys())
         else:
             for host_id, variables in redirected.items():
-                if host_id not in self._redirects_warned:
-                    logging.warning("Requests for host %s go where %s points", host_id, variables)
-                    self._redirects_warned.add(host_id)
+                self._warn_redirected(host_id, variables)
         for name, row in loaded.entries.items():
             if row.is_deprecated:
                 logging.warning("Model %s is deprecated; it is a candidate only because it was named", name)

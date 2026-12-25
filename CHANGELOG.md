@@ -77,8 +77,10 @@ All notable changes to `emmykit` are documented here. Format follows
   warning, while an environment variable such as `OPENAI_BASE_URL` or
   `ANTHROPIC_API_BASE` changes the address its requests go to.
   `send_prompt()` checks again, and raises `NotClearedError` for a remote
-  model if such a variable or `litellm.api_base` is set. Without
-  `only_cleared_models`, such a variable only causes a warning.
+  model if such a variable or `litellm.api_base` is set. LiteLLM's proxy
+  switch, `USE_LITELLM_PROXY` or `litellm.use_litellm_proxy`, counts as such
+  a setting for every remote host. Without `only_cleared_models`, any of
+  these only causes a warning, once per host.
 - **Breaking:** `LLMConfig.vllm_base_url` defaults to `None`, and
   `$VLLM_BASE_URL` is read when the config is applied. No vLLM server is
   assumed.

@@ -16,6 +16,10 @@ from typing import Final
 # The hosts used by default, and those in the bundled snapshot.
 DEFAULT_HOSTS: Final = ("openai", "anthropic", "mistral", "google", "xai", "groq")
 
+# Makes LiteLLM send the requests of every host to its proxy server.
+PROXY_SWITCH: Final = "USE_LITELLM_PROXY"
+_OFF_VALUES: Final = frozenset({"", "0", "false", "no", "off"})
+
 
 class AmbiguousModelError(ValueError):
     """A bare model id is offered by more than one host."""
@@ -207,7 +211,9 @@ def redirect_variables(
     """List the variables that send a remote host's requests somewhere else.
 
     LiteLLM takes a host's address from variables such as ``OPENAI_BASE_URL``
-    when a request names none.
+    when a request names none. ``USE_LITELLM_PROXY`` is a switch rather than an
+    address: unless it is blank, ``0``, ``false``, ``no`` or ``off``, it counts
+    for every remote host.
 
     Args:
         host: The host to check.
@@ -216,7 +222,7 @@ def redirect_variables(
             its LiteLLM provider name. One string means that one name.
 
     Returns:
-        The names of the non-blank variables, sorted; none for a local host.
+        The names of the variables in effect, sorted; none for a local host.
         Their values can hold a password: do not show them.
     """
     if host.is_local:
@@ -230,7 +236,8 @@ def redirect_variables(
     return sorted(
         variable
         for variable, value in environ.items()
-        if value.strip() and pattern.fullmatch(variable)
+        if (value.strip() and pattern.fullmatch(variable))
+        or (variable == PROXY_SWITCH and value.strip().lower() not in _OFF_VALUES)
     )
 
 
