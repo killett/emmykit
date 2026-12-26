@@ -31,7 +31,8 @@ class Request:
         temperature: Sampling temperature; ``None`` means send none.
         timeout: Seconds to wait.
         row: The model's catalogue row; ``None`` if it is not in the catalogue.
-        host: The host to send to, when known.
+        host: The host to send to, when known. Left out of ``repr``, as a
+            server's address can hold a password.
         api_key: Key for a local server. Left out of ``repr``.
         pin_address: Whether only the host's own address will do (strict mode).
     """
@@ -42,7 +43,7 @@ class Request:
     temperature: float | None
     timeout: float
     row: CatalogueEntry | None = None
-    host: HostInfo | None = None
+    host: HostInfo | None = field(default=None, repr=False)
     api_key: str | None = field(default=None, repr=False)
     pin_address: bool = False
 
@@ -228,15 +229,20 @@ def retry_delay(headers: Mapping[str, str], *, now: datetime) -> float | None:
         header holds a usable value.
     """
     for name, per_second in (("retry-after-ms", 1000.0), ("retry-after", 1.0)):
-        value = headers.get(name, "")
+        value = headers.get(name)
+        if not isinstance(value, str):
+            continue
         try:
             number = float(value)
         except ValueError:
             continue
         if math.isfinite(number) and number >= 0:
             return number / per_second
+    date = headers.get("retry-after")
+    if not isinstance(date, str):
+        return None
     try:
-        when = parsedate_to_datetime(headers.get("retry-after", ""))
+        when = parsedate_to_datetime(date)
         if when.tzinfo is None:  # "-0000": UTC, from an unstated zone
             when = when.replace(tzinfo=UTC)
         return max((when - now).total_seconds(), 0.0)
@@ -269,31 +275,34 @@ def _as_text(content: Any) -> str:
     return content if isinstance(content, str) else str(content)
 
 
-def _delta_text(response: Any) -> str | None:
+def _delta_text(response: Any) -> Any:
     """Read a streaming fragment (best effort).
 
     Args:
         response: A dict-like response.
 
     Returns:
-        The fragment, or ``None`` if the first choice has none.
+        The first choice's ``content``, or else ``text``, as found.
+
+    Raises:
+        KeyError: The fragment has neither field.
     """
-    delta = response["choices"][0].get("delta")
-    if isinstance(delta, dict):
-        for key in ("content", "text"):
-            if isinstance(delta.get(key), str):
-                return str(delta[key])
-    return None
+    delta = response["choices"][0]["delta"]
+    found = [delta[key] for key in ("content", "text") if key in delta]
+    if not found:
+        raise KeyError("content")
+    return next((value for value in found if value is not None), None)
 
 
-# The shapes a response can take, in the order they are tried.
+# Where the shapes of a response keep their text, in the order they are tried.
 _READERS: tuple[tuple[str, Callable[[Any], Any]], ...] = (
-    ("pydantic-like", lambda r: _as_text(r.choices[0].message.content)),
-    ("dict-like", lambda r: _as_text(r["choices"][0]["message"]["content"])),
-    ("object-like", lambda r: _as_text(r.choices[0].message["content"])),
+    ("pydantic-like", lambda r: r.choices[0].message.content),
+    ("dict-like", lambda r: r["choices"][0]["message"]["content"]),
+    ("object-like", lambda r: r.choices[0].message["content"]),
     # Completion style, with no chat message wrapper.
     ("completion-style dict", lambda r: r["choices"][0]["text"]),
     ("completion-style object", lambda r: r.choices[0].text),
+    ("delta", _delta_text),
 )
 
 
@@ -304,19 +313,16 @@ def reply_text(response: Any) -> str:
         response: What a provider's library or server returned.
 
     Returns:
-        The reply text; the response as a string if no known shape fits.
+        The reply text: ``""`` if the field holds ``None``, and the segments
+        joined if it holds a list.
+
+    Raises:
+        RequestRejectedError: The response has no text field in a known place.
     """
     for shape, read in _READERS:
         try:
-            text: str = read(response)
-            return text
+            return _as_text(read(response))
         except Exception as error:  # noqa: BLE001 - any shape may fail
             # Only the error's type: its message can quote the reply.
             _log.debug("%s extraction failed: %s", shape, type(error).__name__)
-    try:
-        fragment = _delta_text(response)
-        if fragment is not None:
-            return fragment
-    except Exception as error:  # noqa: BLE001 - any shape may fail
-        _log.debug("delta extraction failed: %s", type(error).__name__)
-    return str(response)  # as a last resort
+    raise RequestRejectedError("unreadable answer")

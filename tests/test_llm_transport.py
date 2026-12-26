@@ -5,9 +5,11 @@ from __future__ import annotations
 import logging
 import types
 from datetime import UTC, datetime
+from typing import Any
 
 import pytest
 
+from emmykit.llm.catalogue import HostInfo
 from emmykit.llm.transport import (
     AccountError,
     ContextTooLongError,
@@ -55,6 +57,22 @@ def test_retry_delay(headers: dict[str, str], delay: float | None) -> None:
 
 
 @pytest.mark.parametrize(
+    ("headers", "delay"),
+    [
+        ({"retry-after": None}, None),
+        ({"retry-after": 7}, None),
+        ({"retry-after-ms": None, "retry-after": "1"}, 1.0),
+        ({"retry-after-ms": 250, "retry-after": b"1"}, None),
+    ],
+)
+def test_retry_delay_ignores_a_value_that_is_not_a_string(
+    headers: dict[str, Any], delay: float | None
+) -> None:
+    """Fails if a library's odd header value raises or counts as a delay."""
+    assert retry_delay(headers, now=NOW) == delay
+
+
+@pytest.mark.parametrize(
     ("error", "kind"),
     [
         (RateLimitedError, "rate limited"),
@@ -97,7 +115,7 @@ def test_what_a_rate_limit_and_a_temporary_failure_add() -> None:
 
 
 def test_a_request_does_not_show_its_prompt_or_key() -> None:
-    """Fails if printing or logging a request reveals the prompt or the key."""
+    """Fails if printing a request reveals the prompt, the key or a password."""
     request = Request(
         model="openai/m",
         messages=({"role": "user", "content": "private prompt"},),
@@ -105,6 +123,12 @@ def test_a_request_does_not_show_its_prompt_or_key() -> None:
         temperature=None,
         timeout=1.0,
         api_key="private-key",
+        host=HostInfo(
+            id="local:box",
+            name="box",
+            api="http://user:private-password@127.0.0.1/v1",
+            is_local=True,
+        ),
     )
     assert "openai/m" in repr(request)
     assert "private" not in repr(request)
@@ -150,8 +174,13 @@ def _object(**choice: object) -> types.SimpleNamespace:
         (_object(text="plain"), "plain"),
         ({"choices": [{"delta": {"content": "piece"}}]}, "piece"),
         ({"choices": [{"delta": {"text": "bit"}}]}, "bit"),
-        ({"other": 1}, "{'other': 1}"),
-        ({"choices": [{"delta": {}}]}, "{'choices': [{'delta': {}}]}"),
+        ({"choices": [{"text": None}]}, ""),
+        ({"choices": [{"text": 5}]}, "5"),
+        ({"choices": [{"text": [{"text": "li"}, {"text": "st"}]}]}, "list"),
+        (_object(text=None), ""),
+        ({"choices": [{"delta": {"content": None}}]}, ""),
+        ({"choices": [{"delta": {"content": None, "text": "after"}}]}, "after"),
+        ({"choices": [{"delta": {"content": [{"text": "seg"}]}}]}, "seg"),
     ],
     ids=[
         "string",
@@ -165,8 +194,13 @@ def _object(**choice: object) -> types.SimpleNamespace:
         "object-completion",
         "delta-content",
         "delta-text",
-        "unknown-shape",
-        "delta-without-text",
+        "completion-none",
+        "completion-number",
+        "completion-segments",
+        "object-completion-none",
+        "delta-none",
+        "delta-none-then-text",
+        "delta-segments",
     ],
 )
 def test_reply_text_is_always_a_string(resp: object, text: str) -> None:
@@ -175,6 +209,36 @@ def test_reply_text_is_always_a_string(resp: object, text: str) -> None:
     Fails if the content is returned as found, or one of the shapes is dropped.
     """
     assert reply_text(resp) == text
+
+
+@pytest.mark.parametrize(
+    "resp",
+    [
+        {},
+        {"choices": []},
+        {"other": "private reply"},
+        {"choices": [{"delta": {}}]},
+        {"choices": [{"message": {"role": "assistant"}}]},
+        object(),
+        None,
+        "<html>private reply</html>",
+    ],
+    ids=[
+        "empty",
+        "no-choices",
+        "unknown-shape",
+        "delta-without-text",
+        "message-without-content",
+        "plain-object",
+        "none",
+        "html",
+    ],
+)
+def test_reply_text_refuses_an_answer_without_a_text_field(resp: object) -> None:
+    """Fails if an unreadable answer is passed off as a reply, or quoted."""
+    with pytest.raises(RequestRejectedError) as raised:
+        reply_text(resp)
+    assert str(raised.value) == "unreadable answer"
 
 
 class _Failing:
@@ -202,7 +266,7 @@ def test_reply_text_logs_no_part_of_the_response(
     resp: object, caplog: pytest.LogCaptureFixture
 ) -> None:
     """Fails if a debug line holds the response or an error message quoting it."""
-    with caplog.at_level(logging.DEBUG):
+    with caplog.at_level(logging.DEBUG), pytest.raises(RequestRejectedError):
         reply_text(resp)
     assert "failed" in caplog.text
     assert "private" not in caplog.text
