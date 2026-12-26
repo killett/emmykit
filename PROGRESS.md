@@ -23,17 +23,18 @@ They are not released: the version is still 0.7.0.
   get their own plan. Stages 3 and 4 are written against what the live check
   records.
 - Live check: `scripts/llm_live_check.py`. The owner ran it on their own
-  machine on 2026-12-26 with an Anthropic key (LiteLLM 1.114.2, Python
-  3.14): both Claude Haiku models answered through `LLMs`. The results are in
-  the untracked `llm_live_fixtures.json`. It holds no key, id, prompt or
-  reply, but it does show the account's rate limits, so do not commit it as
-  it is; take the shapes from it.
+  machine on 2026-12-26 (LiteLLM 1.114.2, Python 3.14) with an Anthropic and
+  an OpenAI key. Claude Haiku 4.5 and 5.5, `gpt-6-luna` and `gpt-6.1-sol`
+  all answered through `LLMs`. The results are in the untracked
+  `llm_live_fixtures.json` (Anthropic) and `llm_live_openai.json`. They hold
+  no key, id, prompt or reply, but they do show the accounts' rate limits, so
+  do not commit them as they are; take the shapes from them.
 - Inputs: `src/emmykit/llm/`; `old_conversation/` (untracked, the owner's
   material — read, do not commit or edit without being asked).
 - **Next action:** the owner merges the pull request from `llm-live-check`,
-  then releases 0.8.0 (`RELEASING.md`). OpenAI and Mistral are untested live
-  (the owner has no OpenAI account): say so in the release notes. After that:
-  write the stage 3 plan from the recorded results.
+  then releases 0.8.0 (`RELEASING.md`). Mistral is untested live: say so in
+  the release notes. After that: write the stage 3 plan from the recorded
+  results.
 
 ## Deferred items
 
@@ -104,22 +105,34 @@ Deferred by the catalogue and policy plan (stages 0 and 1) and its reviews:
   a host id that contains `/` in `parse_catalogue_file`; `LocalEndpoint`
   logs a `user:password@` base URL at DEBUG and is not hashable.
 
-What Anthropic answered in the live check (2026-12-26), for stages 3 and 4:
+What the providers answered in the live check (2026-12-26), for stages 3
+and 4:
 
-- Errors, as LiteLLM 1.114.2 raises them: a bad key is `AuthenticationError`
-  401; an unknown model `NotFoundError` 404; too many output tokens
-  `BadRequestError` 400; a prompt that is too long
+- Errors, as LiteLLM 1.114.2 raises them, the same for both providers: a bad
+  key is `AuthenticationError` 401; an unknown model `NotFoundError` 404; too
+  many output tokens `BadRequestError` 400; a prompt that is too long
   `ContextWindowExceededError` 400, whose message gives both counts; a
-  timeout `Timeout` 408, without headers. The provider's own error type is
-  only in the message, as JSON.
-- Every refusal carries `x-should-retry: false`.
-- A success carries `anthropic-ratelimit-{requests,tokens,input-tokens,`
-  `output-tokens}-{limit,remaining,reset}`; `reset` is an ISO time. LiteLLM
-  adds `x-ratelimit-{limit,remaining}-{requests,tokens}` with the same
-  numbers. Refusals carry none of them.
-- `drop_params=True` made a model that refuses a temperature answer.
-- Not seen: a real rate-limit error (429), and anything from OpenAI or
-  Mistral.
+  timeout `Timeout` 408, without headers. Anthropic's own error type is only
+  in the message, as JSON; for OpenAI, `code`, `type` and `param` are
+  sometimes set.
+- Rate limits, Anthropic: `anthropic-ratelimit-` + `requests`, `tokens`,
+  `input-tokens` or `output-tokens` + `-limit`, `-remaining` or `-reset`,
+  where `reset` is an ISO time; on successes only. Every refusal carries
+  `x-should-retry: false`.
+- Rate limits, OpenAI: `x-ratelimit-` + `limit`, `remaining` or `reset` +
+  `-requests` or `-tokens`, where `reset` is a duration such as `12ms` or
+  `43.312s`; on successes and on some refusals. LiteLLM gives Anthropic's
+  limits under these names too, but without `reset`.
+- A prompt that OpenAI refuses for its length still counts against the token
+  limit.
+- OpenAI's context limit covers input and output together. `gpt-6-luna` is
+  listed with 1,050,000 tokens but takes at most 922,000 of input, so a
+  prompt between the two passes emmykit's own check and is then refused.
+- `drop_params=True` made a model of each provider that refuses a
+  temperature answer.
+- Not seen: a real rate-limit error (429), anything from Mistral, and what
+  OpenAI does with `max_tokens` on a current model (its documentation says
+  that reasoning models reject it).
 
 Found while writing the live check (2026-12-26), for stage 3:
 
