@@ -1,0 +1,580 @@
+"""Remote models, reached through LiteLLM.
+
+One request is sent, once, and whatever goes wrong becomes one of the errors of
+:mod:`emmykit.llm.transport`. In strict mode (``Request.pin_address``) a request
+carries its host's own address, so that no variable or setting of LiteLLM can
+take it elsewhere.
+
+This is the only module that imports LiteLLM, and only when it is needed: the
+import takes seconds.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import socket
+import sys
+from collections.abc import Iterable, Mapping, Sequence
+from datetime import UTC, datetime
+from typing import Any, Final
+
+from emmykit.llm.catalogue import HostInfo, redirect_variables
+from emmykit.llm.transport import (
+    AccountError,
+    ContextTooLongError,
+    ModelUnavailableError,
+    RateLimitedError,
+    Reply,
+    Request,
+    RequestRejectedError,
+    TransientError,
+    TransportError,
+    reply_text,
+    retry_delay,
+)
+
+# Host id -> LiteLLM's name for the provider, where they differ.
+PROVIDER_PREFIX: Final[dict[str, str]] = {"google": "gemini"}
+
+# Where a request goes in strict mode. LiteLLM adds "/v1" for Anthropic itself.
+HOST_ADDRESS: Final[dict[str, str]] = {
+    "openai": "https://api.openai.com/v1",
+    "anthropic": "https://api.anthropic.com",
+    "mistral": "https://api.mistral.ai/v1",
+}
+
+# LiteLLM 1.73.6 drops max_retries for these providers, and the OpenAI library
+# then makes two retries of its own, unless the argument is allowed by name. For
+# others, such as Anthropic, allowing it would put it in the request's body.
+_ALLOW_MAX_RETRIES: Final = frozenset({"mistral", "xai"})
+
+_MAX_LINKS: Final = 10  # of a chain of exceptions
+_MAX_MESSAGE: Final = 300  # characters of an error message
+_PIECE: Final = 20  # characters that show that a text repeats a prompt
+_KEY_ENDINGS: Final = ("_API_KEY", "_AUTH_TOKEN")  # of variables that hold a key
+
+# Exceptions of the HTTP library for a connection that broke after it was made.
+_BROKEN: Final = ("NetworkError", "RemoteProtocolError", "ProxyError")
+
+# What providers and LiteLLM write in a refusal, in lower case.
+_ACCOUNT_WORDS: Final = (
+    "insufficient_quota",
+    "exceeded your current quota",
+    "credit balance",
+)
+_TOO_LONG_WORDS: Final = (
+    "context_length_exceeded",
+    "contextwindowexceeded",
+    "prompt is too long",
+    "prompt_too_long",
+    "maximum context length",
+    "exceed the configured limit",
+)
+_NO_MODEL_WORDS: Final = (
+    "invalid_model",
+    "invalid model:",
+    "llm provider not provided",
+)
+
+
+class LiteLLMTransport:
+    """Sends to every host that is not local, and to a host that is not known."""
+
+    def __init__(self, *, addresses: Mapping[str, str] = HOST_ADDRESS) -> None:
+        """Set the addresses used in strict mode.
+
+        Args:
+            addresses: Host id -> the host's own address.
+        """
+        self._addresses = dict(addresses)
+
+    def handles(self, host: HostInfo | None) -> bool:
+        """Say whether this transport sends to a host.
+
+        Args:
+            host: The host, or ``None`` when it is not known.
+
+        Returns:
+            ``False`` for a local server only.
+        """
+        return host is None or not host.is_local
+
+    def send(self, request: Request) -> Reply:
+        """Send one request, once.
+
+        Args:
+            request: What to send.
+
+        Returns:
+            The model's answer; its text may be empty.
+
+        Raises:
+            TransportError: The request failed, or strict mode forbids it.
+            ImportError: LiteLLM is not installed.
+        """
+        handled = sys.exc_info()[1]
+        try:
+            import litellm
+        except ImportError as error:
+            raise ImportError(
+                "LiteLLM is needed to send to remote models: "
+                f"pip install 'emmykit[llm]' ({error})"
+            ) from error
+        arguments = request_arguments(request)
+        if request.pin_address:
+            arguments.update(self._pinned(request.host))
+        try:
+            response = litellm.completion(**arguments)
+        except Exception as error:
+            raise classify(error, request, handled=handled) from error
+        return _read_reply(response)
+
+    def count_tokens(self, request: Request) -> int | None:
+        """Count the tokens of a request's prompt with LiteLLM's tokenizers.
+
+        Args:
+            request: The request to measure.
+
+        Returns:
+            The number of tokens, or ``None`` if LiteLLM cannot say.
+        """
+        arguments = request_arguments(request)
+        try:
+            import litellm
+
+            count = litellm.token_counter(
+                model=arguments["model"], messages=arguments["messages"]
+            )
+        except Exception:  # noqa: BLE001 - a count is never worth a failure
+            return None
+        return _whole(count) or None
+
+    def _pinned(self, host: HostInfo | None) -> dict[str, str]:
+        """Find what keeps a strict-mode request at its host's own address.
+
+        Args:
+            host: The host the request is meant for.
+
+        Returns:
+            The address argument; empty for a host whose address is not known
+            here, which LiteLLM then finds itself.
+
+        Raises:
+            RequestRejectedError: The request could go elsewhere.
+        """
+        if host is None:
+            raise RequestRejectedError(
+                "The model's host is not known, and only the host's own address "
+                "is allowed; nothing was sent"
+            )
+        if host.id in self._addresses:
+            return {"api_base": self._addresses[host.id]}
+        found = redirects(host, os.environ) + library_redirects()
+        if found:  # names only: an address can hold a password
+            raise RequestRejectedError(
+                f"Requests for {host.id} would not go to its own address, because "
+                f"{', '.join(found)} is set; nothing was sent"
+            )
+        return {}
+
+
+def request_arguments(request: Request) -> dict[str, Any]:
+    """Turn a request into the arguments of LiteLLM's ``completion()``.
+
+    Args:
+        request: The request.
+
+    Returns:
+        The arguments, but for the address of strict mode, which the transport
+        adds.
+    """
+    model = request.model
+    if request.row is not None:
+        host = request.row.host
+        model = f"{PROVIDER_PREFIX.get(host, host)}/{request.row.model_id}"
+    arguments: dict[str, Any] = {
+        "model": model,
+        "messages": [dict(message) for message in request.messages],
+        "max_tokens": request.max_tokens,
+        "timeout": request.timeout,
+        "num_retries": 0,
+        "max_retries": 0,
+    }
+    if model.partition("/")[0] in _ALLOW_MAX_RETRIES:
+        arguments["allowed_openai_params"] = ["max_retries"]
+    if request.temperature is not None:
+        arguments["temperature"] = request.temperature
+        arguments["drop_params"] = True  # some models refuse one
+    return arguments
+
+
+def redirects(host: HostInfo, environ: Mapping[str, str]) -> list[str]:
+    """List the variables that make LiteLLM use another address for a host.
+
+    Args:
+        host: The host.
+        environ: Environment variables, such as ``os.environ``.
+
+    Returns:
+        The names of the variables, sorted.
+    """
+    prefix = PROVIDER_PREFIX.get(host.id, host.id)
+    return redirect_variables(host, environ, prefixes=[prefix])
+
+
+def library_redirects() -> list[str]:
+    """List the settings of LiteLLM itself that send requests elsewhere.
+
+    Returns:
+        The names of those in force; none if LiteLLM is not imported yet.
+    """
+    module = sys.modules.get("litellm")
+    return [
+        f"litellm.{name}"
+        for name in ("api_base", "use_litellm_proxy")
+        if getattr(module, name, None)
+    ]
+
+
+def classify(
+    error: Exception,
+    request: Request | None = None,
+    *,
+    handled: BaseException | None = None,
+) -> TransportError:
+    """Say what kind of failure an exception from LiteLLM is.
+
+    LiteLLM's class and status are often guesses. It gives status 500 to whatever
+    has none, such as a refused connection, replaces some statuses that a server
+    sent, and takes an answer it cannot read for a rate limit if the text happens
+    to hold "429". So a status counts only if a server sent it, or if the
+    exception at the root of the chain has it.
+
+    Args:
+        error: What ``completion()`` raised.
+        request: The request that failed. Its keys and its prompt are kept out of
+            the message.
+        handled: The exception that was being handled when the request was made.
+            Python links it to ``error``, but it says nothing about the request.
+
+    Returns:
+        The failure, not raised; the caller chains it to ``error``.
+    """
+    links = _chain(error, handled)
+    answered = _answered_status(links)
+    status = answered
+    if status is None:
+        status = _whole(getattr(links[-1], "status_code", None))
+    headers = _error_headers(error, links)
+    # A text that comes with a guess can quote the reply.
+    text = _outline(links) if status is None else _message(error, answered, request)
+
+    if any(_is_no_connection(link) for link in links):
+        return TransientError(text, headers=headers, connection=True)
+    if _is_named(error, "Timeout") or status == 408:
+        return TransientError(text, headers=headers, timed_out=True)
+    if any(_is_named(link, *_BROKEN) for link in links):
+        return TransientError(text, headers=headers)
+    if status == 401:
+        return AccountError(text, headers=headers)
+    if status in (403, 404):
+        return ModelUnavailableError(text, headers=headers)
+    if status in (400, 413, 422, 429):
+        words = _words(error, links)
+        if any(phrase in words for phrase in _ACCOUNT_WORDS):
+            return AccountError(text, headers=headers)
+        if any(phrase in words for phrase in _TOO_LONG_WORDS):
+            return ContextTooLongError(text, headers=headers)
+        if any(phrase in words for phrase in _NO_MODEL_WORDS):
+            return ModelUnavailableError(text, headers=headers)
+        if status == 413:
+            return ContextTooLongError(text, headers=headers)
+        if status == 429:
+            delay = retry_delay(headers, now=datetime.now(UTC))
+            return RateLimitedError(text, headers=headers, retry_after=delay)
+    if status is not None and 400 <= status < 500:
+        return RequestRejectedError(text, headers=headers)
+    # A 500 that no server sent is LiteLLM's own: it could not read the answer.
+    if status is not None and 500 <= status < 600 and (answered or status != 500):
+        return TransientError(text, headers=headers)
+    return RequestRejectedError(_outline(links), headers=headers)
+
+
+def _chain(error: BaseException, handled: BaseException | None) -> list[BaseException]:
+    """Follow an exception to its causes, up to a server's answer.
+
+    Args:
+        error: The exception.
+        handled: Where to stop: an exception that was there before.
+
+    Returns:
+        The exception and its causes, at most ten in all.
+    """
+    links: list[BaseException] = []
+    link: BaseException | None = error
+    while link is not None and link is not handled and len(links) < _MAX_LINKS:
+        links.append(link)
+        if _is_named(link, "HTTPStatusError"):
+            break
+        link = link.__cause__ or link.__context__
+    return links
+
+
+def _is_named(link: BaseException, *names: str) -> bool:
+    """Say whether an exception's class, or a base of it, has one of some names.
+
+    Args:
+        link: The exception.
+        *names: Class names; the classes themselves need not be installed.
+
+    Returns:
+        Whether one matches.
+    """
+    return any(cls.__name__ in names for cls in type(link).__mro__)
+
+
+def _is_no_connection(link: BaseException) -> bool:
+    """Say whether an exception means that the host was not reached.
+
+    Args:
+        link: One exception of a chain.
+
+    Returns:
+        Whether it does.
+    """
+    return isinstance(link, (ConnectionError, socket.gaierror)) or _is_named(
+        link, "ConnectError", "ConnectTimeout"
+    )
+
+
+def _answered_status(links: Sequence[BaseException]) -> int | None:
+    """Find the status that a server really sent.
+
+    Args:
+        links: The chain of exceptions.
+
+    Returns:
+        The status, or ``None`` if no server answered with an error.
+    """
+    for link in links:
+        if _is_named(link, "HTTPStatusError"):
+            return _whole(getattr(getattr(link, "response", None), "status_code", None))
+    return None
+
+
+def _whole(value: Any) -> int | None:
+    """Accept a whole number that is not negative.
+
+    Args:
+        value: Anything.
+
+    Returns:
+        The number, or ``None`` for anything else, ``True`` included.
+    """
+    if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+        return value
+    return None
+
+
+def _words(error: BaseException, links: Iterable[BaseException]) -> str:
+    """Collect what a refusal says.
+
+    Args:
+        error: What LiteLLM raised.
+        links: Its chain; the OpenAI library's errors keep a ``code`` and a
+            ``type`` that LiteLLM may drop.
+
+    Returns:
+        The message and every ``code`` and ``type``, in lower case.
+    """
+    parts = [str(error)]
+    for link in links:
+        parts += [str(getattr(link, "code", None)), str(getattr(link, "type", None))]
+    return "\n".join(parts).lower()
+
+
+def _error_headers(
+    error: BaseException, links: Iterable[BaseException]
+) -> dict[str, str]:
+    """Find the headers of a refusal.
+
+    Args:
+        error: What LiteLLM raised.
+        links: Its chain.
+
+    Returns:
+        The headers under lower-case names; empty if there are none.
+    """
+    places = [getattr(error, "litellm_response_headers", None)]
+    places += [
+        getattr(getattr(link, "response", None), "headers", None) for link in links
+    ]
+    return next((found for found in map(_plain_headers, places) if found), {})
+
+
+def _plain_headers(headers: Any) -> dict[str, str]:
+    """Copy headers of any kind.
+
+    Args:
+        headers: A mapping, or anything else.
+
+    Returns:
+        The headers under lower-case names; empty for anything else.
+    """
+    if not isinstance(headers, Mapping):
+        return {}
+    return {str(name).lower(): str(value) for name, value in headers.items()}
+
+
+def _read_reply(response: Any) -> Reply:
+    """Read LiteLLM's answer.
+
+    Args:
+        response: What ``completion()`` returned.
+
+    Returns:
+        The reply. LiteLLM reports a usage that was not stated as zeros; no
+        prompt has zero tokens, so both counts are then unknown.
+
+    Raises:
+        RequestRejectedError: There is no reply in the answer.
+    """
+    headers = _reply_headers(response)
+    choices = getattr(response, "choices", None)
+    if not choices:
+        raise RequestRejectedError(
+            "No usable answer: it has no choices", headers=headers
+        )
+    reason = getattr(choices[0], "finish_reason", None)
+    usage = getattr(response, "usage", None)
+    tokens_in = _whole(getattr(usage, "prompt_tokens", None)) or None
+    tokens_out = _whole(getattr(usage, "completion_tokens", None))
+    return Reply(
+        text=reply_text(response) or "",
+        finish_reason=None if reason is None else str(reason),
+        tokens_in=tokens_in,
+        tokens_out=None if tokens_in is None else tokens_out,
+        headers=headers,
+    )
+
+
+def _reply_headers(response: Any) -> dict[str, str]:
+    """Find the headers of an answer.
+
+    LiteLLM keeps them in one of two private places. In the second, the
+    provider's own names have a prefix; the rest are LiteLLM's.
+
+    Args:
+        response: What ``completion()`` returned.
+
+    Returns:
+        The headers under the provider's names, in lower case.
+    """
+    direct = _plain_headers(getattr(response, "_response_headers", None))
+    if direct:
+        return direct
+    hidden = getattr(response, "_hidden_params", None)
+    extra = hidden.get("additional_headers") if isinstance(hidden, Mapping) else None
+    named = _plain_headers(extra)
+    prefix = "llm_provider-"
+    own = {
+        name.removeprefix(prefix): value
+        for name, value in named.items()
+        if name.startswith(prefix)
+    }
+    return own or named
+
+
+def _outline(links: Sequence[BaseException]) -> str:
+    """Describe a failure that no server explained, without quoting any answer.
+
+    Args:
+        links: The chain of exceptions.
+
+    Returns:
+        The names of the exceptions, and what the system said if it was the cause;
+        at most 300 characters.
+    """
+    names = ", ".join(dict.fromkeys(type(link).__name__ for link in links))
+    root = links[-1]
+    reason = f": {root}" if isinstance(root, OSError) else ""
+    return f"No usable answer ({names}){reason}"[:_MAX_MESSAGE]
+
+
+def _message(
+    error: BaseException, answered: int | None, request: Request | None
+) -> str:
+    """Word an error's message without keys and without the prompt.
+
+    Args:
+        error: What LiteLLM raised.
+        answered: The status a server sent, if one answered.
+        request: The request that failed, if known.
+
+    Returns:
+        One line of at most 300 characters.
+    """
+    start = "" if answered is None else f"HTTP {answered}: "
+    text = str(error)
+    for key in _keys(request):  # before the text is cut, which could split a key
+        text = text.replace(key, "[key]")
+    text = " ".join(text.split())
+    if request is not None and _repeats_prompt(text, request.messages):
+        text = f"{type(error).__name__}; the provider's text repeats the prompt"
+    return f"{start}{text or type(error).__name__}"[:_MAX_MESSAGE]
+
+
+def _keys(request: Request | None) -> list[str]:
+    """Collect the keys that an error could repeat.
+
+    Args:
+        request: The request that failed, if known.
+
+    Returns:
+        The request's key, those of its host and of every variable named like
+        one, since LiteLLM knows more names than the catalogue; longest first.
+    """
+    names = {name for name in os.environ if name.upper().endswith(_KEY_ENDINGS)}
+    values: set[str] = set()
+    if request is not None:
+        names |= set(request.host.env if request.host else ())
+        values.add(request.api_key or "")
+    values |= {os.environ.get(name, "") for name in names}
+    stripped = {value.strip() for value in values} - {""}
+    return sorted(stripped, key=len, reverse=True)
+
+
+def _repeats_prompt(text: str, messages: Iterable[Mapping[str, str]]) -> bool:
+    """Say whether an error text repeats some of the prompt.
+
+    A short message counts when the text holds all of it, as a word of its own.
+    A provider may cut a long one, so that counts when a piece of 20 characters,
+    of those that may be shown, occurs in it. Pieces start at every tenth
+    character: 29 repeated characters are always noticed.
+
+    Args:
+        text: The whole error text, with its white space reduced.
+        messages: The messages of the request.
+
+    Returns:
+        Whether it does.
+    """
+    step = _PIECE // 2
+    shown = text[: _MAX_MESSAGE + 2 * _PIECE]
+    pieces = [shown[at : at + _PIECE] for at in range(0, len(shown) - _PIECE + 1, step)]
+    for message in messages:
+        content = str(message.get("content") or "").strip()
+        escaped = (  # as Python or JSON does
+            repr(content)[1:-1],
+            json.dumps(content)[1:-1],
+            json.dumps(content, ensure_ascii=False)[1:-1],
+        )
+        for form in {" ".join(form.split()) for form in (content, *escaped)} - {""}:
+            if len(form) < _PIECE + step:
+                if re.search(rf"(?<!\w){re.escape(form)}(?!\w)", text):
+                    return True
+            elif any(piece in form for piece in pieces):
+                return True
+    return False

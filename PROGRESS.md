@@ -37,7 +37,7 @@ They were released as 0.8.0 the same day.
   with its own `.tasks.json`, on branch `llm-transport`. The execution ledger
   is the git-ignored
   `.superpowers/sdd/2026-12-26-llm-transport-and-client/progress.md`.
-- **Next action:** carry out the stage 3 plan. Task 1 is done. Next: Task 2.
+- **Next action:** carry out the stage 3 plan. Tasks 1 and 2 are done. Next: Task 3.
 
 ## Deferred items
 
