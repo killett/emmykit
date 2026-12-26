@@ -519,6 +519,30 @@ def test_data_older_than_thirty_days_is_warned_about(
     assert _warnings(caplog) == [f"The {label} data is 31 days old"]
 
 
+def test_the_order_of_the_scores_does_not_reach_the_files(tmp_path: Path) -> None:
+    """Fails if models that only moved at the source show up as changes."""
+    models = models_json_sample()
+    assert len(models) > 1
+    for folder, entries, index in (
+        ("a", models, EPOCH_SAMPLE),
+        ("b", dict(reversed(models.items())), dict(reversed(EPOCH_SAMPLE.items()))),
+    ):
+        answers = {
+            EPOCH_URL: FetchResult(200, epoch_zip_sample(index)),
+            BENCHMARKS_URL: FetchResult(200, json.dumps(entries).encode()),
+        }
+        write_scores_snapshots(
+            tmp_path / folder,
+            now=NOW,
+            code_metrics=METRICS,
+            fetch=lambda url, etag, timeout, answers=answers: answers[url],  # type: ignore[misc]
+        )
+    for name in SNAPSHOTS.values():
+        assert (tmp_path / "a" / name).read_bytes() == (
+            tmp_path / "b" / name
+        ).read_bytes()
+
+
 def test_write_scores_snapshots_writes_two_valid_files(tmp_path: Path) -> None:
     """Fails if a file is missing, misnamed, unfit for use or lacks a benchmark."""
     dest = tmp_path / "a" / "data"

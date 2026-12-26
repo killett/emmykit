@@ -353,11 +353,15 @@ def _checked_body(result: FetchResult, error: type[ValueError]) -> bytes:
 def _write_file(path: Path, data: dict[str, Any]) -> None:
     """Replace a cache or snapshot file atomically.
 
+    Keys are sorted, because the sources do not keep theirs in a fixed order:
+    rows that only moved would look like changes, and could settle a tie
+    between two models differently.
+
     Args:
         path: The file to replace; its folder must exist.
         data: The new content.
     """
-    payload = (json.dumps(data, indent=1) + "\n").encode()
+    payload = (json.dumps(data, indent=1, sort_keys=True) + "\n").encode()
     _replace_atomically(path, payload, append=False)
 
 

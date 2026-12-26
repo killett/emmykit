@@ -638,6 +638,25 @@ def test_write_snapshot_keeps_only_the_named_hosts_and_all_family_labs(
     assert dest.read_text().endswith("\n")
 
 
+def test_the_order_of_a_download_does_not_reach_the_file(tmp_path: Path) -> None:
+    """Fails if rows that only moved at the source show up as changes.
+
+    models.dev does not keep its hosts and models in a fixed order.
+    """
+    sample = models_dev_sample()
+    moved = {
+        host: {**fields, "models": dict(reversed(fields["models"].items()))}
+        for host, fields in reversed(sample.items())
+    }
+    assert list(moved) != list(sample)
+    for name, content in (("a.json", sample), ("b.json", moved)):
+        fetch = _Fetch(FetchResult(200, _body(content)))
+        write_snapshot(
+            tmp_path / name, now=NOW, hosts=["openai", "mistral"], fetch=fetch
+        )
+    assert (tmp_path / "a.json").read_bytes() == (tmp_path / "b.json").read_bytes()
+
+
 @pytest.mark.parametrize(
     ("result", "error"),
     [

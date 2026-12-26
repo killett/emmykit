@@ -1,2906 +1,2906 @@
 {
- "format": 1,
- "source": "models.dev",
- "fetched_at": "2026-12-26T20:53:17.427882+00:00",
  "etag": "\"396d190aa21034d5c368c53b59910c16\"",
  "family_labs": {
-  "qwen": "alibaba",
-  "deepseek-flash": "deepseek",
-  "glm": "zhipuai",
-  "mistral-nano": "mistral",
-  "mistral-medium": "mistral",
-  "ministral": "mistral",
-  "codestral": "mistral",
-  "mistral-large": "mistral",
-  "glm-flash": "zhipuai",
-  "mistral-flash": "mistral",
-  "hermes": "nousresearch",
-  "qwen-max": "alibaba",
-  "qwen-flash": "alibaba",
-  "qwen-vl-plus": "alibaba",
-  "qwen-vl": "alibaba",
-  "qwen-mt-plus": "alibaba",
-  "qwen-embedding": "alibaba",
-  "ling-flash": "inclusionai",
-  "deepseek-r": "deepseek",
-  "deepseek-pro": "deepseek",
-  "kimi": "moonshotai",
-  "kimi-pro": "moonshotai",
-  "kimi-code": "moonshotai",
-  "glm-air": "zhipuai",
-  "wizardlm": "microsoft",
-  "step": "stepfun",
-  "step-flash": "stepfun",
-  "gemma": "google",
-  "mythomax": "gryphe",
-  "hy": "tencent",
-  "hy-flash": "tencent",
-  "paddleocr": "paddlepaddle",
-  "macaron-tall": "mindlab",
-  "macaron-venti": "mindlab",
+  "affine": "affine",
+  "aion": "aion-labs",
+  "aion-mini": "aion-labs",
+  "aion-rp": "aion-labs",
+  "allam": "sdaia",
+  "apertus": "swiss-ai",
+  "arrow": "quiverai",
+  "asure": "trendyol",
+  "aya": "cohere",
+  "aya-tiny": "cohere",
+  "aya-vision": "cohere",
   "baichuan-m": "baichuan",
-  "mimo-flash": "xiaomi",
-  "mimo-pro": "xiaomi",
-  "minimax-m": "minimax",
-  "minimax-m-flash": "minimax",
+  "beam": "reflection",
+  "beam-free": "reflection",
   "bge": "baai",
-  "llama": "meta",
-  "gpt-astra": "openai",
-  "gpt-terra": "openai",
-  "gpt-sol": "openai",
-  "cobuddy": "baidu",
-  "muse-spark": "meta",
-  "qwen-plus": "alibaba",
-  "gpt-oss-safeguard": "openai",
-  "gpt-oss": "openai",
-  "inkling-small": "thinkingmachines",
-  "seed-pro": "bytedance-seed",
-  "mimo": "xiaomi",
-  "seed-lite": "bytedance-seed",
-  "deepseek": "deepseek",
-  "gemini-pro": "google",
-  "gemini-flash": "google",
-  "gemini-flash-lite": "google",
-  "grok": "xai",
-  "sonar-pro": "perplexity",
-  "sonar-reasoning-pro": "perplexity",
-  "devstral": "mistral",
-  "claude-sonnet": "anthropic",
-  "claude-opus": "anthropic",
-  "claude-haiku": "anthropic",
-  "gpt": "openai",
-  "o-mini": "openai",
-  "o": "openai",
-  "gpt-mini": "openai",
-  "command-r-plus": "cohere",
-  "ergo": "amazon",
+  "bge-reranker": "baai",
+  "chimera": "tngtech",
   "claude-fable": "anthropic",
-  "inkling": "thinkingmachines",
-  "mistral-small": "mistral",
-  "gemini": "google",
-  "inkling-mini": "thinkingmachines",
-  "pixtral-large": "mistral",
-  "gpt-luna": "openai",
-  "glmv-turbo": "zhipuai",
-  "glm-turbo": "zhipuai",
-  "muse-ember": "meta",
-  "muse-wonder": "meta",
-  "intellect": "prime-intellect",
-  "glmv": "zhipuai",
-  "kolibri": "aleph-alpha",
-  "muse-glimmer": "meta",
-  "mistral-nemo": "mistral",
-  "gpt-pro": "openai",
-  "gpt-transcribe-mini": "openai",
-  "gpt-transcribe": "openai",
-  "gpt-nano": "openai",
-  "gpt-codex": "openai",
-  "gpt-codex-mini": "openai",
-  "sonar": "perplexity",
+  "claude-haiku": "anthropic",
+  "claude-opus": "anthropic",
+  "claude-sonnet": "anthropic",
+  "cobuddy": "baidu",
+  "codestral": "mistral",
+  "codestral-embed": "mistral",
+  "cohere-embed": "cohere",
+  "cohere-embed-fast": "cohere",
+  "cohere-embed-pro": "cohere",
+  "cohere-rerank": "cohere",
+  "cohere-rerank-fast": "cohere",
+  "cohere-rerank-pro": "cohere",
+  "command-a": "cohere",
+  "command-a-plus": "cohere",
+  "command-r": "cohere",
+  "command-r-plus": "cohere",
+  "coze-turbo": "bytedance-seed",
+  "cydonia": "thedrummer",
+  "daisyrose": "radixark",
+  "deepseek": "deepseek",
+  "deepseek-flash": "deepseek",
+  "deepseek-flash-fast": "deepseek",
+  "deepseek-flash-free": "deepseek",
+  "deepseek-flash-ultra-fast": "deepseek",
+  "deepseek-ocr": "deepseek",
+  "deepseek-pro": "deepseek",
+  "deepseek-r": "deepseek",
+  "devstral": "mistral",
+  "devstral-medium": "mistral",
+  "devstral-small": "mistral",
+  "dolphin": "cognitivecomputations",
+  "e5-large": "intfloat",
+  "elevenlabs": "elevenlabs",
+  "elevenlabs-multilingual": "elevenlabs",
+  "elevenlabs-turbo": "elevenlabs",
+  "ember": "fireworks",
+  "ergo": "amazon",
+  "ernie": "baidu",
+  "ernie-light-dt": "baidu",
+  "euryale": "sao10k",
+  "evon": "gnani",
+  "flint-free": "recursive",
+  "flux-klein": "black-forest-labs",
+  "fugu": "sakana",
   "fugu-max": "sakana",
   "fugu-ultra": "sakana",
-  "sakana-namazu": "sakana",
-  "arrow": "quiverai",
-  "qwen-coder-flash": "alibaba",
-  "qwen-omni-flash": "alibaba",
-  "nemotron-safety": "nvidia",
-  "nemotron-nano": "nvidia",
-  "qwen-coder": "alibaba",
-  "seed-code": "bytedance-seed",
-  "seed-mini": "bytedance-seed",
-  "unlimited-svg": "baidu",
-  "step-audio": "stepfun",
-  "nova-lite": "amazon",
-  "seed-turbo": "bytedance-seed",
-  "ernie-light-dt": "baidu",
-  "nova-micro": "amazon",
-  "ernie": "baidu",
-  "qwen-audio": "alibaba",
+  "gemini": "google",
+  "gemini-computer-use": "google",
+  "gemini-deep-research": "google",
+  "gemini-deep-research-max": "google",
+  "gemini-embedding": "google",
+  "gemini-flash": "google",
+  "gemini-flash-lite": "google",
+  "gemini-live": "google",
+  "gemini-live-translate": "google",
+  "gemini-omni-flash": "google",
+  "gemini-pro": "google",
+  "gemini-robotics-er": "google",
+  "gemini-transcribe": "google",
+  "gemini-tts-flash": "google",
+  "gemini-tts-flash-lite": "google",
+  "gemini-tts-pro": "google",
+  "gemma": "google",
+  "gemma-free": "google",
+  "glimpse": "elorian-labs",
+  "glm": "zhipuai",
+  "glm-air": "zhipuai",
+  "glm-flash": "zhipuai",
+  "glm-flash-free": "zhipuai",
+  "glm-flash-legal": "zhipuai",
+  "glm-free": "zhipuai",
+  "glm-ocr": "zhipuai",
+  "glm-turbo": "zhipuai",
+  "glmv": "zhipuai",
   "glmv-flash": "zhipuai",
-  "qwen-omni": "alibaba",
-  "nova-pro": "amazon",
+  "glmv-flash-free": "zhipuai",
+  "glmv-turbo": "zhipuai",
+  "google-text-embedding": "google",
+  "gpt": "openai",
+  "gpt-astra": "openai",
+  "gpt-audio": "openai",
+  "gpt-audio-mini": "openai",
+  "gpt-codex": "openai",
+  "gpt-codex-mini": "openai",
+  "gpt-codex-spark": "openai",
+  "gpt-image": "openai",
+  "gpt-image-mini": "openai",
+  "gpt-live": "openai",
+  "gpt-luna": "openai",
+  "gpt-mini": "openai",
+  "gpt-nano": "openai",
+  "gpt-oss": "openai",
+  "gpt-oss-safeguard": "openai",
+  "gpt-pro": "openai",
+  "gpt-realtime": "openai",
+  "gpt-realtime-mini": "openai",
+  "gpt-sol": "openai",
+  "gpt-terra": "openai",
+  "gpt-transcribe": "openai",
+  "gpt-transcribe-mini": "openai",
+  "gpt-tts": "openai",
+  "granite": "ibm",
+  "granite-micro": "ibm",
+  "granite-small": "ibm",
+  "grok": "xai",
+  "grok-build": "xai",
+  "grok-code": "xai",
+  "grok-imagine-image": "xai",
+  "grok-imagine-video": "xai",
+  "grok-imagine-video-lite": "xai",
+  "grok-transcribe": "xai",
+  "grok-tts": "xai",
+  "hermes": "nousresearch",
+  "hy": "tencent",
+  "hy-flash": "tencent",
+  "hy-flash-free": "tencent",
+  "hy-free": "tencent",
+  "hy-mt": "tencent",
+  "inkling": "thinkingmachines",
+  "inkling-mini": "thinkingmachines",
+  "inkling-mini-base": "thinkingmachines",
+  "inkling-small": "thinkingmachines",
+  "inkling-small-free": "thinkingmachines",
+  "intellect": "prime-intellect",
+  "juice": "magicpath",
+  "kimi": "moonshotai",
+  "kimi-code": "moonshotai",
+  "kimi-flash": "moonshotai",
+  "kimi-free": "moonshotai",
+  "kimi-pro": "moonshotai",
+  "kolibri": "aleph-alpha",
+  "krea": "krea",
+  "laguna-m": "poolside",
+  "laguna-s": "poolside",
+  "laguna-s-free": "poolside",
+  "laguna-xs": "poolside",
+  "lfm": "liquid",
+  "lfm-free": "liquid",
+  "lightonocr": "lightonai",
+  "ling-air": "inclusionai",
+  "ling-flash": "inclusionai",
+  "ling-flash-free": "inclusionai",
+  "ling-tiny": "inclusionai",
+  "ling-tiny-free": "inclusionai",
+  "lingsante": "inclusionai",
+  "llama": "meta",
+  "llama-guard": "meta",
+  "llama-prompt-guard": "meta",
+  "longcat": "meituan",
+  "longcat-flash": "meituan",
+  "longcat-free": "meituan",
+  "lunaris": "sao10k",
+  "lyria": "google",
+  "lyria-clip": "google",
+  "lyria-pro": "google",
+  "macaron-tall": "mindlab",
+  "macaron-venti": "mindlab",
+  "magistral-medium": "mistral",
+  "magistral-small": "mistral",
+  "magnum": "anthracite-org",
+  "mai-code": "microsoft",
+  "mai-code-flash": "microsoft",
+  "mai-image": "microsoft",
+  "mai-image-flash": "microsoft",
+  "mai-transcribe": "microsoft",
+  "mai-voice": "microsoft",
+  "mai-voice-flash": "microsoft",
+  "mechvl": "xiaofengalg",
+  "mercury": "inception",
+  "mercury-edit": "inception",
+  "mimo": "xiaomi",
+  "mimo-flash": "xiaomi",
+  "mimo-flash-free": "xiaomi",
+  "mimo-free": "xiaomi",
+  "mimo-omni-free": "xiaomi",
+  "mimo-pro": "xiaomi",
+  "mimo-pro-free": "xiaomi",
+  "mineru": "opendatalab",
+  "minicpm": "openbmb",
+  "minicpm-v": "openbmb",
+  "minilm": "sentence-transformers",
+  "minimax-h": "minimax",
+  "minimax-h-max": "minimax",
+  "minimax-m": "minimax",
+  "minimax-m-flash": "minimax",
+  "minimax-m-flash-free": "minimax",
+  "minimax-m-free": "minimax",
+  "ministral": "mistral",
+  "mistral": "mistral",
+  "mistral-embed": "mistral",
+  "mistral-flash": "mistral",
+  "mistral-large": "mistral",
+  "mistral-medium": "mistral",
+  "mistral-nano": "mistral",
+  "mistral-nemo": "mistral",
+  "mistral-small": "mistral",
+  "mixtral": "mistral",
+  "molmo": "allenai",
+  "morph-fast": "morph",
+  "morph-large": "morph",
+  "motif": "motif-technologies",
+  "mpnet": "sentence-transformers",
+  "muse-ember": "meta",
+  "muse-ember-free": "meta",
+  "muse-glimmer": "meta",
+  "muse-image": "meta",
+  "muse-spark": "meta",
+  "muse-spark-free": "meta",
+  "muse-wonder": "meta",
+  "mythomax": "gryphe",
   "nano-banana": "google",
   "nano-banana-lite": "google",
   "nano-banana-pro": "google",
-  "nemotron-lightning": "nvidia",
-  "ornith": "deepreinforce",
-  "nemotron-super": "nvidia",
-  "nemotron-ultra": "nvidia",
-  "beam": "reflection",
-  "grok-build": "xai",
-  "perceptron-mk": "perceptron",
-  "dolphin": "cognitivecomputations",
-  "skyfall": "thedrummer",
-  "unslopnemo": "thedrummer",
-  "cydonia": "thedrummer",
-  "hy-mt": "tencent",
-  "lunaris": "sao10k",
-  "reka": "rekaai",
-  "solar-pro": "upstage",
-  "voxtral-small": "mistral",
-  "gpt-image": "openai",
-  "aion-rp": "aion-labs",
-  "morph-large": "morph",
-  "morph-fast": "morph",
-  "schematron-turbo": "inference-net",
-  "schematron-small": "inference-net",
-  "relace-search": "relace",
-  "relace-apply": "relace",
-  "command-r": "cohere",
-  "command-a": "cohere",
-  "seed": "bytedance-seed",
-  "qwq": "alibaba",
-  "granite": "ibm",
-  "lingsante": "inclusionai",
-  "glm-flash-legal": "zhipuai",
-  "mercury": "inception",
-  "subq-savant": "subquadratic",
-  "glimpse": "elorian-labs",
-  "chimera": "tngtech",
-  "ember": "fireworks",
-  "daisyrose": "radixark",
-  "magistral-small": "mistral",
-  "devstral-small": "mistral",
-  "mistral": "mistral",
-  "aion": "aion-labs",
-  "aion-mini": "aion-labs",
-  "glm-free": "zhipuai",
-  "whisper": "openai",
-  "allam": "sdaia",
-  "orpheus": "canopylabs",
-  "llama-prompt-guard": "meta",
-  "nemotron-bolt": "nvidia",
-  "laguna-xs": "poolside",
-  "flux-klein": "black-forest-labs",
-  "command-a-plus": "cohere",
-  "gemini-embedding": "google",
-  "sonar-deep-research": "perplexity",
-  "nemotron-embed": "nvidia",
-  "gemini-omni-flash": "google",
-  "elevenlabs-turbo": "elevenlabs",
-  "elevenlabs": "elevenlabs",
-  "grok-code": "xai",
-  "o-deep-research-mini": "openai",
-  "o-deep-research": "openai",
-  "o-pro": "openai",
-  "gpt-image-mini": "openai",
-  "gpt-codex-spark": "openai",
-  "nemotron-ultra-free": "nvidia",
-  "gemma-free": "google",
-  "deepseek-flash-free": "deepseek",
-  "step-flash-free": "stepfun",
-  "glm-flash-free": "zhipuai",
-  "step-vision": "stepfun",
-  "mercury-edit": "inception",
-  "sarvam": "sarvam",
-  "laguna-s": "poolside",
-  "laguna-m": "poolside",
-  "longcat": "meituan",
-  "wan": "alibaba",
-  "seedance": "bytedance-seed",
-  "ovis-ocr": "ath-maas",
-  "glm-ocr": "zhipuai",
-  "xiaomi-ocr": "xiaomi",
-  "lyria-clip": "google",
-  "lyria-pro": "google",
-  "gemini-deep-research-max": "google",
-  "gemini-tts-flash": "google",
-  "gemini-live": "google",
-  "gemini-live-translate": "google",
-  "gemini-deep-research": "google",
-  "pixtral": "mistral",
-  "deepseek-flash-fast": "deepseek",
-  "muse-ember-free": "meta",
-  "minimax-m-flash-free": "minimax",
-  "longcat-free": "meituan",
-  "beam-free": "reflection",
-  "kimi-flash": "moonshotai",
-  "step-free": "stepfun",
-  "pareto": "unbiased",
-  "viv": "vivgrid",
-  "ling-air": "inclusionai",
-  "nemotron-super-free": "nvidia",
-  "nemotron-lightning-free": "nvidia",
-  "nemotron-nano-free": "nvidia",
-  "phi": "microsoft",
-  "lyria": "google",
-  "juice": "magicpath",
-  "solar-mini": "upstage",
-  "lfm": "liquid",
-  "lfm-free": "liquid",
-  "particle": "particle-ai",
-  "llama-guard": "meta",
-  "palmyra": "writer",
-  "ui-tars": "bytedance-seed",
-  "gpt-audio-mini": "openai",
-  "gpt-audio": "openai",
-  "mistral-embed": "mistral",
-  "codestral-embed": "mistral",
-  "voxtral-tts": "mistral",
-  "voxtral-transcribe": "mistral",
-  "grok-imagine-image": "xai",
-  "grok-imagine-video-lite": "xai",
-  "grok-imagine-video": "xai",
-  "grok-tts": "xai",
-  "voyage-rerank-lite": "voyageai",
-  "voyage": "voyageai",
-  "voyage-rerank": "voyageai",
-  "voyage-lite": "voyageai",
-  "voyage-large": "voyageai",
-  "toast": "mixedbread",
-  "mai-voice": "microsoft",
-  "mai-image": "microsoft",
-  "mai-voice-flash": "microsoft",
-  "mai-image-flash": "microsoft",
-  "mai-transcribe": "microsoft",
-  "veo-lite": "google",
-  "veo": "google",
-  "gemini-transcribe": "google",
-  "google-text-embedding": "google",
-  "gemini-tts-flash-lite": "google",
-  "muse-image": "meta",
-  "minimax-h-max": "minimax",
-  "minimax-h": "minimax",
-  "seedance-pro": "bytedance-seed",
-  "gpt-live": "openai",
-  "gpt-realtime": "openai",
-  "gpt-tts": "openai",
-  "gpt-realtime-mini": "openai",
-  "ultramarine": "paperinstruments",
-  "titan-embed": "amazon",
-  "cohere-rerank": "cohere",
-  "cohere-embed-fast": "cohere",
-  "cohere-embed-pro": "cohere",
-  "cohere-embed": "cohere",
-  "cohere-rerank-pro": "cohere",
-  "cohere-rerank-fast": "cohere",
-  "minicpm-v": "openbmb",
-  "minicpm": "openbmb",
-  "gemini-robotics-er": "google",
-  "molmo": "allenai",
-  "mechvl": "xiaofengalg",
-  "minimax-m-free": "minimax",
-  "muse-spark-free": "meta",
-  "trinity-large-free": "arcee-ai",
-  "north-mini-free": "cohere",
-  "deepseek-flash-ultra-fast": "deepseek",
-  "mimo-omni-free": "xiaomi",
-  "mimo-free": "xiaomi",
-  "flint-free": "recursive",
-  "ling-flash-free": "inclusionai",
-  "ling-tiny-free": "inclusionai",
-  "kimi-free": "moonshotai",
-  "qwen-max-free": "alibaba",
-  "hy-free": "tencent",
-  "mimo-flash-free": "xiaomi",
-  "qwen-plus-free": "alibaba",
-  "laguna-s-free": "poolside",
-  "mimo-pro-free": "xiaomi",
-  "inkling-small-free": "thinkingmachines",
-  "ring-free": "inclusionai",
-  "hy-flash-free": "tencent",
-  "asure": "trendyol",
-  "apertus": "swiss-ai",
-  "orion-pro": "substrate-ai",
-  "orion-plus": "substrate-ai",
-  "mixtral": "mistral",
-  "longcat-flash": "meituan",
-  "qwen-reranker": "alibaba",
-  "affine": "affine",
-  "lightonocr": "lightonai",
-  "mineru": "opendatalab",
-  "olmocr": "allenai",
-  "bge-reranker": "baai",
-  "granite-micro": "ibm",
-  "magistral-medium": "mistral",
-  "palmyra-vision": "writer",
-  "phonellm-mini": "pipecat-ai",
-  "voxtral-mini": "mistral",
   "nemotron": "nvidia",
-  "devstral-medium": "mistral",
-  "sea-lion": "aisingapore",
-  "aya": "cohere",
-  "phi-mini": "microsoft",
-  "granite-small": "ibm",
-  "mpnet": "sentence-transformers",
-  "trinity-large": "arcee-ai",
-  "e5-large": "intfloat",
-  "minilm": "sentence-transformers",
-  "elevenlabs-multilingual": "elevenlabs",
-  "sensenova-flash": "sensenova",
-  "qwen-image": "alibaba",
-  "glmv-flash-free": "zhipuai",
-  "krea": "krea",
-  "mai-code-flash": "microsoft",
-  "mai-code": "microsoft",
-  "pangu-pro": "huawei",
-  "pangu-flash": "huawei",
-  "fugu": "sakana",
-  "grok-transcribe": "xai",
-  "qwen-flash-free": "alibaba",
-  "motif": "motif-technologies",
-  "euryale": "sao10k",
-  "magnum": "anthracite-org",
-  "evon": "gnani",
-  "ling-tiny": "inclusionai",
-  "coze-turbo": "bytedance-seed",
-  "qwen-turbo": "alibaba",
-  "seed-flash": "bytedance-seed",
-  "inkling-mini-base": "thinkingmachines",
+  "nemotron-bolt": "nvidia",
+  "nemotron-embed": "nvidia",
+  "nemotron-lightning": "nvidia",
+  "nemotron-lightning-free": "nvidia",
+  "nemotron-nano": "nvidia",
+  "nemotron-nano-free": "nvidia",
+  "nemotron-safety": "nvidia",
+  "nemotron-super": "nvidia",
+  "nemotron-super-free": "nvidia",
+  "nemotron-ultra": "nvidia",
+  "nemotron-ultra-free": "nvidia",
   "nex-n-pro": "nex-agi",
-  "vispark-vision-small": "vispark",
-  "vispark-vision-medium": "vispark",
-  "vispark-vision-large": "vispark",
-  "gemini-tts-pro": "google",
-  "seed-translation": "bytedance-seed",
-  "deepseek-ocr": "deepseek",
-  "smaug-flash": "abacusai",
   "north-mini": "cohere",
+  "north-mini-free": "cohere",
   "north-small": "cohere",
-  "aya-vision": "cohere",
-  "aya-tiny": "cohere",
-  "restyler": "meragpt",
-  "qwen-vl-flash": "alibaba",
+  "nova-lite": "amazon",
+  "nova-micro": "amazon",
+  "nova-pro": "amazon",
+  "o": "openai",
+  "o-deep-research": "openai",
+  "o-deep-research-mini": "openai",
+  "o-mini": "openai",
+  "o-pro": "openai",
+  "olmocr": "allenai",
+  "orion-plus": "substrate-ai",
+  "orion-pro": "substrate-ai",
+  "ornith": "deepreinforce",
+  "orpheus": "canopylabs",
+  "ovis-ocr": "ath-maas",
+  "paddleocr": "paddlepaddle",
+  "palmyra": "writer",
+  "palmyra-vision": "writer",
+  "pangu-flash": "huawei",
+  "pangu-pro": "huawei",
+  "pareto": "unbiased",
+  "particle": "particle-ai",
+  "perceptron-mk": "perceptron",
+  "phi": "microsoft",
+  "phi-mini": "microsoft",
+  "phonellm-mini": "pipecat-ai",
+  "pixtral": "mistral",
+  "pixtral-large": "mistral",
+  "qwen": "alibaba",
+  "qwen-audio": "alibaba",
+  "qwen-coder": "alibaba",
+  "qwen-coder-flash": "alibaba",
   "qwen-coder-plus": "alibaba",
-  "gemini-computer-use": "google"
+  "qwen-embedding": "alibaba",
+  "qwen-flash": "alibaba",
+  "qwen-flash-free": "alibaba",
+  "qwen-image": "alibaba",
+  "qwen-max": "alibaba",
+  "qwen-max-free": "alibaba",
+  "qwen-mt-plus": "alibaba",
+  "qwen-omni": "alibaba",
+  "qwen-omni-flash": "alibaba",
+  "qwen-plus": "alibaba",
+  "qwen-plus-free": "alibaba",
+  "qwen-reranker": "alibaba",
+  "qwen-turbo": "alibaba",
+  "qwen-vl": "alibaba",
+  "qwen-vl-flash": "alibaba",
+  "qwen-vl-plus": "alibaba",
+  "qwq": "alibaba",
+  "reka": "rekaai",
+  "relace-apply": "relace",
+  "relace-search": "relace",
+  "restyler": "meragpt",
+  "ring-free": "inclusionai",
+  "sakana-namazu": "sakana",
+  "sarvam": "sarvam",
+  "schematron-small": "inference-net",
+  "schematron-turbo": "inference-net",
+  "sea-lion": "aisingapore",
+  "seed": "bytedance-seed",
+  "seed-code": "bytedance-seed",
+  "seed-flash": "bytedance-seed",
+  "seed-lite": "bytedance-seed",
+  "seed-mini": "bytedance-seed",
+  "seed-pro": "bytedance-seed",
+  "seed-translation": "bytedance-seed",
+  "seed-turbo": "bytedance-seed",
+  "seedance": "bytedance-seed",
+  "seedance-pro": "bytedance-seed",
+  "sensenova-flash": "sensenova",
+  "skyfall": "thedrummer",
+  "smaug-flash": "abacusai",
+  "solar-mini": "upstage",
+  "solar-pro": "upstage",
+  "sonar": "perplexity",
+  "sonar-deep-research": "perplexity",
+  "sonar-pro": "perplexity",
+  "sonar-reasoning-pro": "perplexity",
+  "step": "stepfun",
+  "step-audio": "stepfun",
+  "step-flash": "stepfun",
+  "step-flash-free": "stepfun",
+  "step-free": "stepfun",
+  "step-vision": "stepfun",
+  "subq-savant": "subquadratic",
+  "titan-embed": "amazon",
+  "toast": "mixedbread",
+  "trinity-large": "arcee-ai",
+  "trinity-large-free": "arcee-ai",
+  "ui-tars": "bytedance-seed",
+  "ultramarine": "paperinstruments",
+  "unlimited-svg": "baidu",
+  "unslopnemo": "thedrummer",
+  "veo": "google",
+  "veo-lite": "google",
+  "vispark-vision-large": "vispark",
+  "vispark-vision-medium": "vispark",
+  "vispark-vision-small": "vispark",
+  "viv": "vivgrid",
+  "voxtral-mini": "mistral",
+  "voxtral-small": "mistral",
+  "voxtral-transcribe": "mistral",
+  "voxtral-tts": "mistral",
+  "voyage": "voyageai",
+  "voyage-large": "voyageai",
+  "voyage-lite": "voyageai",
+  "voyage-rerank": "voyageai",
+  "voyage-rerank-lite": "voyageai",
+  "wan": "alibaba",
+  "whisper": "openai",
+  "wizardlm": "microsoft",
+  "xiaomi-ocr": "xiaomi"
  },
+ "fetched_at": "2026-12-26T20:53:17.427882+00:00",
+ "format": 1,
  "hosts": {
-  "mistral": {
-   "name": "Mistral",
-   "env": [
-    "MISTRAL_API_KEY"
-   ],
+  "anthropic": {
    "api": null,
-   "openai_compatible": false,
+   "env": [
+    "ANTHROPIC_API_KEY"
+   ],
    "models": {
-    "codestral-latest": {
-     "name": "Codestral (latest)",
-     "family": "codestral",
+    "claude-fable-5": {
      "canonical": null,
-     "release_date": "2024-05-29",
-     "context": 256000,
-     "max_output": 4096,
-     "price_input": 3e-07,
-     "price_output": 9.000000000000001e-07,
-     "type": null,
-     "status": "deprecated",
-     "temperature": true,
-     "open_weights": true,
-     "output": [
-      "text"
-     ]
-    },
-    "voxtral-mini-latest": {
-     "name": "Voxtral Mini (latest)",
-     "family": "voxtral-transcribe",
-     "canonical": null,
-     "release_date": "2026-02-04",
-     "context": null,
-     "max_output": null,
-     "price_input": null,
-     "price_output": null,
-     "type": "transcription",
-     "status": "deprecated",
-     "temperature": false,
+     "context": 1000000,
+     "family": "claude-fable",
+     "max_output": 128000,
+     "name": "Claude Fable 5",
      "open_weights": false,
      "output": [
       "text"
-     ]
+     ],
+     "price_input": 1e-05,
+     "price_output": 5e-05,
+     "release_date": "2026-06-07",
+     "status": null,
+     "temperature": false,
+     "type": null
     },
-    "mistral-embed": {
-     "name": "Mistral Embed",
-     "family": "mistral-embed",
+    "claude-fable-5-1": {
+     "canonical": "anthropic/claude-fable-5-1",
+     "context": 1000000,
+     "family": "claude-fable",
+     "max_output": 128000,
+     "name": "Claude Fable 5.1",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 1e-05,
+     "price_output": 5e-05,
+     "release_date": "2026-09-01",
+     "status": null,
+     "temperature": false,
+     "type": null
+    },
+    "claude-fable-5-2": {
+     "canonical": "anthropic/claude-fable-5-2",
+     "context": 1000000,
+     "family": "claude-fable",
+     "max_output": 128000,
+     "name": "Claude Fable 5.2",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 8e-06,
+     "price_output": 4e-05,
+     "release_date": "2026-11-09",
+     "status": null,
+     "temperature": false,
+     "type": null
+    },
+    "claude-haiku-4-5": {
+     "canonical": "anthropic/claude-haiku-4-5",
+     "context": 200000,
+     "family": "claude-haiku",
+     "max_output": 64000,
+     "name": "Claude Haiku 4.5 (latest)",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 1e-06,
+     "price_output": 5e-06,
+     "release_date": "2025-10-15",
+     "status": null,
+     "temperature": true,
+     "type": null
+    },
+    "claude-haiku-4-5-20251001": {
      "canonical": null,
-     "release_date": "2023-12-11",
-     "context": 8000,
-     "max_output": 3072,
+     "context": 200000,
+     "family": "claude-haiku",
+     "max_output": 64000,
+     "name": "Claude Haiku 4.5",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 1e-06,
+     "price_output": 5e-06,
+     "release_date": "2025-10-15",
+     "status": null,
+     "temperature": true,
+     "type": null
+    },
+    "claude-haiku-5-5": {
+     "canonical": "anthropic/claude-haiku-5-5",
+     "context": 1000000,
+     "family": "claude-haiku",
+     "max_output": 128000,
+     "name": "Claude Haiku 5.5",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
      "price_input": 1.0000000000000001e-07,
-     "price_output": 0.0,
-     "type": "embedding",
-     "status": null,
-     "temperature": false,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "zai-glm-5-4": {
-     "name": "GLM-5.4",
-     "family": "glm",
-     "canonical": "zhipuai/glm-5.4",
-     "release_date": "2026-11-23",
-     "context": 1048576,
-     "max_output": 128000,
-     "price_input": 1.4e-06,
-     "price_output": 4.4e-06,
-     "type": null,
-     "status": null,
-     "temperature": true,
-     "open_weights": true,
-     "output": [
-      "text"
-     ]
-    },
-    "mistral-5-nano": {
-     "name": "Mistral 5 Nano",
-     "family": "mistral-nano",
-     "canonical": "mistral/mistral-5-nano",
-     "release_date": "2026-12-17",
-     "context": 1048576,
-     "max_output": 256000,
-     "price_input": 1.05e-07,
-     "price_output": 3e-07,
-     "type": null,
-     "status": "beta",
-     "temperature": true,
-     "open_weights": true,
-     "output": [
-      "text"
-     ]
-    },
-    "deepseek-v4-1-flash-1017": {
-     "name": "DeepSeek V4.1 Flash 1017",
-     "family": "deepseek-flash",
-     "canonical": "deepseek/deepseek-v4.1-flash-1017",
-     "release_date": "2026-10-17",
-     "context": 1048576,
-     "max_output": 128000,
-     "price_input": 3e-07,
-     "price_output": 1.2e-06,
-     "type": null,
-     "status": "beta",
-     "temperature": true,
-     "open_weights": true,
-     "output": [
-      "text"
-     ]
-    },
-    "voxtral-mini-tts-latest": {
-     "name": "Voxtral Mini TTS (latest)",
-     "family": "voxtral-tts",
-     "canonical": null,
-     "release_date": "2026-03-23",
-     "context": null,
-     "max_output": null,
-     "price_input": null,
-     "price_output": null,
-     "type": "speech",
-     "status": "deprecated",
-     "temperature": false,
-     "open_weights": true,
-     "output": [
-      "audio"
-     ]
-    },
-    "mistral-medium-2604": {
-     "name": "Mistral Medium 3.5",
-     "family": "mistral-medium",
-     "canonical": null,
-     "release_date": "2026-04-28",
-     "context": 262144,
-     "max_output": 262144,
-     "price_input": 1.5e-06,
-     "price_output": 7.5e-06,
-     "type": null,
-     "status": "deprecated",
-     "temperature": true,
-     "open_weights": true,
-     "output": [
-      "text"
-     ]
-    },
-    "mistral-medium-latest": {
-     "name": "Mistral Medium (latest)",
-     "family": "mistral-medium",
-     "canonical": "mistral/mistral-medium-latest",
-     "release_date": "2026-04-28",
-     "context": 262144,
-     "max_output": 262144,
-     "price_input": 1.5e-06,
-     "price_output": 7.5e-06,
-     "type": null,
-     "status": "deprecated",
-     "temperature": true,
-     "open_weights": true,
-     "output": [
-      "text"
-     ]
-    },
-    "ministral-8b-latest": {
-     "name": "Ministral 3 8B (latest)",
-     "family": "ministral",
-     "canonical": "mistral/ministral-3-8b-instruct-2512",
-     "release_date": "2025-12-02",
-     "context": 262144,
-     "max_output": 262144,
-     "price_input": 1.5e-07,
-     "price_output": 1.5e-07,
-     "type": null,
-     "status": null,
-     "temperature": true,
-     "open_weights": true,
-     "output": [
-      "text"
-     ]
-    },
-    "mistral-small-2603": {
-     "name": "Mistral Small 4",
-     "family": "mistral-small",
-     "canonical": null,
-     "release_date": "2026-03-16",
-     "context": 262144,
-     "max_output": 256000,
-     "price_input": 1.5e-07,
-     "price_output": 6e-07,
-     "type": null,
-     "status": null,
-     "temperature": true,
-     "open_weights": true,
-     "output": [
-      "text"
-     ]
-    },
-    "magistral-medium-latest": {
-     "name": "Magistral Medium (latest)",
-     "family": "magistral-medium",
-     "canonical": null,
-     "release_date": "2026-04-28",
-     "context": 262144,
-     "max_output": 262144,
-     "price_input": 1.5e-06,
-     "price_output": 7.5e-06,
-     "type": null,
-     "status": "deprecated",
-     "temperature": true,
-     "open_weights": true,
-     "output": [
-      "text"
-     ]
-    },
-    "ministral-14b-latest": {
-     "name": "Ministral 3 14B (latest)",
-     "family": "ministral",
-     "canonical": "mistral/ministral-3-14b-instruct-2512",
-     "release_date": "2025-12-02",
-     "context": 262144,
-     "max_output": 262144,
-     "price_input": 2.0000000000000002e-07,
-     "price_output": 2.0000000000000002e-07,
-     "type": null,
-     "status": null,
-     "temperature": true,
-     "open_weights": true,
-     "output": [
-      "text"
-     ]
-    },
-    "codestral-2508": {
-     "name": "Codestral 25.08",
-     "family": "codestral",
-     "canonical": "mistral/codestral-2508",
-     "release_date": "2025-07-30",
-     "context": 256000,
-     "max_output": 8192,
-     "price_input": 3e-07,
-     "price_output": 9.000000000000001e-07,
-     "type": null,
-     "status": "deprecated",
-     "temperature": true,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "mistral-large-4": {
-     "name": "Mistral Large 4",
-     "family": "mistral-large",
-     "canonical": "mistral/mistral-large-4",
-     "release_date": "2026-10-05",
-     "context": 1048576,
-     "max_output": 262144,
-     "price_input": 7e-07,
-     "price_output": 2.1000000000000002e-06,
-     "type": null,
-     "status": null,
-     "temperature": true,
-     "open_weights": true,
-     "output": [
-      "text"
-     ]
-    },
-    "zai-glm-5-3-flash": {
-     "name": "GLM-5.3-Flash",
-     "family": "glm-flash",
-     "canonical": "zhipuai/glm-5.3-flash",
-     "release_date": "2026-08-26",
-     "context": 1048576,
-     "max_output": 131072,
-     "price_input": 1.5e-07,
      "price_output": 5e-07,
-     "type": null,
+     "release_date": "2026-10-07",
      "status": null,
-     "temperature": true,
-     "open_weights": true,
+     "temperature": false,
+     "type": null
+    },
+    "claude-opus-4-5": {
+     "canonical": "anthropic/claude-opus-4-5",
+     "context": 200000,
+     "family": "claude-opus",
+     "max_output": 64000,
+     "name": "Claude Opus 4.5 (latest)",
+     "open_weights": false,
      "output": [
       "text"
-     ]
-    },
-    "mistral-large-latest": {
-     "name": "Mistral Large (latest)",
-     "family": "mistral-large",
-     "canonical": "mistral/mistral-large-4",
-     "release_date": "2026-10-05",
-     "context": 1048576,
-     "max_output": 262144,
-     "price_input": 7e-07,
-     "price_output": 2.1000000000000002e-06,
-     "type": null,
-     "status": null,
-     "temperature": true,
-     "open_weights": true,
-     "output": [
-      "text"
-     ]
-    },
-    "voxtral-small-2507": {
-     "name": "Voxtral Small",
-     "family": "voxtral-small",
-     "canonical": null,
-     "release_date": "2025-07-15",
-     "context": 32768,
-     "max_output": 32000,
-     "price_input": 1.0000000000000001e-07,
-     "price_output": 3e-07,
-     "type": null,
-     "status": null,
-     "temperature": true,
-     "open_weights": true,
-     "output": [
-      "text"
-     ]
-    },
-    "mistral-large-2512": {
-     "name": "Mistral Large 3",
-     "family": "mistral-large",
-     "canonical": "mistral/mistral-large-2512",
-     "release_date": "2025-12-02",
-     "context": 262144,
-     "max_output": 262144,
-     "price_input": 5e-07,
-     "price_output": 1.5e-06,
-     "type": null,
+     ],
+     "price_input": 5e-06,
+     "price_output": 2.5e-05,
+     "release_date": "2025-11-24",
      "status": "deprecated",
      "temperature": true,
-     "open_weights": true,
-     "output": [
-      "text"
-     ]
+     "type": null
     },
-    "ministral-8b-2512": {
-     "name": "Ministral 3 8B",
-     "family": "ministral",
-     "canonical": "mistral/ministral-3-8b-instruct-2512",
-     "release_date": "2025-12-02",
-     "context": 262144,
-     "max_output": 262144,
-     "price_input": 1.5e-07,
-     "price_output": 1.5e-07,
-     "type": null,
-     "status": null,
-     "temperature": true,
-     "open_weights": true,
-     "output": [
-      "text"
-     ]
-    },
-    "mistral-small-latest": {
-     "name": "Mistral Small (latest)",
-     "family": "mistral-small",
+    "claude-opus-4-5-20251101": {
      "canonical": null,
-     "release_date": "2026-03-16",
-     "context": 262144,
-     "max_output": 256000,
-     "price_input": 1.5e-07,
-     "price_output": 6e-07,
-     "type": null,
-     "status": null,
-     "temperature": true,
-     "open_weights": true,
-     "output": [
-      "text"
-     ]
-    },
-    "ministral-3b-latest": {
-     "name": "Ministral 3 3B (latest)",
-     "family": "ministral",
-     "canonical": "mistral/ministral-3-3b-instruct-2512",
-     "release_date": "2025-12-02",
-     "context": 131072,
-     "max_output": 131072,
-     "price_input": 1.0000000000000001e-07,
-     "price_output": 1.0000000000000001e-07,
-     "type": null,
-     "status": null,
-     "temperature": true,
-     "open_weights": true,
-     "output": [
-      "text"
-     ]
-    },
-    "mistral-5-flash": {
-     "name": "Mistral 5 Flash",
-     "family": "mistral-flash",
-     "canonical": "mistral/mistral-5-flash",
-     "release_date": "2026-12-17",
-     "context": 1048576,
-     "max_output": 256000,
-     "price_input": 2.1e-07,
-     "price_output": 6e-07,
-     "type": null,
-     "status": "beta",
-     "temperature": true,
-     "open_weights": true,
-     "output": [
-      "text"
-     ]
-    },
-    "voxtral-small-latest": {
-     "name": "Voxtral Small (latest)",
-     "family": "voxtral-small",
-     "canonical": null,
-     "release_date": "2025-07-15",
-     "context": 32768,
-     "max_output": 32000,
-     "price_input": 1.0000000000000001e-07,
-     "price_output": 3e-07,
-     "type": null,
-     "status": null,
-     "temperature": true,
-     "open_weights": true,
-     "output": [
-      "text"
-     ]
-    },
-    "ministral-14b-2512": {
-     "name": "Ministral 3 14B",
-     "family": "ministral",
-     "canonical": "mistral/ministral-3-14b-instruct-2512",
-     "release_date": "2025-12-02",
-     "context": 262144,
-     "max_output": 262144,
-     "price_input": 2.0000000000000002e-07,
-     "price_output": 2.0000000000000002e-07,
-     "type": null,
-     "status": null,
-     "temperature": true,
-     "open_weights": true,
-     "output": [
-      "text"
-     ]
-    },
-    "zai-glm-5-3": {
-     "name": "GLM-5.3",
-     "family": "glm",
-     "canonical": "zhipuai/glm-5.3",
-     "release_date": "2026-08-14",
-     "context": 1048576,
-     "max_output": 131072,
-     "price_input": 1.4e-06,
-     "price_output": 4.4e-06,
-     "type": null,
-     "status": null,
-     "temperature": true,
-     "open_weights": true,
-     "output": [
-      "text"
-     ]
-    },
-    "ministral-3b-2512": {
-     "name": "Ministral 3 3B",
-     "family": "ministral",
-     "canonical": "mistral/ministral-3-3b-instruct-2512",
-     "release_date": "2025-12-02",
-     "context": 131072,
-     "max_output": 131072,
-     "price_input": 1.0000000000000001e-07,
-     "price_output": 1.0000000000000001e-07,
-     "type": null,
-     "status": null,
-     "temperature": true,
-     "open_weights": true,
-     "output": [
-      "text"
-     ]
-    }
-   }
-  },
-  "groq": {
-   "name": "Groq",
-   "env": [
-    "GROQ_API_KEY"
-   ],
-   "api": null,
-   "openai_compatible": false,
-   "models": {
-    "whisper-large-v3": {
-     "name": "Whisper",
-     "family": "whisper",
-     "canonical": "openai/whisper-large-v3",
-     "release_date": "2023-11-06",
-     "context": 448,
-     "max_output": 448,
-     "price_input": null,
-     "price_output": null,
-     "type": "transcription",
-     "status": null,
-     "temperature": true,
-     "open_weights": true,
-     "output": [
-      "text"
-     ]
-    },
-    "whisper-large-v3-turbo": {
-     "name": "Whisper Large V3 Turbo",
-     "family": "whisper",
-     "canonical": "openai/whisper-large-v3-turbo",
-     "release_date": "2024-10-01",
-     "context": 448,
-     "max_output": 448,
-     "price_input": null,
-     "price_output": null,
-     "type": "transcription",
-     "status": null,
-     "temperature": true,
-     "open_weights": true,
-     "output": [
-      "text"
-     ]
-    },
-    "allam-2-7b": {
-     "name": "ALLaM-2-7b",
-     "family": "allam",
-     "canonical": "sdaia/allam-2-7b",
-     "release_date": "2025-01-23",
-     "context": 4096,
-     "max_output": 4096,
-     "price_input": 0.0,
-     "price_output": 0.0,
-     "type": null,
-     "status": null,
-     "temperature": true,
-     "open_weights": true,
-     "output": [
-      "text"
-     ]
-    },
-    "qwen/qwen3.8-27b": {
-     "name": "Qwen3.8 27B",
-     "family": "qwen",
-     "canonical": "alibaba/qwen3.8-27b",
-     "release_date": "2026-08-14",
-     "context": 131072,
-     "max_output": 16384,
-     "price_input": 8.000000000000001e-07,
-     "price_output": 4e-06,
-     "type": null,
-     "status": "beta",
-     "temperature": true,
-     "open_weights": true,
-     "output": [
-      "text"
-     ]
-    },
-    "canopylabs/orpheus-v1-english": {
-     "name": "Canopy Labs Orpheus V1 English",
-     "family": "orpheus",
-     "canonical": "canopylabs/orpheus-v1-english",
-     "release_date": "2025-12-19",
-     "context": 4000,
-     "max_output": 50000,
-     "price_input": null,
-     "price_output": null,
-     "type": "speech",
-     "status": "beta",
-     "temperature": false,
+     "context": 200000,
+     "family": "claude-opus",
+     "max_output": 64000,
+     "name": "Claude Opus 4.5",
      "open_weights": false,
      "output": [
-      "audio"
-     ]
+      "text"
+     ],
+     "price_input": 5e-06,
+     "price_output": 2.5e-05,
+     "release_date": "2025-11-24",
+     "status": "deprecated",
+     "temperature": true,
+     "type": null
     },
-    "canopylabs/orpheus-arabic-saudi": {
-     "name": "Canopy Labs Orpheus Arabic Saudi",
-     "family": "orpheus",
-     "canonical": "canopylabs/orpheus-arabic-saudi",
-     "release_date": "2025-12-16",
-     "context": 4000,
-     "max_output": 50000,
-     "price_input": null,
-     "price_output": null,
-     "type": "speech",
-     "status": "beta",
-     "temperature": false,
+    "claude-opus-4-6": {
+     "canonical": null,
+     "context": 1000000,
+     "family": "claude-opus",
+     "max_output": 128000,
+     "name": "Claude Opus 4.6",
      "open_weights": false,
      "output": [
-      "audio"
-     ]
-    },
-    "meta-llama/llama-prompt-guard-2-86m": {
-     "name": "Prompt Guard 2 86M",
-     "family": "llama-prompt-guard",
-     "canonical": "meta/llama-prompt-guard-2-86m",
-     "release_date": "2025-04-29",
-     "context": 512,
-     "max_output": 512,
-     "price_input": 4e-08,
-     "price_output": 4e-08,
-     "type": null,
-     "status": "beta",
-     "temperature": false,
-     "open_weights": true,
-     "output": [
       "text"
-     ]
-    },
-    "meta-llama/llama-prompt-guard-2-22m": {
-     "name": "Llama Prompt Guard 2 22M",
-     "family": "llama-prompt-guard",
-     "canonical": "meta/llama-prompt-guard-2-22m",
-     "release_date": "2025-04-29",
-     "context": 512,
-     "max_output": 512,
-     "price_input": 3e-08,
-     "price_output": 3e-08,
-     "type": null,
-     "status": "beta",
-     "temperature": false,
-     "open_weights": true,
-     "output": [
-      "text"
-     ]
-    },
-    "openai/gpt-oss-120b": {
-     "name": "GPT OSS 120B",
-     "family": "gpt-oss",
-     "canonical": "openai/gpt-oss-120b",
-     "release_date": "2025-08-05",
-     "context": 131072,
-     "max_output": 65536,
-     "price_input": 3.3e-07,
-     "price_output": 7.1e-07,
-     "type": null,
+     ],
+     "price_input": 5e-06,
+     "price_output": 2.5e-05,
+     "release_date": "2026-02-04",
      "status": null,
      "temperature": true,
-     "open_weights": true,
+     "type": null
+    },
+    "claude-opus-4-7": {
+     "canonical": null,
+     "context": 1000000,
+     "family": "claude-opus",
+     "max_output": 128000,
+     "name": "Claude Opus 4.7",
+     "open_weights": false,
      "output": [
       "text"
-     ]
+     ],
+     "price_input": 5e-06,
+     "price_output": 2.5e-05,
+     "release_date": "2026-04-14",
+     "status": null,
+     "temperature": false,
+     "type": null
     },
-    "openai/gpt-oss-20b": {
-     "name": "GPT OSS 20B",
-     "family": "gpt-oss",
-     "canonical": "openai/gpt-oss-20b",
-     "release_date": "2025-08-05",
-     "context": 131072,
-     "max_output": 65536,
-     "price_input": 1.7000000000000001e-07,
-     "price_output": 3.6e-07,
-     "type": null,
+    "claude-opus-4-8": {
+     "canonical": null,
+     "context": 1000000,
+     "family": "claude-opus",
+     "max_output": 128000,
+     "name": "Claude Opus 4.8",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 5e-06,
+     "price_output": 2.5e-05,
+     "release_date": "2026-05-28",
+     "status": null,
+     "temperature": false,
+     "type": null
+    },
+    "claude-opus-5": {
+     "canonical": "anthropic/claude-opus-5",
+     "context": 1000000,
+     "family": "claude-opus",
+     "max_output": 128000,
+     "name": "Claude Opus 5",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 5e-06,
+     "price_output": 2.5e-05,
+     "release_date": "2026-07-24",
+     "status": null,
+     "temperature": false,
+     "type": null
+    },
+    "claude-opus-5-5": {
+     "canonical": "anthropic/claude-opus-5-5",
+     "context": 1000000,
+     "family": "claude-opus",
+     "max_output": 128000,
+     "name": "Claude Opus 5.5",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 4e-06,
+     "price_output": 2e-05,
+     "release_date": "2026-09-22",
+     "status": null,
+     "temperature": false,
+     "type": null
+    },
+    "claude-opus-5-6": {
+     "canonical": "anthropic/claude-opus-5-6",
+     "context": 1000000,
+     "family": "claude-opus",
+     "max_output": 128000,
+     "name": "Claude Opus 5.6",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 4e-06,
+     "price_output": 2e-05,
+     "release_date": "2026-12-21",
+     "status": null,
+     "temperature": false,
+     "type": null
+    },
+    "claude-sonnet-4-6": {
+     "canonical": null,
+     "context": 1000000,
+     "family": "claude-sonnet",
+     "max_output": 128000,
+     "name": "Claude Sonnet 4.6",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 3e-06,
+     "price_output": 1.5e-05,
+     "release_date": "2026-02-17",
      "status": null,
      "temperature": true,
-     "open_weights": true,
-     "output": [
-      "text"
-     ]
+     "type": null
     },
-    "openai/gpt-oss-safeguard-20b": {
-     "name": "Safety GPT OSS 20B",
-     "family": "gpt-oss-safeguard",
-     "canonical": "openai/gpt-oss-safeguard-20b",
-     "release_date": "2025-10-29",
-     "context": 131072,
-     "max_output": 65536,
-     "price_input": 1.7000000000000001e-07,
-     "price_output": 3.6e-07,
-     "type": null,
-     "status": "beta",
-     "temperature": true,
-     "open_weights": true,
+    "claude-sonnet-5": {
+     "canonical": null,
+     "context": 1000000,
+     "family": "claude-sonnet",
+     "max_output": 128000,
+     "name": "Claude Sonnet 5",
+     "open_weights": false,
      "output": [
       "text"
-     ]
+     ],
+     "price_input": 2e-06,
+     "price_output": 1e-05,
+     "release_date": "2026-06-29",
+     "status": null,
+     "temperature": false,
+     "type": null
+    },
+    "claude-sonnet-5-5": {
+     "canonical": "anthropic/claude-sonnet-5-5",
+     "context": 1000000,
+     "family": "claude-sonnet",
+     "max_output": 128000,
+     "name": "Claude Sonnet 5.5",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 2e-06,
+     "price_output": 1e-05,
+     "release_date": "2026-09-28",
+     "status": null,
+     "temperature": false,
+     "type": null
+    },
+    "claude-sonnet-5-6": {
+     "canonical": "anthropic/claude-sonnet-5-6",
+     "context": 1000000,
+     "family": "claude-sonnet",
+     "max_output": 128000,
+     "name": "Claude Sonnet 5.6",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 2e-06,
+     "price_output": 1e-05,
+     "release_date": "2026-12-21",
+     "status": null,
+     "temperature": false,
+     "type": null
     }
-   }
+   },
+   "name": "Anthropic",
+   "openai_compatible": false
   },
   "google": {
-   "name": "Google",
+   "api": null,
    "env": [
     "GOOGLE_API_KEY",
     "GOOGLE_GENERATIVE_AI_API_KEY",
     "GEMINI_API_KEY"
    ],
-   "api": null,
-   "openai_compatible": false,
    "models": {
-    "gemini-3.1-flash-lite": {
-     "name": "Gemini 3.1 Flash Lite",
-     "family": "gemini-flash-lite",
-     "canonical": null,
-     "release_date": "2026-05-07",
-     "context": 1048576,
-     "max_output": 65536,
-     "price_input": 2.5e-07,
-     "price_output": 1.5e-06,
-     "type": null,
-     "status": null,
-     "temperature": true,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "lyria-3-clip-preview": {
-     "name": "Lyria 3 Clip Preview",
-     "family": "lyria-clip",
-     "canonical": "google/lyria-3-clip-preview",
-     "release_date": "2026-03-25",
-     "context": 131072,
-     "max_output": 65536,
-     "price_input": null,
-     "price_output": null,
-     "type": null,
-     "status": "beta",
-     "temperature": true,
-     "open_weights": false,
-     "output": [
-      "text",
-      "audio"
-     ]
-    },
-    "gemini-3.7-flash": {
-     "name": "Gemini 3.7 Flash",
-     "family": "gemini-flash",
-     "canonical": "google/gemini-3.7-flash",
-     "release_date": "2026-08-13",
-     "context": 1048576,
-     "max_output": 65536,
-     "price_input": 1.5e-06,
-     "price_output": 7.5e-06,
-     "type": null,
-     "status": "deprecated",
-     "temperature": true,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "gemma-4-26b-a4b-it": {
-     "name": "Gemma 4 26B A4B IT",
-     "family": "gemma",
-     "canonical": null,
-     "release_date": "2026-04-02",
-     "context": 262144,
-     "max_output": 32768,
-     "price_input": 0.0,
-     "price_output": 0.0,
-     "type": null,
-     "status": null,
-     "temperature": true,
-     "open_weights": true,
-     "output": [
-      "text"
-     ]
-    },
-    "gemini-3.1-flash-lite-image": {
-     "name": "Nano Banana 2 Lite",
-     "family": "nano-banana-lite",
-     "canonical": "google/gemini-3.1-flash-lite-image",
-     "release_date": "2026-06-30",
-     "context": 65536,
-     "max_output": 4096,
-     "price_input": 2.5e-07,
-     "price_output": 1.5e-06,
-     "type": "image",
-     "status": null,
-     "temperature": true,
-     "open_weights": false,
-     "output": [
-      "text",
-      "image"
-     ]
-    },
-    "gemini-4-neon": {
-     "name": "Gemini 4 Neon",
-     "family": "gemini",
-     "canonical": "google/gemini-4-neon",
-     "release_date": "2026-11-18",
-     "context": 1048576,
-     "max_output": 65536,
-     "price_input": 3e-06,
-     "price_output": 1.5e-05,
-     "type": null,
-     "status": null,
-     "temperature": true,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "gemini-3.6-flash": {
-     "name": "Gemini 3.6 Flash",
-     "family": "gemini-flash",
-     "canonical": "google/gemini-3.6-flash",
-     "release_date": "2026-07-21",
-     "context": 1048576,
-     "max_output": 65536,
-     "price_input": 1.5e-06,
-     "price_output": 7.5e-06,
-     "type": null,
-     "status": null,
-     "temperature": true,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "gemini-3.1-pro-preview": {
-     "name": "Gemini 3.1 Pro Preview",
-     "family": "gemini-pro",
-     "canonical": null,
-     "release_date": "2026-02-19",
-     "context": 1048576,
-     "max_output": 65536,
-     "price_input": 2e-06,
-     "price_output": 1.2e-05,
-     "type": null,
-     "status": "beta",
-     "temperature": true,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "lyria-3-pro-preview": {
-     "name": "Lyria 3 Pro Preview",
-     "family": "lyria-pro",
-     "canonical": "google/lyria-3-pro-preview",
-     "release_date": "2026-03-25",
-     "context": 131072,
-     "max_output": 65536,
-     "price_input": null,
-     "price_output": null,
-     "type": null,
-     "status": "beta",
-     "temperature": true,
-     "open_weights": false,
-     "output": [
-      "text",
-      "audio"
-     ]
-    },
-    "gemini-3-flash-preview": {
-     "name": "Gemini 3 Flash Preview",
-     "family": "gemini-flash",
-     "canonical": null,
-     "release_date": "2025-12-17",
-     "context": 1048576,
-     "max_output": 65536,
-     "price_input": 5e-07,
-     "price_output": 3e-06,
-     "type": null,
-     "status": "beta",
-     "temperature": true,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "gemini-2.5-pro": {
-     "name": "Gemini 2.5 Pro",
-     "family": "gemini-pro",
-     "canonical": "google/gemini-2.5-pro",
-     "release_date": "2025-06-17",
-     "context": 1048576,
-     "max_output": 65536,
-     "price_input": 1.5e-06,
-     "price_output": 7.5e-06,
-     "type": null,
-     "status": "deprecated",
-     "temperature": true,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
     "deep-research-max-preview-04-2026": {
-     "name": "Deep Research Max Preview (Apr-21-2026)",
-     "family": "gemini-deep-research-max",
      "canonical": "google/deep-research-max-preview-04-2026",
-     "release_date": "2026-04-21",
      "context": 1048576,
+     "family": "gemini-deep-research-max",
      "max_output": 65536,
-     "price_input": 2e-06,
-     "price_output": 1.2e-05,
-     "type": null,
-     "status": "beta",
-     "temperature": true,
+     "name": "Deep Research Max Preview (Apr-21-2026)",
      "open_weights": false,
      "output": [
       "text",
       "image"
-     ]
-    },
-    "gemini-embedding-001": {
-     "name": "Gemini Embedding 001",
-     "family": "gemini-embedding",
-     "canonical": null,
-     "release_date": "2025-07-14",
-     "context": 2048,
-     "max_output": 1,
-     "price_input": 1.5e-07,
-     "price_output": 0.0,
-     "type": "embedding",
-     "status": null,
-     "temperature": false,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "gemini-pro-latest": {
-     "name": "Gemini Pro Latest",
-     "family": "gemini-pro",
-     "canonical": "google/gemini-3.1-pro-preview",
-     "release_date": "2026-02-19",
-     "context": 1048576,
-     "max_output": 65536,
+     ],
      "price_input": 2e-06,
      "price_output": 1.2e-05,
-     "type": null,
-     "status": null,
-     "temperature": true,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "gemini-3.1-flash-tts-preview": {
-     "name": "Gemini 3.1 Flash TTS Preview",
-     "family": "gemini-tts-flash",
-     "canonical": "google/gemini-3.1-flash-tts-preview",
-     "release_date": "2026-04-15",
-     "context": 8192,
-     "max_output": 16384,
-     "price_input": 1e-06,
-     "price_output": 2e-05,
-     "type": "speech",
+     "release_date": "2026-04-21",
      "status": "beta",
      "temperature": true,
-     "open_weights": false,
-     "output": [
-      "audio"
-     ]
+     "type": null
     },
-    "gemini-4-carbon": {
-     "name": "Gemini 4 Carbon",
-     "family": "gemini",
-     "canonical": "google/gemini-4-carbon",
-     "release_date": "2026-11-10",
+    "deep-research-preview-04-2026": {
+     "canonical": "google/deep-research-preview-04-2026",
      "context": 1048576,
+     "family": "gemini-deep-research",
      "max_output": 65536,
-     "price_input": 4e-06,
-     "price_output": 2e-05,
-     "type": null,
-     "status": null,
-     "temperature": true,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "gemini-3.1-flash-live-preview": {
-     "name": "Gemini 3.1 Flash Live Preview",
-     "family": "gemini-live",
-     "canonical": "google/gemini-3.1-flash-live-preview",
-     "release_date": "2026-03-26",
-     "context": 131072,
-     "max_output": 65536,
-     "price_input": 7.5e-07,
-     "price_output": 4.5e-06,
-     "type": "realtime",
-     "status": "beta",
-     "temperature": true,
+     "name": "Deep Research Preview (Apr-21-2026)",
      "open_weights": false,
      "output": [
       "text",
-      "audio"
-     ]
-    },
-    "gemini-flash-lite-latest": {
-     "name": "Gemini Flash-Lite Latest",
-     "family": "gemini-flash-lite",
-     "canonical": null,
-     "release_date": "2026-07-21",
-     "context": 1048576,
-     "max_output": 65536,
-     "price_input": 3e-07,
-     "price_output": 2.5e-06,
-     "type": null,
-     "status": null,
+      "image"
+     ],
+     "price_input": 2e-06,
+     "price_output": 1.2e-05,
+     "release_date": "2026-04-21",
+     "status": "beta",
      "temperature": true,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "gemini-helium": {
-     "name": "Gemini Helium",
-     "family": "gemini",
-     "canonical": "google/gemini-helium",
-     "release_date": "2026-12-18",
-     "context": 1048576,
-     "max_output": 65536,
-     "price_input": 1.5e-06,
-     "price_output": 7.5e-06,
-     "type": null,
-     "status": null,
-     "temperature": true,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "gemma-4-31b-it": {
-     "name": "Gemma 4 31B IT",
-     "family": "gemma",
-     "canonical": null,
-     "release_date": "2026-04-02",
-     "context": 262144,
-     "max_output": 32768,
-     "price_input": 0.0,
-     "price_output": 0.0,
-     "type": null,
-     "status": null,
-     "temperature": true,
-     "open_weights": true,
-     "output": [
-      "text"
-     ]
+     "type": null
     },
     "gemini-2.5-flash": {
-     "name": "Gemini 2.5 Flash",
-     "family": "gemini-flash",
      "canonical": "google/gemini-2.5-flash",
-     "release_date": "2025-06-17",
      "context": 1048576,
+     "family": "gemini-flash",
      "max_output": 65536,
+     "name": "Gemini 2.5 Flash",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
      "price_input": 3e-07,
      "price_output": 2.5e-06,
-     "type": null,
+     "release_date": "2025-06-17",
      "status": "deprecated",
      "temperature": true,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "gemini-3.8-flash": {
-     "name": "Gemini 3.8 Flash",
-     "family": "gemini-flash",
-     "canonical": "google/gemini-3.8-flash",
-     "release_date": "2026-09-02",
-     "context": 1048576,
-     "max_output": 65536,
-     "price_input": 1.5e-06,
-     "price_output": 7.5e-06,
-     "type": null,
-     "status": null,
-     "temperature": true,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "gemini-3.1-flash-image": {
-     "name": "Nano Banana 2",
-     "family": "nano-banana",
-     "canonical": "google/gemini-3.1-flash-image",
-     "release_date": "2026-05-28",
-     "context": 131072,
-     "max_output": 32768,
-     "price_input": 5e-07,
-     "price_output": 3e-06,
-     "type": "image",
-     "status": "deprecated",
-     "temperature": true,
-     "open_weights": false,
-     "output": [
-      "text",
-      "image"
-     ]
-    },
-    "gemini-4-hydrogen": {
-     "name": "Gemini 4 Hydrogen",
-     "family": "gemini",
-     "canonical": "google/gemini-4-hydrogen",
-     "release_date": "2026-11-12",
-     "context": 1048576,
-     "max_output": 65536,
-     "price_input": 1.5e-06,
-     "price_output": 7.5e-06,
-     "type": null,
-     "status": null,
-     "temperature": true,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "gemini-3.5-flash": {
-     "name": "Gemini 3.5 Flash",
-     "family": "gemini-flash",
-     "canonical": null,
-     "release_date": "2026-05-19",
-     "context": 1048576,
-     "max_output": 65536,
-     "price_input": 1.5e-06,
-     "price_output": 7.5e-06,
-     "type": null,
-     "status": "deprecated",
-     "temperature": true,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "gemini-3.1-pro-preview-customtools": {
-     "name": "Gemini 3.1 Pro Preview Custom Tools",
-     "family": "gemini-pro",
-     "canonical": null,
-     "release_date": "2026-02-19",
-     "context": 1048576,
-     "max_output": 65536,
-     "price_input": 2e-06,
-     "price_output": 1.2e-05,
-     "type": null,
-     "status": "beta",
-     "temperature": true,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
+     "type": null
     },
     "gemini-2.5-flash-image": {
-     "name": "Nano Banana",
-     "family": "nano-banana",
      "canonical": "google/gemini-2.5-flash-image",
-     "release_date": "2025-10-02",
      "context": 65536,
+     "family": "nano-banana",
      "max_output": 32768,
-     "price_input": 3e-07,
-     "price_output": 2.5e-06,
-     "type": "image",
-     "status": "deprecated",
-     "temperature": true,
+     "name": "Nano Banana",
      "open_weights": false,
      "output": [
       "text",
       "image"
-     ]
+     ],
+     "price_input": 3e-07,
+     "price_output": 2.5e-06,
+     "release_date": "2025-10-02",
+     "status": "deprecated",
+     "temperature": true,
+     "type": "image"
     },
-    "gemini-embedding-2": {
-     "name": "Gemini Embedding 2",
-     "family": "gemini-embedding",
-     "canonical": "google/gemini-embedding-2",
-     "release_date": "2026-04-22",
-     "context": 8192,
-     "max_output": 1,
-     "price_input": 2.0000000000000002e-07,
-     "price_output": 0.0,
-     "type": "embedding",
-     "status": null,
-     "temperature": false,
+    "gemini-2.5-flash-lite": {
+     "canonical": null,
+     "context": 1048576,
+     "family": "gemini-flash-lite",
+     "max_output": 65536,
+     "name": "Gemini 2.5 Flash-Lite",
      "open_weights": false,
      "output": [
       "text"
-     ]
+     ],
+     "price_input": 1.0000000000000001e-07,
+     "price_output": 4.0000000000000003e-07,
+     "release_date": "2025-07-22",
+     "status": null,
+     "temperature": true,
+     "type": null
     },
-    "gemini-3.5-live-translate-preview": {
-     "name": "Gemini 3.5 Live Translate Preview",
-     "family": "gemini-live-translate",
-     "canonical": "google/gemini-3.5-live-translate-preview",
-     "release_date": "2026-06-09",
-     "context": 16384,
+    "gemini-2.5-flash-preview-tts": {
+     "canonical": null,
+     "context": 8192,
+     "family": "gemini-tts-flash",
      "max_output": 16384,
-     "price_input": 3.5e-06,
-     "price_output": 2.1e-05,
-     "type": "realtime",
+     "name": "Gemini 2.5 Flash Preview TTS",
+     "open_weights": false,
+     "output": [
+      "audio"
+     ],
+     "price_input": 5e-07,
+     "price_output": 1e-05,
+     "release_date": "2025-05-20",
      "status": "beta",
      "temperature": true,
+     "type": "speech"
+    },
+    "gemini-2.5-pro": {
+     "canonical": "google/gemini-2.5-pro",
+     "context": 1048576,
+     "family": "gemini-pro",
+     "max_output": 65536,
+     "name": "Gemini 2.5 Pro",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 1.5e-06,
+     "price_output": 7.5e-06,
+     "release_date": "2025-06-17",
+     "status": "deprecated",
+     "temperature": true,
+     "type": null
+    },
+    "gemini-2.5-pro-preview-tts": {
+     "canonical": null,
+     "context": 8192,
+     "family": "gemini-tts-pro",
+     "max_output": 16384,
+     "name": "Gemini 2.5 Pro Preview TTS",
+     "open_weights": false,
+     "output": [
+      "audio"
+     ],
+     "price_input": 1e-06,
+     "price_output": 2e-05,
+     "release_date": "2025-05-20",
+     "status": "beta",
+     "temperature": true,
+     "type": "speech"
+    },
+    "gemini-3-flash-preview": {
+     "canonical": null,
+     "context": 1048576,
+     "family": "gemini-flash",
+     "max_output": 65536,
+     "name": "Gemini 3 Flash Preview",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 5e-07,
+     "price_output": 3e-06,
+     "release_date": "2025-12-17",
+     "status": "beta",
+     "temperature": true,
+     "type": null
+    },
+    "gemini-3-pro-image": {
+     "canonical": "google/gemini-3-pro-image",
+     "context": 65536,
+     "family": "nano-banana-pro",
+     "max_output": 32768,
+     "name": "Nano Banana Pro",
+     "open_weights": false,
+     "output": [
+      "text",
+      "image"
+     ],
+     "price_input": 2e-06,
+     "price_output": 1.2e-05,
+     "release_date": "2026-05-28",
+     "status": null,
+     "temperature": true,
+     "type": "image"
+    },
+    "gemini-3.1-flash-image": {
+     "canonical": "google/gemini-3.1-flash-image",
+     "context": 131072,
+     "family": "nano-banana",
+     "max_output": 32768,
+     "name": "Nano Banana 2",
+     "open_weights": false,
+     "output": [
+      "text",
+      "image"
+     ],
+     "price_input": 5e-07,
+     "price_output": 3e-06,
+     "release_date": "2026-05-28",
+     "status": "deprecated",
+     "temperature": true,
+     "type": "image"
+    },
+    "gemini-3.1-flash-lite": {
+     "canonical": null,
+     "context": 1048576,
+     "family": "gemini-flash-lite",
+     "max_output": 65536,
+     "name": "Gemini 3.1 Flash Lite",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 2.5e-07,
+     "price_output": 1.5e-06,
+     "release_date": "2026-05-07",
+     "status": null,
+     "temperature": true,
+     "type": null
+    },
+    "gemini-3.1-flash-lite-image": {
+     "canonical": "google/gemini-3.1-flash-lite-image",
+     "context": 65536,
+     "family": "nano-banana-lite",
+     "max_output": 4096,
+     "name": "Nano Banana 2 Lite",
+     "open_weights": false,
+     "output": [
+      "text",
+      "image"
+     ],
+     "price_input": 2.5e-07,
+     "price_output": 1.5e-06,
+     "release_date": "2026-06-30",
+     "status": null,
+     "temperature": true,
+     "type": "image"
+    },
+    "gemini-3.1-flash-live-preview": {
+     "canonical": "google/gemini-3.1-flash-live-preview",
+     "context": 131072,
+     "family": "gemini-live",
+     "max_output": 65536,
+     "name": "Gemini 3.1 Flash Live Preview",
+     "open_weights": false,
+     "output": [
+      "text",
+      "audio"
+     ],
+     "price_input": 7.5e-07,
+     "price_output": 4.5e-06,
+     "release_date": "2026-03-26",
+     "status": "beta",
+     "temperature": true,
+     "type": "realtime"
+    },
+    "gemini-3.1-flash-tts-preview": {
+     "canonical": "google/gemini-3.1-flash-tts-preview",
+     "context": 8192,
+     "family": "gemini-tts-flash",
+     "max_output": 16384,
+     "name": "Gemini 3.1 Flash TTS Preview",
+     "open_weights": false,
+     "output": [
+      "audio"
+     ],
+     "price_input": 1e-06,
+     "price_output": 2e-05,
+     "release_date": "2026-04-15",
+     "status": "beta",
+     "temperature": true,
+     "type": "speech"
+    },
+    "gemini-3.1-pro-preview": {
+     "canonical": null,
+     "context": 1048576,
+     "family": "gemini-pro",
+     "max_output": 65536,
+     "name": "Gemini 3.1 Pro Preview",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 2e-06,
+     "price_output": 1.2e-05,
+     "release_date": "2026-02-19",
+     "status": "beta",
+     "temperature": true,
+     "type": null
+    },
+    "gemini-3.1-pro-preview-customtools": {
+     "canonical": null,
+     "context": 1048576,
+     "family": "gemini-pro",
+     "max_output": 65536,
+     "name": "Gemini 3.1 Pro Preview Custom Tools",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 2e-06,
+     "price_output": 1.2e-05,
+     "release_date": "2026-02-19",
+     "status": "beta",
+     "temperature": true,
+     "type": null
+    },
+    "gemini-3.5-flash": {
+     "canonical": null,
+     "context": 1048576,
+     "family": "gemini-flash",
+     "max_output": 65536,
+     "name": "Gemini 3.5 Flash",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 1.5e-06,
+     "price_output": 7.5e-06,
+     "release_date": "2026-05-19",
+     "status": "deprecated",
+     "temperature": true,
+     "type": null
+    },
+    "gemini-3.5-flash-lite": {
+     "canonical": "google/gemini-3.5-flash-lite",
+     "context": 1048576,
+     "family": "gemini-flash-lite",
+     "max_output": 65536,
+     "name": "Gemini 3.5 Flash Lite",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 3e-07,
+     "price_output": 2.5e-06,
+     "release_date": "2026-07-21",
+     "status": null,
+     "temperature": true,
+     "type": null
+    },
+    "gemini-3.5-live-translate-preview": {
+     "canonical": "google/gemini-3.5-live-translate-preview",
+     "context": 16384,
+     "family": "gemini-live-translate",
+     "max_output": 16384,
+     "name": "Gemini 3.5 Live Translate Preview",
      "open_weights": false,
      "output": [
       "audio",
       "text"
-     ]
+     ],
+     "price_input": 3.5e-06,
+     "price_output": 2.1e-05,
+     "release_date": "2026-06-09",
+     "status": "beta",
+     "temperature": true,
+     "type": "realtime"
     },
-    "gemini-flash-latest": {
-     "name": "Gemini Flash Latest",
-     "family": "gemini-flash",
-     "canonical": null,
-     "release_date": "2026-09-02",
+    "gemini-3.6-flash": {
+     "canonical": "google/gemini-3.6-flash",
      "context": 1048576,
+     "family": "gemini-flash",
      "max_output": 65536,
+     "name": "Gemini 3.6 Flash",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
      "price_input": 1.5e-06,
      "price_output": 7.5e-06,
-     "type": null,
-     "status": null,
-     "temperature": true,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "gemini-2.5-pro-preview-tts": {
-     "name": "Gemini 2.5 Pro Preview TTS",
-     "family": "gemini-tts-pro",
-     "canonical": null,
-     "release_date": "2025-05-20",
-     "context": 8192,
-     "max_output": 16384,
-     "price_input": 1e-06,
-     "price_output": 2e-05,
-     "type": "speech",
-     "status": "beta",
-     "temperature": true,
-     "open_weights": false,
-     "output": [
-      "audio"
-     ]
-    },
-    "gemini-2.5-flash-preview-tts": {
-     "name": "Gemini 2.5 Flash Preview TTS",
-     "family": "gemini-tts-flash",
-     "canonical": null,
-     "release_date": "2025-05-20",
-     "context": 8192,
-     "max_output": 16384,
-     "price_input": 5e-07,
-     "price_output": 1e-05,
-     "type": "speech",
-     "status": "beta",
-     "temperature": true,
-     "open_weights": false,
-     "output": [
-      "audio"
-     ]
-    },
-    "deep-research-preview-04-2026": {
-     "name": "Deep Research Preview (Apr-21-2026)",
-     "family": "gemini-deep-research",
-     "canonical": "google/deep-research-preview-04-2026",
-     "release_date": "2026-04-21",
-     "context": 1048576,
-     "max_output": 65536,
-     "price_input": 2e-06,
-     "price_output": 1.2e-05,
-     "type": null,
-     "status": "beta",
-     "temperature": true,
-     "open_weights": false,
-     "output": [
-      "text",
-      "image"
-     ]
-    },
-    "gemini-2.5-flash-lite": {
-     "name": "Gemini 2.5 Flash-Lite",
-     "family": "gemini-flash-lite",
-     "canonical": null,
-     "release_date": "2025-07-22",
-     "context": 1048576,
-     "max_output": 65536,
-     "price_input": 1.0000000000000001e-07,
-     "price_output": 4.0000000000000003e-07,
-     "type": null,
-     "status": null,
-     "temperature": true,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "gemini-3.5-flash-lite": {
-     "name": "Gemini 3.5 Flash Lite",
-     "family": "gemini-flash-lite",
-     "canonical": "google/gemini-3.5-flash-lite",
      "release_date": "2026-07-21",
-     "context": 1048576,
-     "max_output": 65536,
-     "price_input": 3e-07,
-     "price_output": 2.5e-06,
-     "type": null,
      "status": null,
      "temperature": true,
+     "type": null
+    },
+    "gemini-3.7-flash": {
+     "canonical": "google/gemini-3.7-flash",
+     "context": 1048576,
+     "family": "gemini-flash",
+     "max_output": 65536,
+     "name": "Gemini 3.7 Flash",
      "open_weights": false,
      "output": [
       "text"
-     ]
-    },
-    "gemini-3-pro-image": {
-     "name": "Nano Banana Pro",
-     "family": "nano-banana-pro",
-     "canonical": "google/gemini-3-pro-image",
-     "release_date": "2026-05-28",
-     "context": 65536,
-     "max_output": 32768,
-     "price_input": 2e-06,
-     "price_output": 1.2e-05,
-     "type": "image",
-     "status": null,
+     ],
+     "price_input": 1.5e-06,
+     "price_output": 7.5e-06,
+     "release_date": "2026-08-13",
+     "status": "deprecated",
      "temperature": true,
+     "type": null
+    },
+    "gemini-3.8-flash": {
+     "canonical": "google/gemini-3.8-flash",
+     "context": 1048576,
+     "family": "gemini-flash",
+     "max_output": 65536,
+     "name": "Gemini 3.8 Flash",
      "open_weights": false,
      "output": [
-      "text",
-      "image"
-     ]
+      "text"
+     ],
+     "price_input": 1.5e-06,
+     "price_output": 7.5e-06,
+     "release_date": "2026-09-02",
+     "status": null,
+     "temperature": true,
+     "type": null
     },
     "gemini-4-argon": {
-     "name": "Gemini 4 Argon",
-     "family": "gemini",
      "canonical": "google/gemini-4-argon",
-     "release_date": "2026-10-13",
      "context": 1048576,
+     "family": "gemini",
      "max_output": 65536,
+     "name": "Gemini 4 Argon",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
      "price_input": 4e-06,
      "price_output": 2e-05,
-     "type": null,
+     "release_date": "2026-10-13",
      "status": "deprecated",
      "temperature": true,
+     "type": null
+    },
+    "gemini-4-carbon": {
+     "canonical": "google/gemini-4-carbon",
+     "context": 1048576,
+     "family": "gemini",
+     "max_output": 65536,
+     "name": "Gemini 4 Carbon",
      "open_weights": false,
      "output": [
       "text"
-     ]
-    }
-   }
-  },
-  "xai": {
-   "name": "SpaceXSI",
-   "env": [
-    "XAI_API_KEY"
-   ],
-   "api": null,
-   "openai_compatible": false,
-   "models": {
-    "grok-4.7": {
-     "name": "Grok 4.7",
-     "family": "grok",
-     "canonical": "xai/grok-4.7",
-     "release_date": "2026-09-21",
-     "context": 500000,
-     "max_output": 500000,
-     "price_input": 2e-06,
-     "price_output": 6e-06,
-     "type": null,
-     "status": null,
-     "temperature": true,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "grok-imagine-video-1.5-lite": {
-     "name": "Grok Imagine Video 1.5 Lite",
-     "family": "grok-imagine-video-lite",
-     "canonical": "xai/grok-imagine-video-1.5-lite",
-     "release_date": "2026-10-01",
-     "context": 1024,
-     "max_output": null,
-     "price_input": null,
-     "price_output": null,
-     "type": "video",
-     "status": null,
-     "temperature": false,
-     "open_weights": false,
-     "output": [
-      "video"
-     ]
-    },
-    "grok-4.20-multi-agent-0309": {
-     "name": "Grok 4.20 Multi-Agent",
-     "family": "grok",
-     "canonical": null,
-     "release_date": "2026-03-09",
-     "context": 1000000,
-     "max_output": 30000,
-     "price_input": 1.25e-06,
-     "price_output": 2.5e-06,
-     "type": null,
-     "status": "beta",
-     "temperature": true,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "grok-imagine-video-1.5": {
-     "name": "Grok Imagine Video 1.5",
-     "family": "grok-imagine-video",
-     "canonical": "xai/grok-imagine-video-1.5",
-     "release_date": "2026-05-30",
-     "context": 1024,
-     "max_output": null,
-     "price_input": null,
-     "price_output": null,
-     "type": "video",
-     "status": null,
-     "temperature": false,
-     "open_weights": false,
-     "output": [
-      "video"
-     ]
-    },
-    "grok-4.3": {
-     "name": "Grok 4.3",
-     "family": "grok",
-     "canonical": null,
-     "release_date": "2026-04-17",
-     "context": 1000000,
-     "max_output": 30000,
-     "price_input": 1.25e-06,
-     "price_output": 2.5e-06,
-     "type": null,
-     "status": null,
-     "temperature": true,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "grok-4.20-0309-reasoning": {
-     "name": "Grok 4.20 (Reasoning)",
-     "family": "grok",
-     "canonical": null,
-     "release_date": "2026-03-09",
-     "context": 1000000,
-     "max_output": 30000,
-     "price_input": 1.25e-06,
-     "price_output": 2.5e-06,
-     "type": null,
-     "status": null,
-     "temperature": true,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "grok-4.6": {
-     "name": "Grok 4.6",
-     "family": "grok",
-     "canonical": "xai/grok-4.6",
-     "release_date": "2026-08-12",
-     "context": 500000,
-     "max_output": 500000,
-     "price_input": 2e-06,
-     "price_output": 6e-06,
-     "type": null,
-     "status": null,
-     "temperature": true,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "grok-4.20-0309-non-reasoning": {
-     "name": "Grok 4.20 (Non-Reasoning)",
-     "family": "grok",
-     "canonical": null,
-     "release_date": "2026-03-09",
-     "context": 1000000,
-     "max_output": 30000,
-     "price_input": 1.25e-06,
-     "price_output": 2.5e-06,
-     "type": null,
-     "status": null,
-     "temperature": true,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "grok-imagine-image": {
-     "name": "Grok Imagine Image",
-     "family": "grok-imagine-image",
-     "canonical": "xai/grok-imagine-image",
-     "release_date": "2026-01-28",
-     "context": 16000,
-     "max_output": null,
-     "price_input": null,
-     "price_output": null,
-     "type": "image",
-     "status": null,
-     "temperature": false,
-     "open_weights": false,
-     "output": [
-      "image"
-     ]
-    },
-    "grok-4.5": {
-     "name": "Grok 4.5",
-     "family": "grok",
-     "canonical": "xai/grok-4.5",
-     "release_date": "2026-07-08",
-     "context": 500000,
-     "max_output": 500000,
-     "price_input": 2e-06,
-     "price_output": 6e-06,
-     "type": null,
-     "status": null,
-     "temperature": true,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "grok-imagine-video": {
-     "name": "Grok Imagine Video",
-     "family": "grok-imagine-video",
-     "canonical": "xai/grok-imagine-video",
-     "release_date": "2026-01-28",
-     "context": null,
-     "max_output": null,
-     "price_input": null,
-     "price_output": null,
-     "type": "video",
-     "status": null,
-     "temperature": false,
-     "open_weights": false,
-     "output": [
-      "video"
-     ]
-    }
-   }
-  },
-  "anthropic": {
-   "name": "Anthropic",
-   "env": [
-    "ANTHROPIC_API_KEY"
-   ],
-   "api": null,
-   "openai_compatible": false,
-   "models": {
-    "claude-opus-5-6": {
-     "name": "Claude Opus 5.6",
-     "family": "claude-opus",
-     "canonical": "anthropic/claude-opus-5-6",
-     "release_date": "2026-12-21",
-     "context": 1000000,
-     "max_output": 128000,
+     ],
      "price_input": 4e-06,
      "price_output": 2e-05,
-     "type": null,
+     "release_date": "2026-11-10",
      "status": null,
-     "temperature": false,
+     "temperature": true,
+     "type": null
+    },
+    "gemini-4-hydrogen": {
+     "canonical": "google/gemini-4-hydrogen",
+     "context": 1048576,
+     "family": "gemini",
+     "max_output": 65536,
+     "name": "Gemini 4 Hydrogen",
      "open_weights": false,
      "output": [
       "text"
-     ]
+     ],
+     "price_input": 1.5e-06,
+     "price_output": 7.5e-06,
+     "release_date": "2026-11-12",
+     "status": null,
+     "temperature": true,
+     "type": null
     },
-    "claude-sonnet-4-6": {
-     "name": "Claude Sonnet 4.6",
-     "family": "claude-sonnet",
-     "canonical": null,
-     "release_date": "2026-02-17",
-     "context": 1000000,
-     "max_output": 128000,
+    "gemini-4-neon": {
+     "canonical": "google/gemini-4-neon",
+     "context": 1048576,
+     "family": "gemini",
+     "max_output": 65536,
+     "name": "Gemini 4 Neon",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
      "price_input": 3e-06,
      "price_output": 1.5e-05,
-     "type": null,
+     "release_date": "2026-11-18",
      "status": null,
      "temperature": true,
+     "type": null
+    },
+    "gemini-embedding-001": {
+     "canonical": null,
+     "context": 2048,
+     "family": "gemini-embedding",
+     "max_output": 1,
+     "name": "Gemini Embedding 001",
      "open_weights": false,
      "output": [
       "text"
-     ]
+     ],
+     "price_input": 1.5e-07,
+     "price_output": 0.0,
+     "release_date": "2025-07-14",
+     "status": null,
+     "temperature": false,
+     "type": "embedding"
     },
-    "claude-sonnet-5": {
-     "name": "Claude Sonnet 5",
-     "family": "claude-sonnet",
+    "gemini-embedding-2": {
+     "canonical": "google/gemini-embedding-2",
+     "context": 8192,
+     "family": "gemini-embedding",
+     "max_output": 1,
+     "name": "Gemini Embedding 2",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 2.0000000000000002e-07,
+     "price_output": 0.0,
+     "release_date": "2026-04-22",
+     "status": null,
+     "temperature": false,
+     "type": "embedding"
+    },
+    "gemini-flash-latest": {
      "canonical": null,
-     "release_date": "2026-06-29",
-     "context": 1000000,
-     "max_output": 128000,
+     "context": 1048576,
+     "family": "gemini-flash",
+     "max_output": 65536,
+     "name": "Gemini Flash Latest",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 1.5e-06,
+     "price_output": 7.5e-06,
+     "release_date": "2026-09-02",
+     "status": null,
+     "temperature": true,
+     "type": null
+    },
+    "gemini-flash-lite-latest": {
+     "canonical": null,
+     "context": 1048576,
+     "family": "gemini-flash-lite",
+     "max_output": 65536,
+     "name": "Gemini Flash-Lite Latest",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 3e-07,
+     "price_output": 2.5e-06,
+     "release_date": "2026-07-21",
+     "status": null,
+     "temperature": true,
+     "type": null
+    },
+    "gemini-helium": {
+     "canonical": "google/gemini-helium",
+     "context": 1048576,
+     "family": "gemini",
+     "max_output": 65536,
+     "name": "Gemini Helium",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 1.5e-06,
+     "price_output": 7.5e-06,
+     "release_date": "2026-12-18",
+     "status": null,
+     "temperature": true,
+     "type": null
+    },
+    "gemini-pro-latest": {
+     "canonical": "google/gemini-3.1-pro-preview",
+     "context": 1048576,
+     "family": "gemini-pro",
+     "max_output": 65536,
+     "name": "Gemini Pro Latest",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
      "price_input": 2e-06,
-     "price_output": 1e-05,
-     "type": null,
-     "status": null,
-     "temperature": false,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "claude-opus-4-8": {
-     "name": "Claude Opus 4.8",
-     "family": "claude-opus",
-     "canonical": null,
-     "release_date": "2026-05-28",
-     "context": 1000000,
-     "max_output": 128000,
-     "price_input": 5e-06,
-     "price_output": 2.5e-05,
-     "type": null,
-     "status": null,
-     "temperature": false,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "claude-sonnet-5-6": {
-     "name": "Claude Sonnet 5.6",
-     "family": "claude-sonnet",
-     "canonical": "anthropic/claude-sonnet-5-6",
-     "release_date": "2026-12-21",
-     "context": 1000000,
-     "max_output": 128000,
-     "price_input": 2e-06,
-     "price_output": 1e-05,
-     "type": null,
-     "status": null,
-     "temperature": false,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "claude-opus-5-5": {
-     "name": "Claude Opus 5.5",
-     "family": "claude-opus",
-     "canonical": "anthropic/claude-opus-5-5",
-     "release_date": "2026-09-22",
-     "context": 1000000,
-     "max_output": 128000,
-     "price_input": 4e-06,
-     "price_output": 2e-05,
-     "type": null,
-     "status": null,
-     "temperature": false,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "claude-sonnet-5-5": {
-     "name": "Claude Sonnet 5.5",
-     "family": "claude-sonnet",
-     "canonical": "anthropic/claude-sonnet-5-5",
-     "release_date": "2026-09-28",
-     "context": 1000000,
-     "max_output": 128000,
-     "price_input": 2e-06,
-     "price_output": 1e-05,
-     "type": null,
-     "status": null,
-     "temperature": false,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "claude-fable-5-1": {
-     "name": "Claude Fable 5.1",
-     "family": "claude-fable",
-     "canonical": "anthropic/claude-fable-5-1",
-     "release_date": "2026-09-01",
-     "context": 1000000,
-     "max_output": 128000,
-     "price_input": 1e-05,
-     "price_output": 5e-05,
-     "type": null,
-     "status": null,
-     "temperature": false,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "claude-haiku-4-5-20251001": {
-     "name": "Claude Haiku 4.5",
-     "family": "claude-haiku",
-     "canonical": null,
-     "release_date": "2025-10-15",
-     "context": 200000,
-     "max_output": 64000,
-     "price_input": 1e-06,
-     "price_output": 5e-06,
-     "type": null,
+     "price_output": 1.2e-05,
+     "release_date": "2026-02-19",
      "status": null,
      "temperature": true,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
+     "type": null
     },
-    "claude-opus-4-7": {
-     "name": "Claude Opus 4.7",
-     "family": "claude-opus",
+    "gemma-4-26b-a4b-it": {
      "canonical": null,
-     "release_date": "2026-04-14",
-     "context": 1000000,
-     "max_output": 128000,
-     "price_input": 5e-06,
-     "price_output": 2.5e-05,
-     "type": null,
-     "status": null,
-     "temperature": false,
-     "open_weights": false,
+     "context": 262144,
+     "family": "gemma",
+     "max_output": 32768,
+     "name": "Gemma 4 26B A4B IT",
+     "open_weights": true,
      "output": [
       "text"
-     ]
-    },
-    "claude-fable-5-2": {
-     "name": "Claude Fable 5.2",
-     "family": "claude-fable",
-     "canonical": "anthropic/claude-fable-5-2",
-     "release_date": "2026-11-09",
-     "context": 1000000,
-     "max_output": 128000,
-     "price_input": 8e-06,
-     "price_output": 4e-05,
-     "type": null,
-     "status": null,
-     "temperature": false,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "claude-haiku-4-5": {
-     "name": "Claude Haiku 4.5 (latest)",
-     "family": "claude-haiku",
-     "canonical": "anthropic/claude-haiku-4-5",
-     "release_date": "2025-10-15",
-     "context": 200000,
-     "max_output": 64000,
-     "price_input": 1e-06,
-     "price_output": 5e-06,
-     "type": null,
+     ],
+     "price_input": 0.0,
+     "price_output": 0.0,
+     "release_date": "2026-04-02",
      "status": null,
      "temperature": true,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
+     "type": null
     },
-    "claude-opus-4-5": {
-     "name": "Claude Opus 4.5 (latest)",
-     "family": "claude-opus",
-     "canonical": "anthropic/claude-opus-4-5",
-     "release_date": "2025-11-24",
-     "context": 200000,
-     "max_output": 64000,
-     "price_input": 5e-06,
-     "price_output": 2.5e-05,
-     "type": null,
-     "status": "deprecated",
-     "temperature": true,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "claude-opus-4-6": {
-     "name": "Claude Opus 4.6",
-     "family": "claude-opus",
+    "gemma-4-31b-it": {
      "canonical": null,
-     "release_date": "2026-02-04",
-     "context": 1000000,
-     "max_output": 128000,
-     "price_input": 5e-06,
-     "price_output": 2.5e-05,
-     "type": null,
+     "context": 262144,
+     "family": "gemma",
+     "max_output": 32768,
+     "name": "Gemma 4 31B IT",
+     "open_weights": true,
+     "output": [
+      "text"
+     ],
+     "price_input": 0.0,
+     "price_output": 0.0,
+     "release_date": "2026-04-02",
      "status": null,
      "temperature": true,
+     "type": null
+    },
+    "lyria-3-clip-preview": {
+     "canonical": "google/lyria-3-clip-preview",
+     "context": 131072,
+     "family": "lyria-clip",
+     "max_output": 65536,
+     "name": "Lyria 3 Clip Preview",
      "open_weights": false,
      "output": [
-      "text"
-     ]
-    },
-    "claude-fable-5": {
-     "name": "Claude Fable 5",
-     "family": "claude-fable",
-     "canonical": null,
-     "release_date": "2026-06-07",
-     "context": 1000000,
-     "max_output": 128000,
-     "price_input": 1e-05,
-     "price_output": 5e-05,
-     "type": null,
-     "status": null,
-     "temperature": false,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "claude-opus-4-5-20251101": {
-     "name": "Claude Opus 4.5",
-     "family": "claude-opus",
-     "canonical": null,
-     "release_date": "2025-11-24",
-     "context": 200000,
-     "max_output": 64000,
-     "price_input": 5e-06,
-     "price_output": 2.5e-05,
-     "type": null,
-     "status": "deprecated",
+      "text",
+      "audio"
+     ],
+     "price_input": null,
+     "price_output": null,
+     "release_date": "2026-03-25",
+     "status": "beta",
      "temperature": true,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
+     "type": null
     },
-    "claude-haiku-5-5": {
-     "name": "Claude Haiku 5.5",
-     "family": "claude-haiku",
-     "canonical": "anthropic/claude-haiku-5-5",
-     "release_date": "2026-10-07",
-     "context": 1000000,
-     "max_output": 128000,
-     "price_input": 1.0000000000000001e-07,
-     "price_output": 5e-07,
-     "type": null,
-     "status": null,
-     "temperature": false,
+    "lyria-3-pro-preview": {
+     "canonical": "google/lyria-3-pro-preview",
+     "context": 131072,
+     "family": "lyria-pro",
+     "max_output": 65536,
+     "name": "Lyria 3 Pro Preview",
      "open_weights": false,
      "output": [
-      "text"
-     ]
-    },
-    "claude-opus-5": {
-     "name": "Claude Opus 5",
-     "family": "claude-opus",
-     "canonical": "anthropic/claude-opus-5",
-     "release_date": "2026-07-24",
-     "context": 1000000,
-     "max_output": 128000,
-     "price_input": 5e-06,
-     "price_output": 2.5e-05,
-     "type": null,
-     "status": null,
-     "temperature": false,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
+      "text",
+      "audio"
+     ],
+     "price_input": null,
+     "price_output": null,
+     "release_date": "2026-03-25",
+     "status": "beta",
+     "temperature": true,
+     "type": null
     }
-   }
+   },
+   "name": "Google",
+   "openai_compatible": false
+  },
+  "groq": {
+   "api": null,
+   "env": [
+    "GROQ_API_KEY"
+   ],
+   "models": {
+    "allam-2-7b": {
+     "canonical": "sdaia/allam-2-7b",
+     "context": 4096,
+     "family": "allam",
+     "max_output": 4096,
+     "name": "ALLaM-2-7b",
+     "open_weights": true,
+     "output": [
+      "text"
+     ],
+     "price_input": 0.0,
+     "price_output": 0.0,
+     "release_date": "2025-01-23",
+     "status": null,
+     "temperature": true,
+     "type": null
+    },
+    "canopylabs/orpheus-arabic-saudi": {
+     "canonical": "canopylabs/orpheus-arabic-saudi",
+     "context": 4000,
+     "family": "orpheus",
+     "max_output": 50000,
+     "name": "Canopy Labs Orpheus Arabic Saudi",
+     "open_weights": false,
+     "output": [
+      "audio"
+     ],
+     "price_input": null,
+     "price_output": null,
+     "release_date": "2025-12-16",
+     "status": "beta",
+     "temperature": false,
+     "type": "speech"
+    },
+    "canopylabs/orpheus-v1-english": {
+     "canonical": "canopylabs/orpheus-v1-english",
+     "context": 4000,
+     "family": "orpheus",
+     "max_output": 50000,
+     "name": "Canopy Labs Orpheus V1 English",
+     "open_weights": false,
+     "output": [
+      "audio"
+     ],
+     "price_input": null,
+     "price_output": null,
+     "release_date": "2025-12-19",
+     "status": "beta",
+     "temperature": false,
+     "type": "speech"
+    },
+    "meta-llama/llama-prompt-guard-2-22m": {
+     "canonical": "meta/llama-prompt-guard-2-22m",
+     "context": 512,
+     "family": "llama-prompt-guard",
+     "max_output": 512,
+     "name": "Llama Prompt Guard 2 22M",
+     "open_weights": true,
+     "output": [
+      "text"
+     ],
+     "price_input": 3e-08,
+     "price_output": 3e-08,
+     "release_date": "2025-04-29",
+     "status": "beta",
+     "temperature": false,
+     "type": null
+    },
+    "meta-llama/llama-prompt-guard-2-86m": {
+     "canonical": "meta/llama-prompt-guard-2-86m",
+     "context": 512,
+     "family": "llama-prompt-guard",
+     "max_output": 512,
+     "name": "Prompt Guard 2 86M",
+     "open_weights": true,
+     "output": [
+      "text"
+     ],
+     "price_input": 4e-08,
+     "price_output": 4e-08,
+     "release_date": "2025-04-29",
+     "status": "beta",
+     "temperature": false,
+     "type": null
+    },
+    "openai/gpt-oss-120b": {
+     "canonical": "openai/gpt-oss-120b",
+     "context": 131072,
+     "family": "gpt-oss",
+     "max_output": 65536,
+     "name": "GPT OSS 120B",
+     "open_weights": true,
+     "output": [
+      "text"
+     ],
+     "price_input": 3.3e-07,
+     "price_output": 7.1e-07,
+     "release_date": "2025-08-05",
+     "status": null,
+     "temperature": true,
+     "type": null
+    },
+    "openai/gpt-oss-20b": {
+     "canonical": "openai/gpt-oss-20b",
+     "context": 131072,
+     "family": "gpt-oss",
+     "max_output": 65536,
+     "name": "GPT OSS 20B",
+     "open_weights": true,
+     "output": [
+      "text"
+     ],
+     "price_input": 1.7000000000000001e-07,
+     "price_output": 3.6e-07,
+     "release_date": "2025-08-05",
+     "status": null,
+     "temperature": true,
+     "type": null
+    },
+    "openai/gpt-oss-safeguard-20b": {
+     "canonical": "openai/gpt-oss-safeguard-20b",
+     "context": 131072,
+     "family": "gpt-oss-safeguard",
+     "max_output": 65536,
+     "name": "Safety GPT OSS 20B",
+     "open_weights": true,
+     "output": [
+      "text"
+     ],
+     "price_input": 1.7000000000000001e-07,
+     "price_output": 3.6e-07,
+     "release_date": "2025-10-29",
+     "status": "beta",
+     "temperature": true,
+     "type": null
+    },
+    "qwen/qwen3.8-27b": {
+     "canonical": "alibaba/qwen3.8-27b",
+     "context": 131072,
+     "family": "qwen",
+     "max_output": 16384,
+     "name": "Qwen3.8 27B",
+     "open_weights": true,
+     "output": [
+      "text"
+     ],
+     "price_input": 8.000000000000001e-07,
+     "price_output": 4e-06,
+     "release_date": "2026-08-14",
+     "status": "beta",
+     "temperature": true,
+     "type": null
+    },
+    "whisper-large-v3": {
+     "canonical": "openai/whisper-large-v3",
+     "context": 448,
+     "family": "whisper",
+     "max_output": 448,
+     "name": "Whisper",
+     "open_weights": true,
+     "output": [
+      "text"
+     ],
+     "price_input": null,
+     "price_output": null,
+     "release_date": "2023-11-06",
+     "status": null,
+     "temperature": true,
+     "type": "transcription"
+    },
+    "whisper-large-v3-turbo": {
+     "canonical": "openai/whisper-large-v3-turbo",
+     "context": 448,
+     "family": "whisper",
+     "max_output": 448,
+     "name": "Whisper Large V3 Turbo",
+     "open_weights": true,
+     "output": [
+      "text"
+     ],
+     "price_input": null,
+     "price_output": null,
+     "release_date": "2024-10-01",
+     "status": null,
+     "temperature": true,
+     "type": "transcription"
+    }
+   },
+   "name": "Groq",
+   "openai_compatible": false
+  },
+  "mistral": {
+   "api": null,
+   "env": [
+    "MISTRAL_API_KEY"
+   ],
+   "models": {
+    "codestral-2508": {
+     "canonical": "mistral/codestral-2508",
+     "context": 256000,
+     "family": "codestral",
+     "max_output": 8192,
+     "name": "Codestral 25.08",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 3e-07,
+     "price_output": 9.000000000000001e-07,
+     "release_date": "2025-07-30",
+     "status": "deprecated",
+     "temperature": true,
+     "type": null
+    },
+    "codestral-latest": {
+     "canonical": null,
+     "context": 256000,
+     "family": "codestral",
+     "max_output": 4096,
+     "name": "Codestral (latest)",
+     "open_weights": true,
+     "output": [
+      "text"
+     ],
+     "price_input": 3e-07,
+     "price_output": 9.000000000000001e-07,
+     "release_date": "2024-05-29",
+     "status": "deprecated",
+     "temperature": true,
+     "type": null
+    },
+    "deepseek-v4-1-flash-1017": {
+     "canonical": "deepseek/deepseek-v4.1-flash-1017",
+     "context": 1048576,
+     "family": "deepseek-flash",
+     "max_output": 128000,
+     "name": "DeepSeek V4.1 Flash 1017",
+     "open_weights": true,
+     "output": [
+      "text"
+     ],
+     "price_input": 3e-07,
+     "price_output": 1.2e-06,
+     "release_date": "2026-10-17",
+     "status": "beta",
+     "temperature": true,
+     "type": null
+    },
+    "magistral-medium-latest": {
+     "canonical": null,
+     "context": 262144,
+     "family": "magistral-medium",
+     "max_output": 262144,
+     "name": "Magistral Medium (latest)",
+     "open_weights": true,
+     "output": [
+      "text"
+     ],
+     "price_input": 1.5e-06,
+     "price_output": 7.5e-06,
+     "release_date": "2026-04-28",
+     "status": "deprecated",
+     "temperature": true,
+     "type": null
+    },
+    "ministral-14b-2512": {
+     "canonical": "mistral/ministral-3-14b-instruct-2512",
+     "context": 262144,
+     "family": "ministral",
+     "max_output": 262144,
+     "name": "Ministral 3 14B",
+     "open_weights": true,
+     "output": [
+      "text"
+     ],
+     "price_input": 2.0000000000000002e-07,
+     "price_output": 2.0000000000000002e-07,
+     "release_date": "2025-12-02",
+     "status": null,
+     "temperature": true,
+     "type": null
+    },
+    "ministral-14b-latest": {
+     "canonical": "mistral/ministral-3-14b-instruct-2512",
+     "context": 262144,
+     "family": "ministral",
+     "max_output": 262144,
+     "name": "Ministral 3 14B (latest)",
+     "open_weights": true,
+     "output": [
+      "text"
+     ],
+     "price_input": 2.0000000000000002e-07,
+     "price_output": 2.0000000000000002e-07,
+     "release_date": "2025-12-02",
+     "status": null,
+     "temperature": true,
+     "type": null
+    },
+    "ministral-3b-2512": {
+     "canonical": "mistral/ministral-3-3b-instruct-2512",
+     "context": 131072,
+     "family": "ministral",
+     "max_output": 131072,
+     "name": "Ministral 3 3B",
+     "open_weights": true,
+     "output": [
+      "text"
+     ],
+     "price_input": 1.0000000000000001e-07,
+     "price_output": 1.0000000000000001e-07,
+     "release_date": "2025-12-02",
+     "status": null,
+     "temperature": true,
+     "type": null
+    },
+    "ministral-3b-latest": {
+     "canonical": "mistral/ministral-3-3b-instruct-2512",
+     "context": 131072,
+     "family": "ministral",
+     "max_output": 131072,
+     "name": "Ministral 3 3B (latest)",
+     "open_weights": true,
+     "output": [
+      "text"
+     ],
+     "price_input": 1.0000000000000001e-07,
+     "price_output": 1.0000000000000001e-07,
+     "release_date": "2025-12-02",
+     "status": null,
+     "temperature": true,
+     "type": null
+    },
+    "ministral-8b-2512": {
+     "canonical": "mistral/ministral-3-8b-instruct-2512",
+     "context": 262144,
+     "family": "ministral",
+     "max_output": 262144,
+     "name": "Ministral 3 8B",
+     "open_weights": true,
+     "output": [
+      "text"
+     ],
+     "price_input": 1.5e-07,
+     "price_output": 1.5e-07,
+     "release_date": "2025-12-02",
+     "status": null,
+     "temperature": true,
+     "type": null
+    },
+    "ministral-8b-latest": {
+     "canonical": "mistral/ministral-3-8b-instruct-2512",
+     "context": 262144,
+     "family": "ministral",
+     "max_output": 262144,
+     "name": "Ministral 3 8B (latest)",
+     "open_weights": true,
+     "output": [
+      "text"
+     ],
+     "price_input": 1.5e-07,
+     "price_output": 1.5e-07,
+     "release_date": "2025-12-02",
+     "status": null,
+     "temperature": true,
+     "type": null
+    },
+    "mistral-5-flash": {
+     "canonical": "mistral/mistral-5-flash",
+     "context": 1048576,
+     "family": "mistral-flash",
+     "max_output": 256000,
+     "name": "Mistral 5 Flash",
+     "open_weights": true,
+     "output": [
+      "text"
+     ],
+     "price_input": 2.1e-07,
+     "price_output": 6e-07,
+     "release_date": "2026-12-17",
+     "status": "beta",
+     "temperature": true,
+     "type": null
+    },
+    "mistral-5-nano": {
+     "canonical": "mistral/mistral-5-nano",
+     "context": 1048576,
+     "family": "mistral-nano",
+     "max_output": 256000,
+     "name": "Mistral 5 Nano",
+     "open_weights": true,
+     "output": [
+      "text"
+     ],
+     "price_input": 1.05e-07,
+     "price_output": 3e-07,
+     "release_date": "2026-12-17",
+     "status": "beta",
+     "temperature": true,
+     "type": null
+    },
+    "mistral-embed": {
+     "canonical": null,
+     "context": 8000,
+     "family": "mistral-embed",
+     "max_output": 3072,
+     "name": "Mistral Embed",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 1.0000000000000001e-07,
+     "price_output": 0.0,
+     "release_date": "2023-12-11",
+     "status": null,
+     "temperature": false,
+     "type": "embedding"
+    },
+    "mistral-large-2512": {
+     "canonical": "mistral/mistral-large-2512",
+     "context": 262144,
+     "family": "mistral-large",
+     "max_output": 262144,
+     "name": "Mistral Large 3",
+     "open_weights": true,
+     "output": [
+      "text"
+     ],
+     "price_input": 5e-07,
+     "price_output": 1.5e-06,
+     "release_date": "2025-12-02",
+     "status": "deprecated",
+     "temperature": true,
+     "type": null
+    },
+    "mistral-large-4": {
+     "canonical": "mistral/mistral-large-4",
+     "context": 1048576,
+     "family": "mistral-large",
+     "max_output": 262144,
+     "name": "Mistral Large 4",
+     "open_weights": true,
+     "output": [
+      "text"
+     ],
+     "price_input": 7e-07,
+     "price_output": 2.1000000000000002e-06,
+     "release_date": "2026-10-05",
+     "status": null,
+     "temperature": true,
+     "type": null
+    },
+    "mistral-large-latest": {
+     "canonical": "mistral/mistral-large-4",
+     "context": 1048576,
+     "family": "mistral-large",
+     "max_output": 262144,
+     "name": "Mistral Large (latest)",
+     "open_weights": true,
+     "output": [
+      "text"
+     ],
+     "price_input": 7e-07,
+     "price_output": 2.1000000000000002e-06,
+     "release_date": "2026-10-05",
+     "status": null,
+     "temperature": true,
+     "type": null
+    },
+    "mistral-medium-2604": {
+     "canonical": null,
+     "context": 262144,
+     "family": "mistral-medium",
+     "max_output": 262144,
+     "name": "Mistral Medium 3.5",
+     "open_weights": true,
+     "output": [
+      "text"
+     ],
+     "price_input": 1.5e-06,
+     "price_output": 7.5e-06,
+     "release_date": "2026-04-28",
+     "status": "deprecated",
+     "temperature": true,
+     "type": null
+    },
+    "mistral-medium-latest": {
+     "canonical": "mistral/mistral-medium-latest",
+     "context": 262144,
+     "family": "mistral-medium",
+     "max_output": 262144,
+     "name": "Mistral Medium (latest)",
+     "open_weights": true,
+     "output": [
+      "text"
+     ],
+     "price_input": 1.5e-06,
+     "price_output": 7.5e-06,
+     "release_date": "2026-04-28",
+     "status": "deprecated",
+     "temperature": true,
+     "type": null
+    },
+    "mistral-small-2603": {
+     "canonical": null,
+     "context": 262144,
+     "family": "mistral-small",
+     "max_output": 256000,
+     "name": "Mistral Small 4",
+     "open_weights": true,
+     "output": [
+      "text"
+     ],
+     "price_input": 1.5e-07,
+     "price_output": 6e-07,
+     "release_date": "2026-03-16",
+     "status": null,
+     "temperature": true,
+     "type": null
+    },
+    "mistral-small-latest": {
+     "canonical": null,
+     "context": 262144,
+     "family": "mistral-small",
+     "max_output": 256000,
+     "name": "Mistral Small (latest)",
+     "open_weights": true,
+     "output": [
+      "text"
+     ],
+     "price_input": 1.5e-07,
+     "price_output": 6e-07,
+     "release_date": "2026-03-16",
+     "status": null,
+     "temperature": true,
+     "type": null
+    },
+    "voxtral-mini-latest": {
+     "canonical": null,
+     "context": null,
+     "family": "voxtral-transcribe",
+     "max_output": null,
+     "name": "Voxtral Mini (latest)",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": null,
+     "price_output": null,
+     "release_date": "2026-02-04",
+     "status": "deprecated",
+     "temperature": false,
+     "type": "transcription"
+    },
+    "voxtral-mini-tts-latest": {
+     "canonical": null,
+     "context": null,
+     "family": "voxtral-tts",
+     "max_output": null,
+     "name": "Voxtral Mini TTS (latest)",
+     "open_weights": true,
+     "output": [
+      "audio"
+     ],
+     "price_input": null,
+     "price_output": null,
+     "release_date": "2026-03-23",
+     "status": "deprecated",
+     "temperature": false,
+     "type": "speech"
+    },
+    "voxtral-small-2507": {
+     "canonical": null,
+     "context": 32768,
+     "family": "voxtral-small",
+     "max_output": 32000,
+     "name": "Voxtral Small",
+     "open_weights": true,
+     "output": [
+      "text"
+     ],
+     "price_input": 1.0000000000000001e-07,
+     "price_output": 3e-07,
+     "release_date": "2025-07-15",
+     "status": null,
+     "temperature": true,
+     "type": null
+    },
+    "voxtral-small-latest": {
+     "canonical": null,
+     "context": 32768,
+     "family": "voxtral-small",
+     "max_output": 32000,
+     "name": "Voxtral Small (latest)",
+     "open_weights": true,
+     "output": [
+      "text"
+     ],
+     "price_input": 1.0000000000000001e-07,
+     "price_output": 3e-07,
+     "release_date": "2025-07-15",
+     "status": null,
+     "temperature": true,
+     "type": null
+    },
+    "zai-glm-5-3": {
+     "canonical": "zhipuai/glm-5.3",
+     "context": 1048576,
+     "family": "glm",
+     "max_output": 131072,
+     "name": "GLM-5.3",
+     "open_weights": true,
+     "output": [
+      "text"
+     ],
+     "price_input": 1.4e-06,
+     "price_output": 4.4e-06,
+     "release_date": "2026-08-14",
+     "status": null,
+     "temperature": true,
+     "type": null
+    },
+    "zai-glm-5-3-flash": {
+     "canonical": "zhipuai/glm-5.3-flash",
+     "context": 1048576,
+     "family": "glm-flash",
+     "max_output": 131072,
+     "name": "GLM-5.3-Flash",
+     "open_weights": true,
+     "output": [
+      "text"
+     ],
+     "price_input": 1.5e-07,
+     "price_output": 5e-07,
+     "release_date": "2026-08-26",
+     "status": null,
+     "temperature": true,
+     "type": null
+    },
+    "zai-glm-5-4": {
+     "canonical": "zhipuai/glm-5.4",
+     "context": 1048576,
+     "family": "glm",
+     "max_output": 128000,
+     "name": "GLM-5.4",
+     "open_weights": true,
+     "output": [
+      "text"
+     ],
+     "price_input": 1.4e-06,
+     "price_output": 4.4e-06,
+     "release_date": "2026-11-23",
+     "status": null,
+     "temperature": true,
+     "type": null
+    }
+   },
+   "name": "Mistral",
+   "openai_compatible": false
   },
   "openai": {
-   "name": "OpenAI",
+   "api": null,
    "env": [
     "OPENAI_API_KEY"
    ],
-   "api": null,
-   "openai_compatible": false,
    "models": {
-    "gpt-5.6-sol": {
-     "name": "GPT-5.6 Sol",
-     "family": "gpt-sol",
-     "canonical": "openai/gpt-5.6-sol",
-     "release_date": "2026-07-09",
-     "context": 1050000,
-     "max_output": 128000,
-     "price_input": 5e-06,
-     "price_output": 3e-05,
-     "type": null,
-     "status": null,
-     "temperature": true,
+    "gpt-4.1": {
+     "canonical": null,
+     "context": 1047576,
+     "family": "gpt",
+     "max_output": 32768,
+     "name": "GPT-4.1",
      "open_weights": false,
      "output": [
       "text"
-     ]
-    },
-    "gpt-5.1": {
-     "name": "GPT-5.1",
-     "family": "gpt",
-     "canonical": null,
-     "release_date": "2025-11-13",
-     "context": 400000,
-     "max_output": 128000,
-     "price_input": 1.25e-06,
-     "price_output": 1e-05,
-     "type": null,
+     ],
+     "price_input": 2e-06,
+     "price_output": 8e-06,
+     "release_date": "2025-04-14",
      "status": "deprecated",
      "temperature": true,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
+     "type": null
     },
-    "text-embedding-3-small": {
-     "name": "text-embedding-3-small",
-     "family": "text-embedding",
+    "gpt-4.1-mini": {
      "canonical": null,
-     "release_date": "2024-01-25",
-     "context": 8191,
-     "max_output": 1536,
-     "price_input": 2e-08,
-     "price_output": 0.0,
-     "type": "embedding",
-     "status": null,
-     "temperature": false,
+     "context": 1047576,
+     "family": "gpt-mini",
+     "max_output": 32768,
+     "name": "GPT-4.1 mini",
      "open_weights": false,
      "output": [
       "text"
-     ]
-    },
-    "gpt-6.2-astra": {
-     "name": "GPT-6.2 Astra",
-     "family": "gpt-astra",
-     "canonical": "openai/gpt-6.2-astra",
-     "release_date": "2026-11-17",
-     "context": 1050000,
-     "max_output": 128000,
-     "price_input": 8e-06,
-     "price_output": 4e-05,
-     "type": null,
-     "status": null,
-     "temperature": false,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "gpt-6-sol": {
-     "name": "GPT-6 Sol",
-     "family": "gpt-sol",
-     "canonical": "openai/gpt-6-sol",
-     "release_date": "2026-09-22",
-     "context": 1050000,
-     "max_output": 128000,
-     "price_input": 2e-06,
-     "price_output": 1e-05,
-     "type": null,
-     "status": null,
-     "temperature": true,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "text-embedding-3-large": {
-     "name": "text-embedding-3-large",
-     "family": "text-embedding",
-     "canonical": null,
-     "release_date": "2024-01-25",
-     "context": 8191,
-     "max_output": 3072,
-     "price_input": 1.3e-07,
-     "price_output": 0.0,
-     "type": "embedding",
-     "status": null,
-     "temperature": false,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "gpt-5.2-pro": {
-     "name": "GPT-5.2 Pro",
-     "family": "gpt-pro",
-     "canonical": null,
-     "release_date": "2025-12-11",
-     "context": 400000,
-     "max_output": 128000,
-     "price_input": 2.1e-05,
-     "price_output": 0.000168,
-     "type": null,
-     "status": null,
-     "temperature": false,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "gpt-5.6-terra": {
-     "name": "GPT-5.6 Terra",
-     "family": "gpt-terra",
-     "canonical": "openai/gpt-5.6-terra",
-     "release_date": "2026-07-09",
-     "context": 1050000,
-     "max_output": 128000,
-     "price_input": 2e-06,
-     "price_output": 1.2e-05,
-     "type": null,
-     "status": null,
-     "temperature": true,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "gpt-6.1-terra": {
-     "name": "GPT-6.1 Terra",
-     "family": "gpt-terra",
-     "canonical": "openai/gpt-6.1-terra",
-     "release_date": "2026-10-26",
-     "context": 1050000,
-     "max_output": 128000,
-     "price_input": 1e-06,
-     "price_output": 5e-06,
-     "type": null,
-     "status": null,
-     "temperature": true,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "gpt-5.6-luna": {
-     "name": "GPT-5.6 Luna",
-     "family": "gpt-luna",
-     "canonical": "openai/gpt-5.6-luna",
-     "release_date": "2026-07-09",
-     "context": 1050000,
-     "max_output": 128000,
-     "price_input": 2.0000000000000002e-07,
-     "price_output": 1.2e-06,
-     "type": null,
-     "status": null,
-     "temperature": true,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "gpt-5.2": {
-     "name": "GPT-5.2",
-     "family": "gpt",
-     "canonical": null,
-     "release_date": "2025-12-11",
-     "context": 400000,
-     "max_output": 128000,
-     "price_input": 1.75e-06,
-     "price_output": 1.4e-05,
-     "type": null,
-     "status": null,
-     "temperature": true,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "gpt-5.6": {
-     "name": "GPT-5.6",
-     "family": "gpt-sol",
-     "canonical": "openai/gpt-5.6-sol",
-     "release_date": "2026-07-09",
-     "context": 1050000,
-     "max_output": 128000,
-     "price_input": 5e-06,
-     "price_output": 3e-05,
-     "type": null,
-     "status": null,
-     "temperature": true,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "gpt-5.5-pro": {
-     "name": "GPT-5.5 Pro",
-     "family": "gpt-pro",
-     "canonical": null,
-     "release_date": "2026-04-23",
-     "context": 1050000,
-     "max_output": 128000,
-     "price_input": 3e-05,
-     "price_output": 0.00018,
-     "type": null,
-     "status": null,
-     "temperature": false,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "gpt-daybreak-red-latest": {
-     "name": "Daybreak Red",
-     "family": "gpt",
-     "canonical": "openai/gpt-5.6-cyber",
-     "release_date": "2026-08-07",
-     "context": 400000,
-     "max_output": 128000,
-     "price_input": 1.25e-05,
-     "price_output": 7.5e-05,
-     "type": null,
+     ],
+     "price_input": 4.0000000000000003e-07,
+     "price_output": 1.6000000000000001e-06,
+     "release_date": "2025-04-14",
      "status": "deprecated",
-     "temperature": false,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "gpt-6.3-astra": {
-     "name": "GPT-6.3 Astra",
-     "family": "gpt-astra",
-     "canonical": "openai/gpt-6.3-astra",
-     "release_date": "2026-12-11",
-     "context": 1050000,
-     "max_output": 128000,
-     "price_input": 8e-06,
-     "price_output": 4e-05,
-     "type": null,
-     "status": null,
-     "temperature": false,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "gpt-6.2-astra-healthcare": {
-     "name": "GPT-6.2 Astra Healthcare",
-     "family": "gpt-astra",
-     "canonical": "openai/gpt-6.2-astra-healthcare",
-     "release_date": "2026-11-24",
-     "context": 1050000,
-     "max_output": 128000,
-     "price_input": 8e-06,
-     "price_output": 4e-05,
-     "type": null,
-     "status": null,
-     "temperature": false,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
+     "temperature": true,
+     "type": null
     },
     "gpt-4o": {
-     "name": "GPT-4o",
-     "family": "gpt",
      "canonical": null,
-     "release_date": "2024-05-13",
      "context": 128000,
+     "family": "gpt",
      "max_output": 16384,
+     "name": "GPT-4o",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
      "price_input": 2.5e-06,
      "price_output": 1e-05,
-     "type": null,
+     "release_date": "2024-05-13",
      "status": "deprecated",
      "temperature": true,
+     "type": null
+    },
+    "gpt-4o-2024-08-06": {
+     "canonical": null,
+     "context": 128000,
+     "family": "gpt",
+     "max_output": 16384,
+     "name": "GPT-4o (2024-08-06)",
      "open_weights": false,
      "output": [
       "text"
-     ]
+     ],
+     "price_input": 2.5e-06,
+     "price_output": 1e-05,
+     "release_date": "2024-08-06",
+     "status": "deprecated",
+     "temperature": true,
+     "type": null
     },
-    "gpt-6-astra": {
-     "name": "GPT-6 Astra",
-     "family": "gpt-astra",
-     "canonical": "openai/gpt-6-astra",
-     "release_date": "2026-09-04",
-     "context": 1050000,
+    "gpt-4o-2024-11-20": {
+     "canonical": null,
+     "context": 128000,
+     "family": "gpt",
+     "max_output": 16384,
+     "name": "GPT-4o (2024-11-20)",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 2.5e-06,
+     "price_output": 1e-05,
+     "release_date": "2024-11-20",
+     "status": "deprecated",
+     "temperature": true,
+     "type": null
+    },
+    "gpt-4o-mini": {
+     "canonical": null,
+     "context": 128000,
+     "family": "gpt-mini",
+     "max_output": 16384,
+     "name": "GPT-4o mini",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 1.5e-07,
+     "price_output": 6e-07,
+     "release_date": "2024-07-18",
+     "status": "deprecated",
+     "temperature": true,
+     "type": null
+    },
+    "gpt-5.1": {
+     "canonical": null,
+     "context": 400000,
+     "family": "gpt",
      "max_output": 128000,
-     "price_input": 1e-05,
-     "price_output": 5e-05,
-     "type": null,
+     "name": "GPT-5.1",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 1.25e-06,
+     "price_output": 1e-05,
+     "release_date": "2025-11-13",
+     "status": "deprecated",
+     "temperature": true,
+     "type": null
+    },
+    "gpt-5.2": {
+     "canonical": null,
+     "context": 400000,
+     "family": "gpt",
+     "max_output": 128000,
+     "name": "GPT-5.2",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 1.75e-06,
+     "price_output": 1.4e-05,
+     "release_date": "2025-12-11",
+     "status": null,
+     "temperature": true,
+     "type": null
+    },
+    "gpt-5.2-pro": {
+     "canonical": null,
+     "context": 400000,
+     "family": "gpt-pro",
+     "max_output": 128000,
+     "name": "GPT-5.2 Pro",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 2.1e-05,
+     "price_output": 0.000168,
+     "release_date": "2025-12-11",
      "status": null,
      "temperature": false,
+     "type": null
+    },
+    "gpt-5.3-codex": {
+     "canonical": null,
+     "context": 400000,
+     "family": "gpt-codex",
+     "max_output": 128000,
+     "name": "GPT-5.3 Codex",
      "open_weights": false,
      "output": [
       "text"
-     ]
+     ],
+     "price_input": 1.75e-06,
+     "price_output": 1.4e-05,
+     "release_date": "2026-02-05",
+     "status": "deprecated",
+     "temperature": true,
+     "type": null
     },
-    "gpt-image-2": {
-     "name": "gpt-image-2",
-     "family": "gpt-image",
-     "canonical": "openai/gpt-image-2",
-     "release_date": "2026-04-21",
-     "context": null,
-     "max_output": null,
-     "price_input": null,
-     "price_output": null,
-     "type": "image",
+    "gpt-5.4": {
+     "canonical": null,
+     "context": 1050000,
+     "family": "gpt",
+     "max_output": 128000,
+     "name": "GPT-5.4",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 2.5e-06,
+     "price_output": 1.5e-05,
+     "release_date": "2026-03-05",
+     "status": null,
+     "temperature": true,
+     "type": null
+    },
+    "gpt-5.4-mini": {
+     "canonical": null,
+     "context": 400000,
+     "family": "gpt-mini",
+     "max_output": 128000,
+     "name": "GPT-5.4 mini",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 7.5e-07,
+     "price_output": 4.5e-06,
+     "release_date": "2026-03-17",
+     "status": null,
+     "temperature": true,
+     "type": null
+    },
+    "gpt-5.4-nano": {
+     "canonical": null,
+     "context": 400000,
+     "family": "gpt-nano",
+     "max_output": 128000,
+     "name": "GPT-5.4 nano",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 2.0000000000000002e-07,
+     "price_output": 1.25e-06,
+     "release_date": "2026-03-17",
+     "status": "deprecated",
+     "temperature": true,
+     "type": null
+    },
+    "gpt-5.4-pro": {
+     "canonical": null,
+     "context": 1050000,
+     "family": "gpt-pro",
+     "max_output": 128000,
+     "name": "GPT-5.4 Pro",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 3e-05,
+     "price_output": 0.00018,
+     "release_date": "2026-03-05",
+     "status": null,
+     "temperature": false,
+     "type": null
+    },
+    "gpt-5.5": {
+     "canonical": null,
+     "context": 1050000,
+     "family": "gpt",
+     "max_output": 128000,
+     "name": "GPT-5.5",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 5e-06,
+     "price_output": 3e-05,
+     "release_date": "2026-04-23",
+     "status": null,
+     "temperature": true,
+     "type": null
+    },
+    "gpt-5.5-pro": {
+     "canonical": null,
+     "context": 1050000,
+     "family": "gpt-pro",
+     "max_output": 128000,
+     "name": "GPT-5.5 Pro",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 3e-05,
+     "price_output": 0.00018,
+     "release_date": "2026-04-23",
+     "status": null,
+     "temperature": false,
+     "type": null
+    },
+    "gpt-5.6": {
+     "canonical": "openai/gpt-5.6-sol",
+     "context": 1050000,
+     "family": "gpt-sol",
+     "max_output": 128000,
+     "name": "GPT-5.6",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 5e-06,
+     "price_output": 3e-05,
+     "release_date": "2026-07-09",
+     "status": null,
+     "temperature": true,
+     "type": null
+    },
+    "gpt-5.6-luna": {
+     "canonical": "openai/gpt-5.6-luna",
+     "context": 1050000,
+     "family": "gpt-luna",
+     "max_output": 128000,
+     "name": "GPT-5.6 Luna",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 2.0000000000000002e-07,
+     "price_output": 1.2e-06,
+     "release_date": "2026-07-09",
+     "status": null,
+     "temperature": true,
+     "type": null
+    },
+    "gpt-5.6-sol": {
+     "canonical": "openai/gpt-5.6-sol",
+     "context": 1050000,
+     "family": "gpt-sol",
+     "max_output": 128000,
+     "name": "GPT-5.6 Sol",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 5e-06,
+     "price_output": 3e-05,
+     "release_date": "2026-07-09",
+     "status": null,
+     "temperature": true,
+     "type": null
+    },
+    "gpt-5.6-terra": {
+     "canonical": "openai/gpt-5.6-terra",
+     "context": 1050000,
+     "family": "gpt-terra",
+     "max_output": 128000,
+     "name": "GPT-5.6 Terra",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 2e-06,
+     "price_output": 1.2e-05,
+     "release_date": "2026-07-09",
+     "status": null,
+     "temperature": true,
+     "type": null
+    },
+    "gpt-6-astra": {
+     "canonical": "openai/gpt-6-astra",
+     "context": 1050000,
+     "family": "gpt-astra",
+     "max_output": 128000,
+     "name": "GPT-6 Astra",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 1e-05,
+     "price_output": 5e-05,
+     "release_date": "2026-09-04",
+     "status": null,
+     "temperature": false,
+     "type": null
+    },
+    "gpt-6-astra-healthcare": {
+     "canonical": "openai/gpt-6-astra-healthcare",
+     "context": 1050000,
+     "family": "gpt-astra",
+     "max_output": 128000,
+     "name": "GPT-6 Astra Healthcare",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 1e-05,
+     "price_output": 5e-05,
+     "release_date": "2026-11-24",
+     "status": null,
+     "temperature": false,
+     "type": null
+    },
+    "gpt-6-luna": {
+     "canonical": "openai/gpt-6-luna",
+     "context": 1050000,
+     "family": "gpt-luna",
+     "max_output": 128000,
+     "name": "GPT-6 Luna",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 1.0000000000000001e-07,
+     "price_output": 5e-07,
+     "release_date": "2026-09-22",
+     "status": null,
+     "temperature": true,
+     "type": null
+    },
+    "gpt-6-luna-healthcare": {
+     "canonical": "openai/gpt-6-luna-healthcare",
+     "context": 1050000,
+     "family": "gpt-luna",
+     "max_output": 128000,
+     "name": "GPT-6 Luna Healthcare",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 1.0000000000000001e-07,
+     "price_output": 5e-07,
+     "release_date": "2026-12-11",
+     "status": null,
+     "temperature": true,
+     "type": null
+    },
+    "gpt-6-sol": {
+     "canonical": "openai/gpt-6-sol",
+     "context": 1050000,
+     "family": "gpt-sol",
+     "max_output": 128000,
+     "name": "GPT-6 Sol",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 2e-06,
+     "price_output": 1e-05,
+     "release_date": "2026-09-22",
+     "status": null,
+     "temperature": true,
+     "type": null
+    },
+    "gpt-6.1-sol": {
+     "canonical": "openai/gpt-6.1-sol",
+     "context": 1050000,
+     "family": "gpt-sol",
+     "max_output": 128000,
+     "name": "GPT-6.1 Sol",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 2e-06,
+     "price_output": 1e-05,
+     "release_date": "2026-09-29",
+     "status": null,
+     "temperature": false,
+     "type": null
+    },
+    "gpt-6.1-sol-healthcare": {
+     "canonical": "openai/gpt-6.1-sol-healthcare",
+     "context": 1050000,
+     "family": "gpt-sol",
+     "max_output": 128000,
+     "name": "GPT-6.1 Sol Healthcare",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 2e-06,
+     "price_output": 1e-05,
+     "release_date": "2026-11-24",
+     "status": null,
+     "temperature": false,
+     "type": null
+    },
+    "gpt-6.1-terra": {
+     "canonical": "openai/gpt-6.1-terra",
+     "context": 1050000,
+     "family": "gpt-terra",
+     "max_output": 128000,
+     "name": "GPT-6.1 Terra",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 1e-06,
+     "price_output": 5e-06,
+     "release_date": "2026-10-26",
+     "status": null,
+     "temperature": true,
+     "type": null
+    },
+    "gpt-6.1-terra-healthcare": {
+     "canonical": "openai/gpt-6.1-terra-healthcare",
+     "context": 1050000,
+     "family": "gpt-terra",
+     "max_output": 128000,
+     "name": "GPT-6.1 Terra Healthcare",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 1e-06,
+     "price_output": 5e-06,
+     "release_date": "2026-12-11",
+     "status": null,
+     "temperature": true,
+     "type": null
+    },
+    "gpt-6.2-astra": {
+     "canonical": "openai/gpt-6.2-astra",
+     "context": 1050000,
+     "family": "gpt-astra",
+     "max_output": 128000,
+     "name": "GPT-6.2 Astra",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 8e-06,
+     "price_output": 4e-05,
+     "release_date": "2026-11-17",
+     "status": null,
+     "temperature": false,
+     "type": null
+    },
+    "gpt-6.2-astra-healthcare": {
+     "canonical": "openai/gpt-6.2-astra-healthcare",
+     "context": 1050000,
+     "family": "gpt-astra",
+     "max_output": 128000,
+     "name": "GPT-6.2 Astra Healthcare",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 8e-06,
+     "price_output": 4e-05,
+     "release_date": "2026-11-24",
+     "status": null,
+     "temperature": false,
+     "type": null
+    },
+    "gpt-6.2-sol": {
+     "canonical": "openai/gpt-6.2-sol",
+     "context": 1050000,
+     "family": "gpt-sol",
+     "max_output": 128000,
+     "name": "GPT-6.2 Sol",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 2e-06,
+     "price_output": 1e-05,
+     "release_date": "2026-11-17",
+     "status": null,
+     "temperature": false,
+     "type": null
+    },
+    "gpt-6.2-sol-healthcare": {
+     "canonical": "openai/gpt-6.2-sol-healthcare",
+     "context": 1050000,
+     "family": "gpt-sol",
+     "max_output": 128000,
+     "name": "GPT-6.2 Sol Healthcare",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 2e-06,
+     "price_output": 1e-05,
+     "release_date": "2026-11-24",
+     "status": null,
+     "temperature": false,
+     "type": null
+    },
+    "gpt-6.3-astra": {
+     "canonical": "openai/gpt-6.3-astra",
+     "context": 1050000,
+     "family": "gpt-astra",
+     "max_output": 128000,
+     "name": "GPT-6.3 Astra",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 8e-06,
+     "price_output": 4e-05,
+     "release_date": "2026-12-11",
+     "status": null,
+     "temperature": false,
+     "type": null
+    },
+    "gpt-6.3-astra-healthcare": {
+     "canonical": "openai/gpt-6.3-astra-healthcare",
+     "context": 1050000,
+     "family": "gpt-astra",
+     "max_output": 128000,
+     "name": "GPT-6.3 Astra Healthcare",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 8e-06,
+     "price_output": 4e-05,
+     "release_date": "2026-12-11",
+     "status": null,
+     "temperature": false,
+     "type": null
+    },
+    "gpt-daybreak-blue-latest": {
+     "canonical": "openai/gpt-5.6-sol",
+     "context": 1050000,
+     "family": "gpt-sol",
+     "max_output": 128000,
+     "name": "Daybreak Blue",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 5e-06,
+     "price_output": 3e-05,
+     "release_date": "2026-08-07",
+     "status": "deprecated",
+     "temperature": true,
+     "type": null
+    },
+    "gpt-daybreak-red-latest": {
+     "canonical": "openai/gpt-5.6-cyber",
+     "context": 400000,
+     "family": "gpt",
+     "max_output": 128000,
+     "name": "Daybreak Red",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 1.25e-05,
+     "price_output": 7.5e-05,
+     "release_date": "2026-08-07",
      "status": "deprecated",
      "temperature": false,
+     "type": null
+    },
+    "gpt-image-2": {
+     "canonical": "openai/gpt-image-2",
+     "context": null,
+     "family": "gpt-image",
+     "max_output": null,
+     "name": "gpt-image-2",
      "open_weights": false,
      "output": [
       "image"
-     ]
+     ],
+     "price_input": null,
+     "price_output": null,
+     "release_date": "2026-04-21",
+     "status": "deprecated",
+     "temperature": false,
+     "type": "image"
     },
-    "gpt-6.3-astra-healthcare": {
-     "name": "GPT-6.3 Astra Healthcare",
-     "family": "gpt-astra",
-     "canonical": "openai/gpt-6.3-astra-healthcare",
-     "release_date": "2026-12-11",
-     "context": 1050000,
-     "max_output": 128000,
-     "price_input": 8e-06,
-     "price_output": 4e-05,
-     "type": null,
+    "text-embedding-3-large": {
+     "canonical": null,
+     "context": 8191,
+     "family": "text-embedding",
+     "max_output": 3072,
+     "name": "text-embedding-3-large",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 1.3e-07,
+     "price_output": 0.0,
+     "release_date": "2024-01-25",
      "status": null,
      "temperature": false,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
+     "type": "embedding"
     },
-    "gpt-4.1": {
-     "name": "GPT-4.1",
-     "family": "gpt",
+    "text-embedding-3-small": {
      "canonical": null,
-     "release_date": "2025-04-14",
-     "context": 1047576,
-     "max_output": 32768,
-     "price_input": 2e-06,
-     "price_output": 8e-06,
-     "type": null,
-     "status": "deprecated",
-     "temperature": true,
+     "context": 8191,
+     "family": "text-embedding",
+     "max_output": 1536,
+     "name": "text-embedding-3-small",
      "open_weights": false,
      "output": [
       "text"
-     ]
-    },
-    "gpt-5.4": {
-     "name": "GPT-5.4",
-     "family": "gpt",
-     "canonical": null,
-     "release_date": "2026-03-05",
-     "context": 1050000,
-     "max_output": 128000,
-     "price_input": 2.5e-06,
-     "price_output": 1.5e-05,
-     "type": null,
-     "status": null,
-     "temperature": true,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "gpt-4o-mini": {
-     "name": "GPT-4o mini",
-     "family": "gpt-mini",
-     "canonical": null,
-     "release_date": "2024-07-18",
-     "context": 128000,
-     "max_output": 16384,
-     "price_input": 1.5e-07,
-     "price_output": 6e-07,
-     "type": null,
-     "status": "deprecated",
-     "temperature": true,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "gpt-6.1-sol-healthcare": {
-     "name": "GPT-6.1 Sol Healthcare",
-     "family": "gpt-sol",
-     "canonical": "openai/gpt-6.1-sol-healthcare",
-     "release_date": "2026-11-24",
-     "context": 1050000,
-     "max_output": 128000,
-     "price_input": 2e-06,
-     "price_output": 1e-05,
-     "type": null,
+     ],
+     "price_input": 2e-08,
+     "price_output": 0.0,
+     "release_date": "2024-01-25",
      "status": null,
      "temperature": false,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "gpt-4o-2024-11-20": {
-     "name": "GPT-4o (2024-11-20)",
-     "family": "gpt",
-     "canonical": null,
-     "release_date": "2024-11-20",
-     "context": 128000,
-     "max_output": 16384,
-     "price_input": 2.5e-06,
-     "price_output": 1e-05,
-     "type": null,
-     "status": "deprecated",
-     "temperature": true,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
+     "type": "embedding"
     },
     "text-embedding-ada-002": {
-     "name": "text-embedding-ada-002",
-     "family": "text-embedding",
      "canonical": null,
-     "release_date": "2022-12-15",
      "context": 8192,
+     "family": "text-embedding",
      "max_output": 1536,
+     "name": "text-embedding-ada-002",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
      "price_input": 1.0000000000000001e-07,
      "price_output": 0.0,
-     "type": "embedding",
+     "release_date": "2022-12-15",
      "status": null,
      "temperature": false,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "gpt-6.2-sol": {
-     "name": "GPT-6.2 Sol",
-     "family": "gpt-sol",
-     "canonical": "openai/gpt-6.2-sol",
-     "release_date": "2026-11-17",
-     "context": 1050000,
-     "max_output": 128000,
-     "price_input": 2e-06,
-     "price_output": 1e-05,
-     "type": null,
-     "status": null,
-     "temperature": false,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "gpt-5.4-pro": {
-     "name": "GPT-5.4 Pro",
-     "family": "gpt-pro",
-     "canonical": null,
-     "release_date": "2026-03-05",
-     "context": 1050000,
-     "max_output": 128000,
-     "price_input": 3e-05,
-     "price_output": 0.00018,
-     "type": null,
-     "status": null,
-     "temperature": false,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "gpt-6.1-terra-healthcare": {
-     "name": "GPT-6.1 Terra Healthcare",
-     "family": "gpt-terra",
-     "canonical": "openai/gpt-6.1-terra-healthcare",
-     "release_date": "2026-12-11",
-     "context": 1050000,
-     "max_output": 128000,
-     "price_input": 1e-06,
-     "price_output": 5e-06,
-     "type": null,
-     "status": null,
-     "temperature": true,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "gpt-4.1-mini": {
-     "name": "GPT-4.1 mini",
-     "family": "gpt-mini",
-     "canonical": null,
-     "release_date": "2025-04-14",
-     "context": 1047576,
-     "max_output": 32768,
-     "price_input": 4.0000000000000003e-07,
-     "price_output": 1.6000000000000001e-06,
-     "type": null,
-     "status": "deprecated",
-     "temperature": true,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "gpt-6-luna": {
-     "name": "GPT-6 Luna",
-     "family": "gpt-luna",
-     "canonical": "openai/gpt-6-luna",
-     "release_date": "2026-09-22",
-     "context": 1050000,
-     "max_output": 128000,
-     "price_input": 1.0000000000000001e-07,
-     "price_output": 5e-07,
-     "type": null,
-     "status": null,
-     "temperature": true,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "gpt-6-astra-healthcare": {
-     "name": "GPT-6 Astra Healthcare",
-     "family": "gpt-astra",
-     "canonical": "openai/gpt-6-astra-healthcare",
-     "release_date": "2026-11-24",
-     "context": 1050000,
-     "max_output": 128000,
-     "price_input": 1e-05,
-     "price_output": 5e-05,
-     "type": null,
-     "status": null,
-     "temperature": false,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "gpt-daybreak-blue-latest": {
-     "name": "Daybreak Blue",
-     "family": "gpt-sol",
-     "canonical": "openai/gpt-5.6-sol",
-     "release_date": "2026-08-07",
-     "context": 1050000,
-     "max_output": 128000,
-     "price_input": 5e-06,
-     "price_output": 3e-05,
-     "type": null,
-     "status": "deprecated",
-     "temperature": true,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "gpt-4o-2024-08-06": {
-     "name": "GPT-4o (2024-08-06)",
-     "family": "gpt",
-     "canonical": null,
-     "release_date": "2024-08-06",
-     "context": 128000,
-     "max_output": 16384,
-     "price_input": 2.5e-06,
-     "price_output": 1e-05,
-     "type": null,
-     "status": "deprecated",
-     "temperature": true,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "gpt-5.4-mini": {
-     "name": "GPT-5.4 mini",
-     "family": "gpt-mini",
-     "canonical": null,
-     "release_date": "2026-03-17",
-     "context": 400000,
-     "max_output": 128000,
-     "price_input": 7.5e-07,
-     "price_output": 4.5e-06,
-     "type": null,
-     "status": null,
-     "temperature": true,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "gpt-5.5": {
-     "name": "GPT-5.5",
-     "family": "gpt",
-     "canonical": null,
-     "release_date": "2026-04-23",
-     "context": 1050000,
-     "max_output": 128000,
-     "price_input": 5e-06,
-     "price_output": 3e-05,
-     "type": null,
-     "status": null,
-     "temperature": true,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "gpt-6.1-sol": {
-     "name": "GPT-6.1 Sol",
-     "family": "gpt-sol",
-     "canonical": "openai/gpt-6.1-sol",
-     "release_date": "2026-09-29",
-     "context": 1050000,
-     "max_output": 128000,
-     "price_input": 2e-06,
-     "price_output": 1e-05,
-     "type": null,
-     "status": null,
-     "temperature": false,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "gpt-5.4-nano": {
-     "name": "GPT-5.4 nano",
-     "family": "gpt-nano",
-     "canonical": null,
-     "release_date": "2026-03-17",
-     "context": 400000,
-     "max_output": 128000,
-     "price_input": 2.0000000000000002e-07,
-     "price_output": 1.25e-06,
-     "type": null,
-     "status": "deprecated",
-     "temperature": true,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "gpt-6.2-sol-healthcare": {
-     "name": "GPT-6.2 Sol Healthcare",
-     "family": "gpt-sol",
-     "canonical": "openai/gpt-6.2-sol-healthcare",
-     "release_date": "2026-11-24",
-     "context": 1050000,
-     "max_output": 128000,
-     "price_input": 2e-06,
-     "price_output": 1e-05,
-     "type": null,
-     "status": null,
-     "temperature": false,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "gpt-6-luna-healthcare": {
-     "name": "GPT-6 Luna Healthcare",
-     "family": "gpt-luna",
-     "canonical": "openai/gpt-6-luna-healthcare",
-     "release_date": "2026-12-11",
-     "context": 1050000,
-     "max_output": 128000,
-     "price_input": 1.0000000000000001e-07,
-     "price_output": 5e-07,
-     "type": null,
-     "status": null,
-     "temperature": true,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
-    },
-    "gpt-5.3-codex": {
-     "name": "GPT-5.3 Codex",
-     "family": "gpt-codex",
-     "canonical": null,
-     "release_date": "2026-02-05",
-     "context": 400000,
-     "max_output": 128000,
-     "price_input": 1.75e-06,
-     "price_output": 1.4e-05,
-     "type": null,
-     "status": "deprecated",
-     "temperature": true,
-     "open_weights": false,
-     "output": [
-      "text"
-     ]
+     "type": "embedding"
     }
-   }
+   },
+   "name": "OpenAI",
+   "openai_compatible": false
+  },
+  "xai": {
+   "api": null,
+   "env": [
+    "XAI_API_KEY"
+   ],
+   "models": {
+    "grok-4.20-0309-non-reasoning": {
+     "canonical": null,
+     "context": 1000000,
+     "family": "grok",
+     "max_output": 30000,
+     "name": "Grok 4.20 (Non-Reasoning)",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 1.25e-06,
+     "price_output": 2.5e-06,
+     "release_date": "2026-03-09",
+     "status": null,
+     "temperature": true,
+     "type": null
+    },
+    "grok-4.20-0309-reasoning": {
+     "canonical": null,
+     "context": 1000000,
+     "family": "grok",
+     "max_output": 30000,
+     "name": "Grok 4.20 (Reasoning)",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 1.25e-06,
+     "price_output": 2.5e-06,
+     "release_date": "2026-03-09",
+     "status": null,
+     "temperature": true,
+     "type": null
+    },
+    "grok-4.20-multi-agent-0309": {
+     "canonical": null,
+     "context": 1000000,
+     "family": "grok",
+     "max_output": 30000,
+     "name": "Grok 4.20 Multi-Agent",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 1.25e-06,
+     "price_output": 2.5e-06,
+     "release_date": "2026-03-09",
+     "status": "beta",
+     "temperature": true,
+     "type": null
+    },
+    "grok-4.3": {
+     "canonical": null,
+     "context": 1000000,
+     "family": "grok",
+     "max_output": 30000,
+     "name": "Grok 4.3",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 1.25e-06,
+     "price_output": 2.5e-06,
+     "release_date": "2026-04-17",
+     "status": null,
+     "temperature": true,
+     "type": null
+    },
+    "grok-4.5": {
+     "canonical": "xai/grok-4.5",
+     "context": 500000,
+     "family": "grok",
+     "max_output": 500000,
+     "name": "Grok 4.5",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 2e-06,
+     "price_output": 6e-06,
+     "release_date": "2026-07-08",
+     "status": null,
+     "temperature": true,
+     "type": null
+    },
+    "grok-4.6": {
+     "canonical": "xai/grok-4.6",
+     "context": 500000,
+     "family": "grok",
+     "max_output": 500000,
+     "name": "Grok 4.6",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 2e-06,
+     "price_output": 6e-06,
+     "release_date": "2026-08-12",
+     "status": null,
+     "temperature": true,
+     "type": null
+    },
+    "grok-4.7": {
+     "canonical": "xai/grok-4.7",
+     "context": 500000,
+     "family": "grok",
+     "max_output": 500000,
+     "name": "Grok 4.7",
+     "open_weights": false,
+     "output": [
+      "text"
+     ],
+     "price_input": 2e-06,
+     "price_output": 6e-06,
+     "release_date": "2026-09-21",
+     "status": null,
+     "temperature": true,
+     "type": null
+    },
+    "grok-imagine-image": {
+     "canonical": "xai/grok-imagine-image",
+     "context": 16000,
+     "family": "grok-imagine-image",
+     "max_output": null,
+     "name": "Grok Imagine Image",
+     "open_weights": false,
+     "output": [
+      "image"
+     ],
+     "price_input": null,
+     "price_output": null,
+     "release_date": "2026-01-28",
+     "status": null,
+     "temperature": false,
+     "type": "image"
+    },
+    "grok-imagine-video": {
+     "canonical": "xai/grok-imagine-video",
+     "context": null,
+     "family": "grok-imagine-video",
+     "max_output": null,
+     "name": "Grok Imagine Video",
+     "open_weights": false,
+     "output": [
+      "video"
+     ],
+     "price_input": null,
+     "price_output": null,
+     "release_date": "2026-01-28",
+     "status": null,
+     "temperature": false,
+     "type": "video"
+    },
+    "grok-imagine-video-1.5": {
+     "canonical": "xai/grok-imagine-video-1.5",
+     "context": 1024,
+     "family": "grok-imagine-video",
+     "max_output": null,
+     "name": "Grok Imagine Video 1.5",
+     "open_weights": false,
+     "output": [
+      "video"
+     ],
+     "price_input": null,
+     "price_output": null,
+     "release_date": "2026-05-30",
+     "status": null,
+     "temperature": false,
+     "type": "video"
+    },
+    "grok-imagine-video-1.5-lite": {
+     "canonical": "xai/grok-imagine-video-1.5-lite",
+     "context": 1024,
+     "family": "grok-imagine-video-lite",
+     "max_output": null,
+     "name": "Grok Imagine Video 1.5 Lite",
+     "open_weights": false,
+     "output": [
+      "video"
+     ],
+     "price_input": null,
+     "price_output": null,
+     "release_date": "2026-10-01",
+     "status": null,
+     "temperature": false,
+     "type": "video"
+    }
+   },
+   "name": "SpaceXSI",
+   "openai_compatible": false
   }
- }
+ },
+ "source": "models.dev"
 }
