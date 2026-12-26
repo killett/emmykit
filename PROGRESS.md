@@ -6,9 +6,8 @@ Read this first in every session (see `AGENTS.md`).
 
 **Modernizing the LLM module** — started 2026-12-23. Stages 0, 1 and 2 of the
 design (the package move; the catalogue and the cleared policy; skills from
-open benchmark data) are built on branch `llm-catalogue-and-policy`. Each
-plan had a review after every task and a whole-branch review with one round
-of fixes. Nothing is merged, pushed or released.
+open benchmark data) were merged into `main` on 2026-12-26 (pull request #1).
+They are not released: the version is still 0.7.0.
 
 - Research notes: `docs/superpowers/specs/2026-12-23-llm-modernization-research.md`
 - Design doc: `docs/superpowers/specs/2026-12-23-llm-modernization-design.md`
@@ -17,24 +16,25 @@ of fixes. Nothing is merged, pushed or released.
   `docs/superpowers/plans/2026-12-24-llm-catalogue-and-policy.md`.
 - Plan for stage 2 (scores), all 8 tasks done:
   `docs/superpowers/plans/2026-12-24-llm-scores.md`.
-- Each plan's last section lists every ruling made while it was carried
-  out. The whole-branch reviews themselves (`final-review-findings.md`,
-  `fix-wave-rereview.md`) and the execution ledgers are in the git-ignored
-  folders `.superpowers/sdd/2026-12-24-llm-catalogue-and-policy/` and
-  `.superpowers/sdd/2026-12-24-llm-scores/`; delete both once the branch is
-  merged.
+- Each plan's last section lists every ruling made while it was carried out.
 - Scores spike report, with the rule the owner accepted:
   `docs/superpowers/specs/2026-12-24-llm-scores-spike.md`.
 - Later stages (3 transport and client, 4 limiter, 5 optional extras) each
-  get their own plan. Stages 3 and 4 start with a live smoke script that the
-  owner runs on their own machine; neither the script nor the stage 3 plan
-  is written yet.
+  get their own plan. Stages 3 and 4 are written against what the live check
+  records.
+- Live check: `scripts/llm_live_check.py`. The owner ran it on their own
+  machine on 2026-12-26 (LiteLLM 1.114.2, Python 3.14) with a key for each
+  of the three providers. Claude Haiku 4.5 and 5.5, `gpt-6-luna`,
+  `gpt-6.1-sol` and `ministral-3b-2512` all answered through `LLMs`. The
+  results are in the untracked `llm_live_fixtures.json` (Anthropic),
+  `llm_live_openai.json` and `llm_live_mistral.json`. They hold no key, id,
+  prompt or reply, but they do show the accounts' rate limits, so do not
+  commit them as they are; take the shapes from them.
 - Inputs: `src/emmykit/llm/`; `old_conversation/` (untracked, the owner's
   material — read, do not commit or edit without being asked).
-- **Next action:** the owner reviews and merges the pull request from
-  `llm-catalogue-and-policy` into `main`, then releases 0.8.0
-  (`RELEASING.md`). After that: write the live smoke script and the stage 3
-  plan.
+- **Next action:** the owner merges the pull request from `llm-live-check`,
+  then releases 0.8.0 (`RELEASING.md`). After that: write the stage 3 plan
+  from the recorded results.
 
 ## Deferred items
 
@@ -104,6 +104,54 @@ Deferred by the catalogue and policy plan (stages 0 and 1) and its reviews:
   the separator folding in `load_policy`'s lab-in-both-lists check; skipping
   a host id that contains `/` in `parse_catalogue_file`; `LocalEndpoint`
   logs a `user:password@` base URL at DEBUG and is not hashable.
+
+What the providers answered in the live check (2026-12-26), for stages 3
+and 4:
+
+- Errors, as LiteLLM 1.114.2 raises them for Anthropic and OpenAI: a bad
+  key is `AuthenticationError` 401; an unknown model `NotFoundError` 404; too
+  many output tokens `BadRequestError` 400; a prompt that is too long
+  `ContextWindowExceededError` 400, whose message gives both counts; a
+  timeout `Timeout` 408, without headers. Anthropic's own error type is only
+  in the message, as JSON; for OpenAI, `code`, `type` and `param` are
+  sometimes set.
+- **Mistral differs.** An unknown model and a prompt that is too long are both
+  a plain `BadRequestError` 400, so the class does not tell them apart; the
+  error's `type` and `code` do (`invalid_model`, 1500;
+  `invalid_request_prompt_too_long`, 3059). `max_tokens` far beyond the
+  model's limit is accepted. A bad key and a timeout are as above.
+- Rate limits, Anthropic: `anthropic-ratelimit-` + `requests`, `tokens`,
+  `input-tokens` or `output-tokens` + `-limit`, `-remaining` or `-reset`,
+  where `reset` is an ISO time; on successes only. Every refusal carries
+  `x-should-retry: false`.
+- Rate limits, OpenAI: `x-ratelimit-` + `limit`, `remaining` or `reset` +
+  `-requests` or `-tokens`, where `reset` is a duration such as `12ms` or
+  `43.312s`; on successes and on some refusals. LiteLLM gives Anthropic's
+  limits under these names too, but without `reset`.
+- Rate limits, Mistral: `x-ratelimit-` + `limit` or `remaining` +
+  `-req-minute` or `-tokens-minute`, and `x-ratelimit-tokens-query-cost`, on
+  successes only. No reset time: the names say that the window is a minute.
+- A prompt that OpenAI refuses for its length still counts against the token
+  limit.
+- OpenAI's context limit covers input and output together. `gpt-6-luna` is
+  listed with 1,050,000 tokens but takes at most 922,000 of input, so a
+  prompt between the two passes emmykit's own check and is then refused.
+- `drop_params=True` made an Anthropic and an OpenAI model that refuse a
+  temperature answer.
+- Not seen: a real rate-limit error (429), and what OpenAI does with
+  `max_tokens` on a current model (its documentation says that reasoning
+  models reject it).
+
+Found while writing the live check (2026-12-26), for stage 3:
+
+- When no candidate is left, the failover loop still makes five rounds, and
+  each logs "cannot access local variable 'failover_model'". Harmless noise;
+  stage 3 rewrites the loop.
+- An Anthropic key scoped to a whole organization needs an
+  `anthropic-workspace-id` header, which `LLMs` has no way to send. A key
+  scoped to one workspace works without it.
+- LiteLLM drops a temperature silently when told to, so a caller is warned
+  only when the catalogue knows that the model refuses one.
 
 Deferred by the scores plan (stage 2) and its reviews:
 
@@ -182,6 +230,22 @@ Deferred by the scores plan (stage 2) and its reviews:
 - LiteLLM resolves to 1.73.6 in this environment (conda-forge has no
   linux-aarch64 build of recent releases). `import litellm` fetches its cost
   map from GitHub; set `LITELLM_LOCAL_MODEL_COST_MAP=True` to stay offline.
+- The tests here run against LiteLLM 1.73.6, but `pip install emmykit[llm]`
+  gets the current release (1.115 on 2026-12-26). To test against that one:
+  `uv venv` in a scratch folder, install `litellm`, `tenacity`, `tiktoken`
+  and `pytest` there, and run `tests/test_llm*.py` with `PYTHONPATH=src`.
+  Measured on both against a local server, with the 60 current models:
+  - `num_retries=0` or `max_retries=0` gives exactly one request; the default
+    is three. `completion_with_retries(num_retries=n)` makes n requests.
+  - 1.114.2 refuses a temperature for 10 OpenAI models that models.dev says
+    accept one; `drop_params=True` settles it.
+  - Before 1.101.0, LiteLLM sends 15 or more of the 26 current OpenAI models
+    `max_tokens`, which OpenAI's documentation says reasoning models reject
+    (1.99.4 and 1.100.5 are patched too). So the `llm` extra requires
+    1.101.0. That protects pip installs only: a conda or pixi environment,
+    such as this one with 1.73.6, still gets the old behaviour.
+  - The headers of an error are in `error.litellm_response_headers` in both;
+    `error.response.headers` is empty in 1.73.6.
 - The owner's old `model_registry/` directory (a script, its March 2026
   JSON and notes) was superseded by `emmykit.llm` and deleted at the owner's
   request on 2026-12-24. It was never tracked, so git has no copy. Design

@@ -1,0 +1,392 @@
+"""Try `emmykit.llm` against the real providers, and record how they answer.
+
+Run it on your own machine, with your API keys in the environment:
+
+    python scripts/llm_live_check.py
+
+It says what it will send and what that can cost at most, and asks before it
+sends anything. For each provider whose key is set it
+
+* sends "ping" through `LLMs`, as a program would, and says whether that worked;
+* sends a few more requests, most of them meant to be refused, to learn the
+  shape of the provider's errors and rate-limit headers.
+
+Only models that the cleared policy allows are asked. The results go to
+`llm_live_fixtures.json`. That file holds no key, no prompt and no reply:
+errors are recorded with keys, ids and addresses removed, headers by name only
+except for the rate limits, and the file is not written at all if any piece of
+a key is still in it. Read it before you pass it on.
+"""
+
+from __future__ import annotations
+
+import argparse
+import importlib
+import json
+import os
+import platform
+import re
+import sys
+import tempfile
+import time
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from importlib.metadata import PackageNotFoundError, version
+from pathlib import Path
+from typing import Any, Final
+
+from emmykit.llm import LLMConfig, LLMs
+from emmykit.llm.catalogue import CatalogueEntry
+
+HOSTS: Final = ("openai", "anthropic", "mistral")
+DEFAULT_OUT: Final = "llm_live_fixtures.json"
+PROMPT: Final = "ping"
+TOKENS_PER_WORD: Final = 2  # as Anthropic counted it in a real run
+SYSTEM: Final = "Answer with one word."
+BAD_KEY: Final = "live-check-not-a-key"
+MAX_TOKENS: Final = 1024  # room for a model that reasons before it answers
+TIMEOUT_SECONDS: Final = 60.0
+# Not the throttle's usual file, so that this run leaves no trace in it.
+THROTTLE_DB: Path = Path(tempfile.gettempdir()) / "emmykit_llm_live_check.db"
+_MESSAGE_LIMIT: Final = 600
+_KEY_PIECE: Final = 12
+
+_RATE_LIMIT_HEADER: Final = re.compile(
+    r"^(x-)?((anthropic-)?ratelimit.*|retry-after(-ms)?|should-retry)$"
+)
+_IDENTIFIERS: Final = re.compile(
+    r"\b(?:sk|pk|org|proj|req|user|acct|key)[-_][\w*-]*[\d*A-Z][\w*-]*"
+    r"|[\w.+-]+@[\w-]+(?:\.[\w-]+)+"
+    r"|[\w-]*\*{3,}[\w*-]*"  # a masked key of any kind
+)
+
+
+class LeakError(RuntimeError):
+    """The results still hold a piece of a key."""
+
+
+@dataclass(frozen=True)
+class Case:
+    """One request to make.
+
+    Attributes:
+        name: What the case is called in the results.
+        row: The model it is about.
+        arguments: What to pass to `litellm.completion` beyond the usual, or
+            ``None`` to send it through `LLMs`.
+        max_tokens: The most tokens that may be answered, for the cost.
+        words: How often the prompt repeats its one word.
+    """
+
+    name: str
+    row: CatalogueEntry
+    arguments: Mapping[str, Any] | None = field(default_factory=dict)
+    max_tokens: int = MAX_TOKENS
+    words: int = 1
+
+
+def key_values(environ: Mapping[str, str]) -> list[str]:
+    """Return every value in the environment that looks like a secret."""
+    return [
+        value.strip()
+        for name, value in environ.items()
+        if re.search(r"KEY|TOKEN|SECRET|PASSWORD", name.upper())
+        and len(value.strip()) >= 8
+    ]
+
+
+def redact(text: str, secrets: Iterable[str]) -> str:
+    """Remove keys, masked keys, ids and email addresses from a message."""
+    for secret in sorted(secrets, key=len, reverse=True):
+        text = text.replace(secret, "[removed]")
+    return _IDENTIFIERS.sub("[removed]", text)
+
+
+def describe_headers(headers: Mapping[str, Any] | None) -> dict[str, Any]:
+    """Return the names of the headers, and the values of the rate limits."""
+    found = {
+        str(name).lower().removeprefix("llm_provider-"): str(value)
+        for name, value in dict(headers or {}).items()
+    }
+    return {
+        "names": sorted(found),
+        "rate_limits": {
+            name: value
+            for name, value in sorted(found.items())
+            if _RATE_LIMIT_HEADER.match(name)
+        },
+    }
+
+
+def describe_error(error: BaseException, secrets: Sequence[str]) -> dict[str, Any]:
+    """Return what tells one kind of error from another."""
+    classes = [
+        f"{cls.__module__}.{cls.__qualname__}"
+        for cls in type(error).__mro__
+        if issubclass(cls, Exception) and cls is not Exception
+    ]
+    response = getattr(error, "response", None)
+    headers = getattr(error, "litellm_response_headers", None) or getattr(
+        response, "headers", None
+    )
+    status = getattr(error, "status_code", None)
+    described: dict[str, Any] = {
+        "classes": classes or ["builtins.Exception"],
+        "status_code": status if isinstance(status, int) else None,
+        "message": redact(str(error), secrets)[:_MESSAGE_LIMIT],
+        "headers": describe_headers(headers),
+    }
+    for name in ("code", "type", "param", "llm_provider"):
+        value = getattr(error, name, None)
+        described[name] = None if value is None else redact(str(value), secrets)
+    return described
+
+
+def choose_cases(
+    rows: Iterable[CatalogueEntry], *, long_prompt: bool = False
+) -> list[Case]:
+    """Choose the requests for one provider, from its loaded models.
+
+    Args:
+        rows: The provider's loaded models.
+        long_prompt: Add a prompt that does not fit the context of the model
+            that is cheapest to fill.
+    """
+    priced = sorted(
+        (row for row in rows if row.price_known),
+        key=lambda row: ((row.price_input or 0) + (row.price_output or 0), row.name),
+    )
+    refusing = [row for row in priced if row.accepts_temperature is False]
+    cheapest = next((row for row in priced if row not in refusing), None)
+    if cheapest is None:
+        if not refusing:
+            return []
+        cheapest = refusing[0]
+    cases = [
+        Case("library", cheapest, None),
+        Case("success", cheapest),
+        Case("bad key", cheapest, {"api_key": BAD_KEY}, 0),
+        Case("unknown model", cheapest, {"model": "no-such-model-live-check"}, 0),
+        Case("too many tokens", cheapest, {"max_tokens": 10**9}),
+        Case("timeout", cheapest, {"timeout": 0.001}),
+    ]
+    if refusing:
+        cases += [
+            Case("library", refusing[0], None),
+            Case("temperature", refusing[0], {"temperature": 0.0}),
+            Case(
+                "temperature dropped",
+                refusing[0],
+                {"temperature": 0.0, "drop_params": True},
+            ),
+        ]
+    known = [row for row in priced if row.context]
+    if long_prompt and known:
+        row = min(known, key=lambda row: (row.context or 0) * (row.price_input or 0))
+        words = (row.context or 0) * 11 // 10
+        cases.append(Case("prompt too long", row, words=words))
+    return cases
+
+
+def most_it_can_cost(cases: Iterable[Case]) -> float:
+    """Return the cost in USD if every request is answered at full length."""
+    return sum(
+        (100 + TOKENS_PER_WORD * case.words) * (case.row.price_input or 0)
+        + case.max_tokens * (case.row.price_output or 0)
+        for case in cases
+    )
+
+
+def run_library(
+    case: Case, make_llms: Callable[[], LLMs], secrets: Sequence[str]
+) -> dict[str, Any]:
+    """Send the prompt through `LLMs`, with no other model to fall back on."""
+    try:
+        llms = make_llms()
+        llms.apply_config(_config([case.row.host], candidate_models=[case.row.name]))
+        reply = llms.send_prompt(PROMPT, SYSTEM, case.row.name, 0.0, MAX_TOKENS)
+    except Exception as error:  # noqa: BLE001 - every failure is a result
+        return {"outcome": "error", "error": describe_error(error, secrets)}
+    return {"outcome": "ok" if reply.strip() else "empty reply"}
+
+
+def run_raw(
+    case: Case, call: Mapping[str, Any], litellm: Any, secrets: Sequence[str]
+) -> dict[str, Any]:
+    """Send one request with `litellm.completion`, without any retry."""
+    extra = dict(case.arguments or {})
+    if "model" in extra:
+        extra["model"] = f"{str(call['model']).split('/')[0]}/{extra['model']}"
+    arguments = {
+        "messages": [{"role": "user", "content": " ".join([PROMPT] * case.words)}],
+        "max_tokens": MAX_TOKENS,
+        "timeout": TIMEOUT_SECONDS,
+        "num_retries": 0,
+        "max_retries": 0,
+        **call,
+        **extra,
+    }
+    start = time.monotonic()
+    try:
+        answer = litellm.completion(**arguments)
+    except Exception as error:  # noqa: BLE001 - every failure is a result
+        return {
+            "outcome": "error",
+            "seconds": round(time.monotonic() - start, 2),
+            "error": describe_error(error, secrets),
+        }
+    hidden = getattr(answer, "_hidden_params", None) or {}
+    headers = getattr(answer, "_response_headers", None) or hidden.get(
+        "additional_headers"
+    )
+    usage = answer["usage"] or {}
+    return {
+        "outcome": "ok",
+        "seconds": round(time.monotonic() - start, 2),
+        "finish_reason": str(answer["choices"][0]["finish_reason"]),
+        "usage": {
+            name: usage[name]
+            for name in ("prompt_tokens", "completion_tokens")
+            if isinstance(usage[name], int)
+        },
+        "headers": describe_headers(headers),
+    }
+
+
+def write_fixtures(out: Path, data: Mapping[str, Any], secrets: Iterable[str]) -> None:
+    """Write the results, unless a piece of a key is in them.
+
+    Raises:
+        LeakError: A run of characters from a key was found; nothing is written.
+    """
+    text = json.dumps(data, indent=2, sort_keys=True) + "\n"
+    for secret in secrets:
+        size = min(_KEY_PIECE, len(secret))
+        if any(secret[i : i + size] in text for i in range(len(secret) - size + 1)):
+            raise LeakError("a piece of a key is still in the results")
+    out.write_text(text, encoding="utf-8")
+
+
+def _config(hosts: Sequence[str], **options: Any) -> LLMConfig:
+    """Return a config that loads only cleared models of these providers."""
+    return LLMConfig(
+        hosts=hosts,
+        only_cleared_models=True,
+        allow_local_models=False,
+        rate_db_path=THROTTLE_DB,
+        **options,
+    )
+
+
+def _versions() -> dict[str, str | None]:
+    """Return the versions of what was used."""
+    found: dict[str, str | None] = {"python": platform.python_version()}
+    for name in ("emmykit", "litellm", "openai", "httpx"):
+        try:
+            found[name] = version(name)
+        except PackageNotFoundError:
+            found[name] = None
+    return found
+
+
+def _parse(argv: Sequence[str] | None) -> argparse.Namespace:
+    """Parse the command line."""
+    parser = argparse.ArgumentParser(description="Try emmykit.llm with real providers.")
+    parser.add_argument("--hosts", nargs="+", default=list(HOSTS), metavar="HOST")
+    parser.add_argument("--out", type=Path, default=Path(DEFAULT_OUT))
+    parser.add_argument(
+        "--long-prompt",
+        action="store_true",
+        help="also send each provider a prompt too long for one of its models",
+    )
+    return parser.parse_args(argv)
+
+
+def main(
+    argv: Sequence[str] | None = None,
+    *,
+    ask: Callable[[str], str] = input,
+    make_llms: Callable[[], LLMs] = LLMs,
+) -> int:
+    """Run the check.
+
+    Args:
+        argv: The arguments; defaults to those of the process.
+        ask: Asks a question and returns the answer.
+        make_llms: Makes the object whose models are tried.
+
+    Returns:
+        0 if every provider with a key answered through `LLMs`, else 1.
+    """
+    args = _parse(argv)
+    names = ", ".join(f"{host.upper()}_API_KEY" for host in args.hosts)
+    llms = make_llms()
+    try:
+        llms.apply_config(_config(args.hosts))
+    except RuntimeError as error:  # no model is left, most often for want of a key
+        print(f"No model to try. Is one of {names} set?\n{error}", file=sys.stderr)
+        return 1
+    # The rows behind model_info, for what a model accepts. All are cleared.
+    rows = list(llms._entries.values())
+    cases = [
+        case
+        for host in args.hosts
+        for case in choose_cases(
+            (row for row in rows if row.host == host), long_prompt=args.long_prompt
+        )
+    ]
+    if not cases:
+        print("No model with a known price to try.", file=sys.stderr)
+        return 1
+
+    for host in args.hosts:
+        mine = [case for case in cases if case.row.host == host]
+        models = ", ".join(dict.fromkeys(case.row.name for case in mine))
+        print(f"{host}: {len(mine)} requests, {models or 'none (no key set)'}")
+    print(f"This can cost ${most_it_can_cost(cases):.2f} at most.")
+    if ask("Send these requests? [y/N] ").strip().lower() not in ("y", "yes"):
+        print("Nothing was sent.")
+        return 1
+
+    os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
+    litellm = importlib.import_module("litellm")
+    setattr(litellm, "suppress_debug_info", True)  # noqa: B010 - untyped module
+    secrets = key_values(os.environ)
+    results = []
+    failed = False
+    for case in cases:
+        if case.arguments is None:
+            result = run_library(case, make_llms, secrets)
+            good = result["outcome"] == "ok"
+            failed |= not good
+            print(f"{'worked' if good else 'FAILED'}  {case.row.name}, through LLMs")
+            if "error" in result:
+                print(f"        {result['error']['message']}")
+        else:
+            call = llms._litellm_call_args(case.row.name)
+            result = run_raw(case, call, litellm, secrets)
+            print(f"        {case.row.name}, {case.name}: {result['outcome']}")
+        results.append({"case": case.name, "model": case.row.name, **result})
+
+    selection = llms.describe_selection()
+    data = {
+        "format": 1,
+        "created": datetime.now(UTC).date().isoformat(),
+        "versions": _versions(),
+        "platform": f"{platform.system()} {platform.machine()}",
+        "catalogue": selection.get("catalogue"),
+        "scores": selection.get("scores"),
+        "cases": results,
+    }
+    try:
+        write_fixtures(args.out, data, secrets)
+    except LeakError as error:
+        print(f"{args.out} was not written: {error}", file=sys.stderr)
+        return 1
+    print(f"Wrote {args.out}. Please read it before you pass it on.")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1306,6 +1306,46 @@ def test_a_temperature_is_sent_unless_known_to_be_refused(
     assert _temperature_warnings(caplog) == []
 
 
+def _like_current_litellm(calls: list[dict[str, Any]]) -> Callable[..., Any]:
+    """Return a completion that refuses gpt-5-mini a temperature unless told to drop it, as LiteLLM 1.114 does."""
+    def completion(**kwargs: Any) -> Any:
+        calls.append(kwargs)
+        if kwargs["model"] == "openai/gpt-5-mini" and "temperature" in kwargs and not kwargs.get("drop_params"):
+            raise ValueError("UnsupportedParamsError: Only temperature=1 is supported")
+        return {"choices": [{"message": {"content": kwargs["model"]}}]}
+    return completion
+
+
+def test_a_model_litellm_refuses_a_temperature_still_answers(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fails if LiteLLM's own refusal hands the prompt to another model.
+
+    models.dev says ten current OpenAI models accept a temperature; LiteLLM 1.114 refuses to send them one.
+    """
+    calls: list[dict[str, Any]] = []
+    models = _with_temperature(True)
+    models.apply_config(LLMConfig(**CONFIG))
+    monkeypatch.setitem(sys.modules, "litellm", types.SimpleNamespace(completion=_like_current_litellm(calls)))
+    assert models.send_prompt("hi", "sys", model="gpt-5-mini", temperature=0.0) == "openai/gpt-5-mini"
+    assert len(calls) == 1
+
+
+def test_failover_reaches_a_model_litellm_refuses_a_temperature(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fails if only the first request lets LiteLLM drop the temperature."""
+    calls: list[dict[str, Any]] = []
+    models = _with_temperature(True)
+    models.apply_config(LLMConfig(**CONFIG))
+    answer = _like_current_litellm(calls)
+
+    def completion(**kwargs: Any) -> Any:
+        if kwargs["model"] == "openai/gpt-6-luna":
+            raise ValueError("down")
+        return answer(**kwargs)
+
+    monkeypatch.setitem(sys.modules, "litellm", types.SimpleNamespace(completion=completion))
+    assert models.send_prompt("hi", "sys", model="gpt-6-luna", temperature=0.0) == "openai/gpt-5-mini"
+    assert len(calls) == 1
+
+
 def test_failover_decides_about_the_temperature_for_each_model(monkeypatch: pytest.MonkeyPatch) -> None:
     """Fails if the second attempt follows the first model's row, or sends one regardless."""
     models = _with_temperature(False)
@@ -1410,7 +1450,7 @@ def test_a_local_model_goes_through_the_openai_compatible_route(
         "model": "openai/llama-local", "custom_llm_provider": "openai",
         "api_base": "http://localhost:8080/v1", "api_key": sent_key,
         "messages": [{"role": "system", "content": "sys"}, {"role": "user", "content": "hi"}],
-        "temperature": 0.5, "max_tokens": 7}]
+        "temperature": 0.5, "drop_params": True, "max_tokens": 7}]
 
 
 @pytest.mark.parametrize("served", ["openai/gpt-oss-20b", "m", "meta-llama/Llama-3.1-8B"])
