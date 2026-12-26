@@ -21,7 +21,9 @@ To upgrade code that uses `LLMs`: remove `rate_retry_max_attempts` from your
   `attempts` list every request and why it failed.
 - `LLMConfig.retries_per_model`, `max_failover_candidates` and
   `request_timeout`.
-- `LLMs(transports=...)` replaces the way requests are sent.
+- `LLMs(transports=...)` replaces the way requests are sent. With
+  `only_cleared_models`, every request has `pin_address` set: your transport must
+  then use the host's own address and key, or refuse.
 - The model catalogue keeps the most input tokens a model takes, as
   `max_input`, where models.dev states it. The catalogue file format is now 2:
   a cache written by an earlier version is refreshed, or the bundled snapshot
@@ -64,11 +66,16 @@ To upgrade code that uses `LLMs`: remove `rate_retry_max_attempts` from your
   use another model or to add headers: `litellm.model_fallbacks`,
   `litellm.model_alias_map`, `litellm.headers`, `litellm.proxy_auth` or
   `$OPENAI_CUSTOM_HEADERS`. Without `only_cleared_models`, these settings of
-  `litellm` cause a warning, once per host.
+  `litellm` cause a warning, once per host. `NotClearedError` names the setting
+  that keeps a host from being used, also if the host was left out when the
+  config was applied.
+- The paid availability probe of a host is sent, and its answer kept, separately
+  with and without `only_cleared_models`.
 - `python -m emmykit.llm check` still names a redirect that `only_cleared_models`
   ignores, but no longer exits 1 for it. It now reports
-  `$OPENAI_CUSTOM_HEADERS`. `show --strict` calls a host that it leaves out
-  `not usable in strict mode`.
+  `$OPENAI_CUSTOM_HEADERS`. `check` and `show --strict` both call a host that
+  `only_cleared_models` cannot use `not usable in strict mode`, and name what is
+  in the way.
 - `tokenize()` uses `tiktoken` for OpenAI models only. For others, without
   LiteLLM, it counts words and punctuation marks.
 

@@ -109,7 +109,7 @@ def test_build_model_info_keeps_a_missing_table_skill_unknown(
     or table value is dropped.
     """
     models = LLMs()
-    monkeypatch.setattr(models, "_is_provider_available", lambda provider, model: True)
+    monkeypatch.setattr(models, "_is_provider_available", lambda *args: True)
     monkeypatch.setattr(
         models, "_get_model_pricing_and_context", lambda model: (0.0, 0.0, 1)
     )

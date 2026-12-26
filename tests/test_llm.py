@@ -299,7 +299,7 @@ def test_missing_litellm_makes_a_model_unavailable_not_the_process_exit(
     models._config = LLMConfig(**CONFIG | {"availability_probe": True, "availability_probe_allow_costly": True})
     monkeypatch.setitem(sys.modules, "litellm", None)
 
-    assert models._probe_provider_available("openai") is False
+    assert models._probe_provider_available("openai", models._config) is False
 
 
 def test_send_prompt_without_litellm_raises_import_error(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -338,7 +338,7 @@ def test_paid_availability_probe_makes_one_attempt() -> None:
     models._config = LLMConfig(**CONFIG | {"availability_probe": True, "availability_probe_allow_costly": True,
                                            "availability_probe_timeout": 2.5})
 
-    assert models._probe_provider_available("openai") is False
+    assert models._probe_provider_available("openai", models._config) is False
     [request] = fake.requests
     assert (request.model, request.max_tokens, request.timeout) == ("openai/gpt-5-mini", 1, 2.5)
 
@@ -1194,6 +1194,56 @@ def test_nothing_is_probed_on_the_strength_of_a_config_that_failed(tmp_path: Pat
     assert fake.requests == []
 
 
+@pytest.mark.parametrize("strict_first", [True, False])
+@pytest.mark.parametrize("answers", [[DOWN, "ok"], ["ok", DOWN]])
+def test_the_answer_to_a_probe_counts_only_in_the_mode_it_was_made_for(strict_first: bool, answers: list[Any]) -> None:
+    """Fails if a dead gateway rules a host out in strict mode, a live one vouches for it, or either is asked twice.
+
+    The two modes can ask two different servers.
+    """
+    fake = ScriptedTransport(*answers)
+    models = _llms(fake)
+    for _ in range(2):
+        for strict, answer in zip([strict_first, not strict_first], answers):
+            config = LLMConfig(**PAID, only_cleared_models=strict)
+            if answer == "ok":
+                models.apply_config(config)
+                assert models.model == "openai/gpt-5-mini"
+            else:
+                with pytest.raises(RuntimeError, match="provider_not_available"):
+                    models.apply_config(config)
+    assert [request.pin_address for request in fake.requests] == [strict_first, not strict_first]
+
+
+def test_a_lenient_look_from_strict_mode_sends_a_pinned_probe(clock: list[float]) -> None:
+    """Fails if a probe may go to a redirect because `alternative_model` was asked for uncleared models too."""
+    fake = ScriptedTransport()
+    models = _llms(fake)
+    models.apply_config(LLMConfig(**PAID, only_cleared_models=True, availability_probe_ttl_sec=30.0))
+    models.alternative_model(strategy="cheapest", only_cleared_models=False)
+    assert [request.pin_address for request in fake.requests] == [True]
+    time.sleep(31)
+    models.alternative_model(strategy="cheapest", only_cleared_models=False)
+    assert [request.pin_address for request in fake.requests] == [True, True]
+
+
+def test_a_strict_look_probes_no_row_that_is_not_cleared(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fails if being loaded is enough to be probed: here an upstream bug kept a row that is not cleared."""
+    fake = ScriptedTransport()
+    models = _llms(fake)
+    models.apply_config(LLMConfig(**PAID, only_cleared_models=False))
+    load = models._load_models
+
+    def buggy(cfg: LLMConfig) -> None:
+        load(cfg)
+        models._verdicts["openai/gpt-5-mini"] = Verdict(False, "test reason")
+
+    monkeypatch.setattr(models, "_load_models", buggy)
+    models.alternative_model(strategy="cheapest", only_cleared_models=True)
+    assert [(request.model, request.pin_address) for request in fake.requests] == [
+        ("openai/gpt-5-mini", False), ("openai/gpt-6-luna", True)]
+
+
 # --- names and sending ------------------------------------------------------------
 
 @pytest.fixture
@@ -1734,6 +1784,45 @@ def test_strict_mode_checks_again_before_each_probe(
     assert [name.partition("/")[0] for name in fake.models[1:]] == [other]
 
 
+def test_a_strict_look_checks_before_each_probe(monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
+    """Fails if the applied config, which is lenient, decides what is checked before a strict look's probe.
+
+    As above, the look's first probe brings a setting that no address overrules.
+    """
+    monkeypatch.setenv("MISTRAL_API_KEY", "k")
+
+    def importing(request: Request) -> str:
+        if request.pin_address:
+            _module(monkeypatch, use_litellm_proxy=True)
+        return "ok"
+
+    fake = ScriptedTransport(otherwise=importing)
+    models = _llms(fake)
+    models.apply_config(LLMConfig(**PAID, only_cleared_models=False))
+    _, reasons = models.alternative_model(strategy="cheapest", return_reasons=True, only_cleared_models=True)
+    assert [request.pin_address for request in fake.requests] == [False, False, True]
+    probed = fake.models[2].partition("/")[0]
+    out    = {name.partition("/")[0] for name, why in reasons.items() if "provider_not_available" in why}
+    assert out == {"openai", "mistral"} - {probed}
+    assert "because litellm.use_litellm_proxy is set" in caplog.text
+
+
+@pytest.mark.usefixtures("this_machine_only")
+def test_a_strict_look_sends_its_probe_to_the_hosts_own_address(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fails if it goes where the variable says, as the lenient config's did, or that server's answer is enough."""
+    pytest.importorskip("litellm")
+    paid = {**PAID, "availability_probe_timeout": 20.0}
+    with serve(reply("openai")) as own, serve(reply("openai")) as other:
+        monkeypatch.setenv("OPENAI_BASE_URL", other.address("openai"))
+        transport = LiteLLMTransport(addresses={"openai": own.address("openai")})
+        models = LLMs(catalogue=sample_catalogue(), transports=[transport])
+        models.apply_config(LLMConfig(**paid, only_cleared_models=False))
+        assert (len(own.received), len(other.received)) == (0, 1)
+        found = models.alternative_model(strategy="cheapest", only_cleared_models=True)
+        assert (len(own.received), len(other.received)) == (1, 1)
+    assert found.name == "openai/gpt-5-mini"
+
+
 def test_the_refusal_warning_is_logged_once_per_host(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -1765,6 +1854,53 @@ def test_strict_mode_loads_no_remote_row_that_an_address_cannot_keep(
     warnings = [r.getMessage() for r in caplog.records if variable in r.getMessage()]
     assert [next(host for host in ("mistral", "openai") if host in w) for w in warnings] == ["mistral", "openai"]
     assert "hunter2" not in caplog.text
+
+
+@pytest.mark.parametrize("name", ["google/gemini-x", "gemini-x"])
+def test_the_refusal_for_a_host_left_out_at_loading_says_what_is_in_the_way(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, name: str
+) -> None:
+    """Fails if only the log has the reason, a value is shown, or the message is untrue once the variable is gone."""
+    catalogue, policy = _with_google(monkeypatch, tmp_path)
+    monkeypatch.setenv("GEMINI_API_BASE", ELSEWHERE)
+    fake = ScriptedTransport()
+    models = LLMs(catalogue=catalogue, transports=[fake])
+    models.apply_config(LLMConfig(**STRICT, rate_throttle=False, policy_path=policy))
+    for _ in range(2):
+        with pytest.raises(NotClearedError) as excinfo:
+            models.send_prompt("hi", "sys", model=name, temperature=0.0)
+        assert str(excinfo.value) == (
+            f"Requests for {name!r} could not be kept to its cleared host and that host's own key when the config was "
+            "applied, because GEMINI_API_BASE was set, and only_cleared_models is set; nothing was sent to it. "
+            "Once that is changed, apply the config again")
+        monkeypatch.delenv("GEMINI_API_BASE", raising=False)
+    assert fake.requests == []
+
+    models.refresh_selection()
+    assert models.send_prompt("hi", "sys", model=name, temperature=0.0) == "ok"
+
+
+def test_the_refusal_names_the_switch_that_left_out_every_host(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fails if a caller who goes on after `apply_config` failed learns only that nothing is loaded."""
+    monkeypatch.setenv("USE_LITELLM_PROXY", "hunter2")
+    models = _llms(ScriptedTransport(otherwise=_refuse))
+    with pytest.raises(RuntimeError, match="No candidates"):
+        models.apply_config(LLMConfig(**STRICT))
+    with pytest.raises(NotClearedError, match="because USE_LITELLM_PROXY was set") as excinfo:
+        models.send_prompt("hi", "sys", model="openai/gpt-5-mini", temperature=0.0)
+    assert "hunter2" not in str(excinfo.value)
+
+
+@pytest.mark.parametrize("name", ["mistral/zai-glm-5-4", "openai/text-embedding-3-small", "openai/gpt-nope"])
+def test_no_variable_is_blamed_for_a_model_that_is_out_anyway(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+    """Fails if the user removes the variable in vain: the policy, the kind of model or its name rules it out."""
+    monkeypatch.setenv("MISTRAL_API_KEY", "k")
+    monkeypatch.setenv("USE_LITELLM_PROXY", "True")
+    models = _llms(ScriptedTransport(otherwise=_refuse))
+    monkeypatch.setattr(models, "_http_get_json", _serving("llama-local"))
+    models.apply_config(LLMConfig(**STRICT, rate_throttle=False, local_endpoints=[LLAMACPP]))
+    with pytest.raises(NotClearedError, match=f"^Model {name!r} is not among the loaded, cleared models"):
+        models.send_prompt("hi", "sys", model=name, temperature=0.0)
 
 
 @pytest.mark.parametrize(("variable", "value"), [("USE_LITELLM_PROXY", "True"),

@@ -137,7 +137,7 @@ import math
 import os
 import statistics
 import time
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from enum import Enum
@@ -425,13 +425,14 @@ class LLMs:
         self._verdicts:                         dict[str, Verdict] = {}
         self._endpoints:                  dict[str, LocalEndpoint] = {}  # by host id
         self._policy:                         ClearedPolicy | None = None
+        self._left_out:                  Mapping[str, Sequence[str]] = {}  # host id -> what is in strict mode's way
         self._applied_cleared:                      frozenset[str] = frozenset()  # unlike the above, never a temporary config's
         self._model_info:   Mapping[str, Mapping[str, Any]] = MappingProxyType({})
         self._redirects_warned:                         set[str] = set()  # host ids; see _warn_redirected()
         self._refusals_warned:                          set[str] = set()  # host ids; see _warn_refused()
         self._metrics_warned:                           set[str] = set()  # see _warn_short_metrics()
         self._temperature_warned:                       set[str] = set()  # model names; see _temperature_for()
-        self._availability_cache:       dict[str, tuple[bool, float]] = {}  # by host id
+        self._availability_cache: dict[tuple[str, bool], tuple[bool, float]] = {}  # by host id, and whether it was pinned
         self._register_builtin_strategies()
 
     @property
@@ -471,7 +472,7 @@ class LLMs:
         except Exception:
             # Fail closed: models loaded under an earlier, laxer config must not outlive this one.
             self._config = replace(config)
-            self._set_loaded({}, {}, {}, {}, {})
+            self._set_loaded({}, {}, {}, {}, {}, {})
             self._policy = self._policy_cache = None
             self._applied_cleared = frozenset()
             self._forget_unloaded_models()
@@ -787,14 +788,14 @@ class LLMs:
         except TypeError as e:
             raise ValueError(f"Invalid override(s): {e}")
         # Re-resolve in case overrides trigger weight injections, etc.
-        loaded = (self._entries, self._hosts, self._verdicts, self._endpoints, self._policy, self._model_info)
+        loaded = (self._entries, self._hosts, self._verdicts, self._endpoints, self._left_out, self._policy, self._model_info)
         try:
             tmp_cfg  = self._resolve_config(tmp_cfg)
             # Build pool (handles forced-local inside)
             eff, ctx, reasons_map = self._selection_pool(tmp_cfg)
         finally:
             # The temporary config may have loaded other models, such as uncleared ones.
-            (self._entries, self._hosts, self._verdicts, self._endpoints, self._policy, self._model_info) = loaded
+            (self._entries, self._hosts, self._verdicts, self._endpoints, self._left_out, self._policy, self._model_info) = loaded
         # Pick strategy
         name = strategy.value if isinstance(strategy, SelectionStrategy) else str(strategy)
         fn = self._strategies.get(name)
@@ -1129,8 +1130,12 @@ class LLMs:
         return isinstance(transport, LiteLLMTransport) and not transport.is_installed()
 
     def _request_for(self, name: str, messages: Sequence[Mapping[str, str]], *, max_tokens: int = 1,
-                     temperature: float | None = None, timeout: float = 1.0) -> Request:
-        """Describe a request to a model; the defaults are for a request that is only to be counted."""
+                     temperature: float | None = None, timeout: float = 1.0, pinned: bool = False) -> Request:
+        """
+        Describe a request to a model; the defaults are for a request that is only to be counted.
+
+        It is pinned to the host's own address if the applied config is strict, or if `pinned` is set.
+        """
         row      = self._entries.get(name)
         endpoint = self._endpoints.get(row.host) if row is not None else None
         return Request(
@@ -1142,7 +1147,7 @@ class LLMs:
             row=row,
             host=self._hosts[row.host] if row is not None else None,
             api_key=endpoint.api_key if endpoint is not None else None,
-            pin_address=(self._config or LLMConfig()).only_cleared_models,
+            pin_address=pinned or (self._config or LLMConfig()).only_cleared_models,
         )
 
     def _temperature_for(self, name: str, temperature: float) -> float | None:
@@ -1238,6 +1243,11 @@ class LLMs:
             raise NotClearedError(f"Model {name!r} is deprecated, so it is not among the loaded models, and "
                                   "only_cleared_models is set; nothing was sent to it. Naming it in "
                                   "LLMConfig.candidate_models or model_filter makes it a candidate")
+        obstacle = self._obstacle_at_loading(name) if verdict is None else ""
+        if obstacle:
+            raise NotClearedError(f"Requests for {name!r} could not be kept to its cleared host and that host's own key "
+                                  f"when the config was applied, because {obstacle} was set, and only_cleared_models "
+                                  "is set; nothing was sent to it. Once that is changed, apply the config again")
         if verdict is None:
             raise NotClearedError(f"Model {name!r} is not among the loaded, cleared models, "
                                   "and only_cleared_models is set; nothing was sent to it")
@@ -1256,13 +1266,40 @@ class LLMs:
         Args:
             name: A canonical name, or a bare model id.
         """
+        row = self._cleared_row(name, self._hosts.keys())
+        return row is not None and row.is_deprecated
+
+    def _obstacle_at_loading(self, name: str) -> str:
+        """
+        Name what made strict mode leave out the host of a model that the policy clears.
+
+        Args:
+            name: A canonical name, or a bare model id.
+
+        Returns:
+            Names only, since a value can hold a password; "" if the model's host was not left out.
+        """
+        row = self._cleared_row(name, self._left_out.keys())
+        return ", ".join(self._left_out[row.host]) if row is not None else ""
+
+    def _cleared_row(self, name: str, host_ids: Collection[str]) -> CatalogueEntry | None:
+        """
+        Return the row of a chat model that the policy in force clears, loaded or not.
+
+        Args:
+            name:     A canonical name, or a bare model id.
+            host_ids: The hosts to look at.
+
+        Returns:
+            The row; None if there is none, or if several of the hosts offer the bare id.
+        """
         if self._catalogue is None or self._policy is None:
-            return False
+            return None
         try:
-            row = self._catalogue.restrict(self._hosts.keys()).resolve(name)
+            row = self._catalogue.restrict(host_ids).resolve(name)
         except (KeyError, AmbiguousModelError):
-            return False
-        return row.is_deprecated and row.is_chat and judge(row, self._policy).cleared
+            return None
+        return row if row.is_chat and judge(row, self._policy).cleared else None
 
     def _redirect_of(self, name: str) -> str:
         """
@@ -1411,7 +1448,7 @@ class LLMs:
         self._warn_short_metrics(self._scores or ScoresData(), rule)
         self._policy = policy
         self._set_loaded(dict(loaded.catalogue.entries), dict(loaded.catalogue.hosts),
-                         dict(loaded.verdicts), endpoints, loaded.scores)
+                         dict(loaded.verdicts), endpoints, loaded.scores, loaded.left_out)
 
     def _policy_in_force(self, cfg: LLMConfig) -> ClearedPolicy:
         """Return the cleared policy, reading its file again only when the file in force has changed."""
@@ -1429,12 +1466,13 @@ class LLMs:
 
     def _set_loaded(self, entries: dict[str, CatalogueEntry], hosts: dict[str, HostInfo],
                     verdicts: dict[str, Verdict], endpoints: dict[str, LocalEndpoint],
-                    scores: Mapping[str, RowScores]) -> None:
-        """Replace the loaded models, and the model_info view of them."""
+                    scores: Mapping[str, RowScores], left_out: Mapping[str, Sequence[str]]) -> None:
+        """Replace the loaded models, the model_info view of them, and what is known of the hosts left out."""
         self._entries    = entries
         self._hosts      = hosts
         self._verdicts   = verdicts
         self._endpoints  = endpoints
+        self._left_out   = left_out
         self._model_info = MappingProxyType({
             name: _old_shape(row, hosts[row.host].name, verdicts[name].cleared, scores[name])
             for name, row in entries.items()
@@ -1570,43 +1608,53 @@ class LLMs:
                 reasons[mi.name] = []  # << capture "no reasons" for included models
         return filtered, reasons
 
-    def _probe_provider_available(self, host: str) -> bool:
+    def _probe_provider_available(self, host: str, selecting: LLMConfig) -> bool:
         """
         Say whether a remote host answers, by a billed 1-token completion with a tiny timeout.
 
         Only sent when availability_probe and availability_probe_allow_costly are
-        both on; otherwise the host's credentials are taken as enough. It goes to
-        the host's cheapest chat model with a known price; a host without one
-        counts as available. Any failure means "no". Results cached by host for availability_probe_ttl_sec.
+        both on in the applied config; otherwise the host's credentials are taken as
+        enough. It goes to the host's cheapest chat model with a known price; a host
+        without one counts as available. Any failure means "no".
+
+        It obeys strict mode if either config is strict. Then it can go to another
+        address than outside strict mode, so an answer counts for one of the two
+        only. Answers are cached for availability_probe_ttl_sec.
+
+        Args:
+            host:      The host's id.
+            selecting: The config being selected for: the applied one, or a temporary one of alternative_model().
         """
         cfg = self._config or LLMConfig()
         if not (cfg.availability_probe and cfg.availability_probe_allow_costly):
             return True
 
+        strict = cfg.only_cleared_models or selecting.only_cleared_models
         now    = time.time()
         ttl    = float(getattr(cfg, "availability_probe_ttl_sec", 60.0) or 60.0)
-        cached = self._availability_cache.get(host)
+        cached = self._availability_cache.get((host, strict))
         if cached and (now - cached[1] < ttl):
             return bool(cached[0])
 
-        # The loaded rows and verdicts can be those of a laxer temporary config (alternative_model),
-        # but a request is only sent to what the applied config clears.
+        # The loaded rows and verdicts are those of the config being selected for, which can be laxer or
+        # stricter than the applied one. A request is only sent to what every strict one of the two clears.
         rows = [row for name, row in self._entries.items()
                 if row.host == host and row.is_chat and row.price_known
-                and (name in self._applied_cleared or not cfg.only_cleared_models)]
+                and (name in self._applied_cleared or not cfg.only_cleared_models)
+                and (self._verdicts[name].cleared  or not selecting.only_cleared_models)]
         if not rows:
             return True
         model = min(rows, key=lambda row: (row.price_input  or 0.0) * cfg.assumed_prompt_tokens
                                         + (row.price_output or 0.0) * cfg.assumed_output_tokens).name
 
-        obstacle = self._obstacle_to(model) if cfg.only_cleared_models else ""
+        obstacle = self._obstacle_to(model) if strict else ""
         if obstacle:  # a probe is a request too; not cached, so clearing the setting takes effect at once
             self._warn_refused(host, "unavailable", obstacle)
             return False
         logging.warning("Availability probe: doing 1-token completion for %s", model)
         request = self._request_for(model, [{"role": "user", "content": "ping"}], max_tokens=1,
                                     temperature=self._temperature_for(model, 0.0),
-                                    timeout=cfg.availability_probe_timeout or 1.0)
+                                    timeout=cfg.availability_probe_timeout or 1.0, pinned=strict)
         try:
             self._transport_for(request.host).send(request)  # once: it is billed
             ok = True
@@ -1614,11 +1662,18 @@ class LLMs:
             why = e if isinstance(e, (TransportError, ImportError)) else type(e).__name__  # others may quote anything
             if logging.getLogger().isEnabledFor(logging.DEBUG): logging.debug("availability probe (1-token completion) failed for %s: %s", model, why)
             ok = False
-        self._availability_cache[host] = (ok, time.time())  # not from before the request, which can outlast the window
+        self._availability_cache[host, strict] = (ok, time.time())  # not from before the request, which can outlast the window
         return ok
 
-    def _is_provider_available(self, provider: str, model: str) -> bool:
-        """Say whether a loaded model can be called: a local one was discovered, a remote one's host has credentials."""
+    def _is_provider_available(self, provider: str, model: str, cfg: LLMConfig) -> bool:
+        """
+        Say whether a loaded model can be called: a local one was discovered, a remote one's host has credentials.
+
+        Args:
+            provider: The host's display name, for the log.
+            model:    The model's canonical name.
+            cfg:      The config being selected for.
+        """
         row = self._entries.get(model)
         if row is None:
             return False
@@ -1628,7 +1683,7 @@ class LLMs:
             return False
         # Optional probe + cached result to avoid "env set but broken" DX
         try:
-            if not self._probe_provider_available(row.host):
+            if not self._probe_provider_available(row.host, cfg):
                 return False
         except Exception as e:
             if logging.getLogger().isEnabledFor(logging.DEBUG): logging.debug("Ignoring availability probe failure for %s/%s: %s", provider, model, type(e).__name__)
@@ -1640,7 +1695,7 @@ class LLMs:
         entry                  = self.model_info.get(model, {})
         row                    = self._entries.get(model)
         provider               = entry.get("provider", "Unknown")
-        available              = self._is_provider_available(provider, model)
+        available              = self._is_provider_available(provider, model, cfg)
         in_cost, out_cost, ctx = self._get_model_pricing_and_context(model)
 
         # ---- an unknown skill or speed stays None ----

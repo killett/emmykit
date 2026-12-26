@@ -208,7 +208,15 @@ class RequestRejectedError(TransportError):
 
 
 class Transport(Protocol):
-    """A way of sending requests."""
+    """A way of sending requests.
+
+    In strict mode, a request has ``pin_address`` set, and the transport has to keep
+    it to ``request.host``. It sends the request to that host's own address with that
+    host's own key, whatever a variable or a setting of its library says, and adds no
+    other service's credential. If it cannot be sure of that, it sends nothing and
+    raises a :class:`TransportError`. ``LLMs`` relies on this: it checks what is known
+    to be in LiteLLM's way, and not what another transport does.
+    """
 
     def handles(self, host: HostInfo | None) -> bool:
         """Say whether this transport sends to a host.

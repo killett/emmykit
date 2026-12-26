@@ -277,7 +277,7 @@ def _date(fetched_at: datetime | None) -> str:
 
 
 def _not_usable(host_id: str, names: Sequence[str]) -> str:
-    """Name a host that strict mode leaves out, and what is in the way."""
+    """Name a host that strict mode cannot use, and what is in the way."""
     return f"not usable in strict mode: {host_id} ({', '.join(names)} is set)"
 
 
@@ -348,25 +348,26 @@ def _address_lines(
 ) -> tuple[list[str], list[str]]:
     """Report what changes where or how the requests of the hosts in view go.
 
+    There is at most one line for a host. For one that strict mode cannot use, it
+    is the line of ``show --strict``, which names only what is in the way.
+
     Args:
         view: The hosts in view.
         environ: Environment variables, which may redirect a host.
 
     Returns:
-        The redirects that strict mode ignores, and the problems: whatever keeps
-        strict mode from using a host.
+        The redirects that strict mode ignores, and the problems: the hosts that
+        strict mode cannot use.
     """
     ignored, problems = [], []
     for host_id, host in sorted(view.hosts.items()):
-        variables = redirects(host, environ)
-        in_the_way = obstacles(host, environ)
-        line = f"redirected host: {host_id} ({', '.join(variables)} is set"
-        if variables and in_the_way:
-            problems.append(f"{line})")
-        elif variables:
-            ignored.append(f"{line}; strict mode ignores it)")
-        if others := [name for name in in_the_way if name not in variables]:
-            problems.append(_not_usable(host_id, others))
+        if in_the_way := obstacles(host, environ):
+            problems.append(_not_usable(host_id, in_the_way))
+        elif variables := redirects(host, environ):
+            ignored.append(
+                f"redirected host: {host_id} ({', '.join(variables)} is set; "
+                "strict mode ignores it)"
+            )
     return ignored, problems
 
 
