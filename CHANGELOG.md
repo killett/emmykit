@@ -6,6 +6,13 @@ All notable changes to `emmykit` are documented here. Format follows
 
 ## [Unreleased]
 
+### Added
+
+- The model catalogue keeps the most input tokens a model takes, as
+  `max_input`, where models.dev states it. The catalogue file format is now 2:
+  a cache written by an earlier version is refreshed, or the bundled snapshot
+  is used instead.
+
 ## [0.8.0] - 2026-12-26
 
 `emmykit.llm` is rebuilt. Its models, prices, limits and skills now come from

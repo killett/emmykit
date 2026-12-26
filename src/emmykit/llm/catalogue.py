@@ -61,6 +61,7 @@ class CatalogueEntry:
             or ``"declared"``.
         release_date: ISO date of release.
         context: Context window in tokens.
+        max_input: Input limit in tokens.
         max_output: Output limit in tokens.
         price_input: Input price in USD per token.
         price_output: Output price in USD per token.
@@ -82,6 +83,7 @@ class CatalogueEntry:
     lab_source: str | None = None
     release_date: str | None = None
     context: int | None = None
+    max_input: int | None = None
     max_output: int | None = None
     price_input: float | None = None
     price_output: float | None = None

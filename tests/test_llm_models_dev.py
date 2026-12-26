@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from emmykit.llm.catalogue import HostInfo
+from emmykit.llm.catalogue import CatalogueEntry, HostInfo
 from emmykit.llm.models_dev import (
     CatalogueDataError,
     parse_catalogue_file,
@@ -32,11 +32,11 @@ def _keep_rows(data: dict[str, Any], count: int) -> None:
     assert total == count
 
 
-def test_the_file_has_the_version_1_layout() -> None:
+def test_the_file_has_the_version_2_layout() -> None:
     """Fails if a key is renamed or dropped, which would break cache and snapshot."""
     data = reduce_models_dev(models_dev_sample(), fetched_at=FETCHED, etag='"abc"')
     assert {key: data[key] for key in ("format", "source", "fetched_at", "etag")} == {
-        "format": 1,
+        "format": 2,
         "source": "models.dev",
         "fetched_at": "2026-12-24T12:00:00+00:00",
         "etag": '"abc"',
@@ -54,6 +54,7 @@ def test_the_file_has_the_version_1_layout() -> None:
         "canonical": "openai/gpt-6-sol",
         "release_date": "2026-06-01",
         "context": 1_000_000,
+        "max_input": None,
         "max_output": 64_000,
         "price_input": pytest.approx(5e-06),
         "price_output": pytest.approx(2e-05),
@@ -188,6 +189,43 @@ def test_a_limit_that_is_not_a_positive_integer_is_unknown(value: Any) -> None:
     assert (row["gpt-6-sol"]["context"], row["gpt-6-sol"]["max_output"]) == (None, None)
 
 
+def _parsed_luna(limit: dict[str, Any]) -> CatalogueEntry:
+    """The sample's gpt-6-luna, read with the given models.dev limits."""
+    sample = models_dev_sample()
+    sample["openai"]["models"]["gpt-6-luna"]["limit"] = limit
+    data = reduce_models_dev(sample, fetched_at=FETCHED)
+    return parse_catalogue_file(data, layer="memory").resolve("openai/gpt-6-luna")
+
+
+def test_the_input_limit_is_kept() -> None:
+    """Fails if ``limit.input`` is dropped, or confused with another limit."""
+    row = _parsed_luna({"context": 1_050_000, "input": 922_000, "output": 128_000})
+    assert (row.context, row.max_input, row.max_output) == (
+        1_050_000,
+        922_000,
+        128_000,
+    )
+
+
+@pytest.mark.parametrize(
+    "stated",
+    [{}, {"input": 0}, {"input": -1}, {"input": "many"}],
+    ids=["missing", "zero", "negative", "string"],
+)
+def test_a_row_without_an_input_limit_has_none(stated: dict[str, Any]) -> None:
+    """Fails if the context stands in for the input limit, or a bad value passes."""
+    row = _parsed_luna({"context": 1_050_000, "output": 128_000, **stated})
+    assert row.max_input is None
+
+
+def test_a_file_of_the_earlier_format_is_refused() -> None:
+    """Fails if a format 1 cache, which has no input limits, stays in use."""
+    data = _reduced()
+    data["format"] = 1
+    with pytest.raises(CatalogueDataError, match="Unsupported catalogue format: 1"):
+        validate_catalogue_file(data)
+
+
 @pytest.mark.parametrize(
     "value", [True, -1.0, "5", None, float("nan"), float("inf"), 10**400]
 )
@@ -275,7 +313,7 @@ def test_validation_rejects_a_damaged_file(damage: str, message: str) -> None:
     """Fails if that check is missing and a damaged file would replace a good one."""
     data = _reduced()
     if damage == "format":
-        data["format"] = 2
+        data["format"] = 3
     elif damage == "no_mistral":
         del data["hosts"]["mistral"]
     elif damage == "empty_openai":
