@@ -889,7 +889,8 @@ class LLMs:
             model:          A canonical name ("openai/gpt-5-mini"), or a bare id that one active host
                             offers. Any other name is sent as given, with a warning.
             temperature:    Sampling temperature. Left out, with one warning per model, if the catalogue
-                            says that the model does not accept one.
+                            says that the model does not accept one. LiteLLM may also drop it, silently,
+                            for a model that it knows does not.
             max_tokens:     Maximum tokens to generate in the response.
 
         Returns:
@@ -1049,20 +1050,23 @@ class LLMs:
             }
         return {"model": f"{LITELLM_PROVIDER.get(row.host, row.host)}/{row.model_id}"}
 
-    def _temperature_args(self, name: str, temperature: float) -> dict[str, float]:
+    def _temperature_args(self, name: str, temperature: float) -> dict[str, Any]:
         """
         Return the temperature as a request argument, or nothing if the model is known not to accept one.
+
+        LiteLLM refuses some models a temperature that the catalogue says they accept, so it is
+        also told to drop one it would refuse.
 
         Args:
             name:        The model's canonical name.
             temperature: The temperature asked for.
 
         Returns:
-            {"temperature": temperature}, or {}, which is logged once per model.
+            The temperature with LiteLLM's drop_params, or {}, which is logged once per model.
         """
         row = self._entries.get(name)
         if row is None or row.accepts_temperature is not False:  # None = unknown
-            return {"temperature": temperature}
+            return {"temperature": temperature, "drop_params": True}
         if name not in self._temperature_warned:
             logging.warning("Model %s does not accept a temperature; it is left out of the requests", name)
             self._temperature_warned.add(name)
