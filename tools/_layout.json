@@ -31,5 +31,7 @@
   "system": ["check_if_command_exists","detect_country","get_effective_free_memory","is_process_running","kill_process","open_filemanager_with_dirs","open_terminal_and_run_command","start_only_one_instance"],
   "media": ["ensure_even_dimensions","extract_and_concatenate_segments","find_ffmpeg","get_video_duration_seconds","open_dir_in_VLC","open_in_vlc","open_playlist_in_VLC","set_system_volume"],
   "html_files": ["combine_html_files","remove_prefix_from_filename","remove_prefix_from_html_title"],
-  "llm": ["LLMConfig","LLMs","ModelInfo","SelectionContext","SelectionStrategy","StrategyFn","_DEFAULT_MODEL_CONTEXT","_DEFAULT_MODEL_PARAMETERS","_DEFAULT_MODEL_RPM","_DEFAULT_MODEL_SKILL","_DEFAULT_MODEL_TPM_IN","_DEFAULT_MODEL_TPM_OUT"]
+  "llm": ["LLMConfig","LLMs","ModelInfo","SelectionContext","SelectionStrategy","StrategyFn","_DEFAULT_MODEL_PARAMETERS","_DEFAULT_MODEL_RPM","_DEFAULT_MODEL_TPM_IN","_DEFAULT_MODEL_TPM_OUT"],
+  "llm.local": ["LocalEndpoint","discover_local","http_get_json"],
+  "llm.policy": ["ClearedPolicy","NotClearedError","PolicyConflictError","PolicyError","Verdict","apply_policy","judge","load_policy","policy_file","unclassified_labs","unknown_override_hosts","unmatched_overrides"]
 }

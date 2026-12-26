@@ -1,0 +1,20 @@
+# The scoring rule for emmykit.llm: how the catalogue's two skills are read
+# from Epoch's capability index (general) and models.dev's benchmarks (coding).
+#
+# This file is maintained by hand and is never written by code. The owner of the
+# library accepted this rule, and the ranking it gives, on 2026-12-24. The
+# report is docs/superpowers/specs/2026-12-24-llm-scores-spike.md.
+
+# A models.dev or host display name -> the Epoch display name of the same model.
+[general.aliases]
+"Mistral Small 3.1 24B" = "Mistral Small 3.1"
+
+# In order: the first metric that scores a model is its coding skill.
+[[code.metrics]]
+name = "Terminal-Bench"
+version = "4.1"
+variant = "max effort"
+
+[[code.metrics]]
+name = "DeepSWE"
+version = "1.1"

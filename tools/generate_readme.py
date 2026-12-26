@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import ast
 import dataclasses
+import importlib
 import inspect
 import io
 import json
@@ -64,6 +65,8 @@ LAYER_ORDER: list[tuple[int, str]] = [
     (7, "media"),
     (7, "html_files"),
     (8, "llm"),
+    (8, "llm.local"),
+    (8, "llm.policy"),
 ]
 
 # `module: (descriptive subtitle, 1-2 sentence intro)`.
@@ -157,8 +160,12 @@ MODULE_DESCRIPTIONS: dict[str, tuple[str, str]] = {
     "html_files":       ("HTML filename munging + multi-file combination",
                          "Strip a leading prefix from filenames or `<title>` tags, and concatenate multiple HTML files into one."),
     "llm":              ("LLM wrapper, config dataclasses, model selection",
-                         "The 2 000-LOC `LLMs` class wraps `litellm`/`tiktoken` with `LLMConfig`/`ModelInfo` dataclasses, a `SelectionStrategy` enum, "
+                         "The `LLMs` class takes its models from an open-data catalogue and your local servers, and wraps `litellm`/`tiktoken` with `LLMConfig`/`ModelInfo` dataclasses, a `SelectionStrategy` enum, "
                          "and lazy backoff via tenacity."),
+    "llm.local":        ("Local model servers",
+                         "Describe a llama.cpp, vLLM or other OpenAI-compatible server that `LLMs` may use."),
+    "llm.policy":       ("Which models are cleared for use",
+                         "Errors raised when the cleared policy contradicts itself or refuses a model."),
 }
 
 
@@ -194,6 +201,7 @@ class ModuleRenderRule:
     condense: list[CondenseGroup] = dataclasses.field(default_factory=list)
     section_note: str | None = None    # Appended to the module's intro paragraph.
     drop_section: bool = False         # Skip the whole section in TOC + body.
+    show_docstring: bool = False       # Show the module's docstring in its section.
 
 
 _EXT_NAMES: Final[tuple[str, ...]] = (
@@ -250,6 +258,7 @@ RENDER_RULES: dict[str, ModuleRenderRule] = {
             summary="Prefix lists feeding `IS_NASA_COMPUTER` detection.",
         )],
     ),
+    "llm": ModuleRenderRule(show_docstring=True),
     "net_targets": ModuleRenderRule(drop_section=True),
     "text_constants": ModuleRenderRule(drop_section=True),
 }
@@ -302,10 +311,28 @@ class SymbolInfo:
         self.anchor_id = self.anchor_id or self.name.lower()
 
 
+def _module_path(module: str) -> Path:
+    """Return the source file of a module under `SRC_DIR`.
+
+    Args:
+        module: Module name relative to the package, possibly dotted.
+
+    Returns:
+        Path to `<module>.py`, or to the package's `__init__.py`.
+
+    Raises:
+        FileNotFoundError: If neither file exists.
+    """
+    stem = SRC_DIR / module.replace(".", "/")
+    for path in (stem.parent / f"{stem.name}.py", stem / "__init__.py"):
+        if path.is_file():
+            return path
+    raise FileNotFoundError(f"no source file for module {module!r} under {SRC_DIR}")
+
+
 def _read_module_source(module: str) -> tuple[str, list[str], ast.Module, dict[str, ast.AST]]:
     """Return (raw_text, line_list, parsed_ast, top_level_name_to_node)."""
-    path = SRC_DIR / f"{module}.py"
-    text = path.read_text()
+    text = _module_path(module).read_text()
     lines = text.splitlines()
     tree = ast.parse(text)
     name_to_node: dict[str, ast.AST] = {}
@@ -422,7 +449,8 @@ def _gather(module: str, names: list[str], emmykit: Any) -> list[SymbolInfo]:
         node = name_to_node.get(name)
         if node is None:
             raise ValueError(
-                f"{name} is not defined at the top level of {module}.py; "
+                f"{name} is not defined at the top level of "
+                f"{_module_path(module).relative_to(ROOT).as_posix()}; "
                 f"fix its entry in {LAYOUT_PATH.name}"
             )
 
@@ -542,7 +570,7 @@ def _render_symbol(s: SymbolInfo) -> str:
         parts.append(decl)
         parts.append("```")
     parts.append("")
-    parts.append(f"[source ↗]({GITHUB_BASE}/src/emmykit/{s.module}.py#L{s.source_line})")
+    parts.append(f"[source ↗]({GITHUB_BASE}/{_module_path(s.module).relative_to(ROOT).as_posix()}#L{s.source_line})")
     parts.append("")
     parts.append("</details>")
     parts.append("")
@@ -562,7 +590,7 @@ def _render_condense_group(module: str, group: "CondenseGroup", source_line: int
     parts.append("")
     parts.append("**Includes:** " + ", ".join(f"`{n}`" for n in present_names) + ".")
     parts.append("")
-    parts.append(f"[source ↗]({GITHUB_BASE}/src/emmykit/{module}.py#L{source_line})")
+    parts.append(f"[source ↗]({GITHUB_BASE}/{_module_path(module).relative_to(ROOT).as_posix()}#L{source_line})")
     parts.append("")
     parts.append("</details>")
     parts.append("")
@@ -771,6 +799,10 @@ def build_readme() -> str:
         if rule.section_note:
             extra_notes.append(rule.section_note)
         extra_notes.extend(notes_into.get(module, []))
+        if rule.show_docstring:
+            doc = inspect.getdoc(importlib.import_module(f"emmykit.{module}"))
+            if doc:
+                extra_notes.append(f"```text\n{doc.rstrip()}\n```")
         groups.append((layer, module, gathered, condense_blocks))
         extra_notes_by_module[module] = extra_notes
 

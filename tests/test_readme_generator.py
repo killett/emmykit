@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import difflib
+import importlib
+import inspect
 import json
 import re
 import sys
@@ -257,3 +259,43 @@ def test_numeric_constants_show_their_value(obj: object, annotation: str | None,
     `not isinstance(obj, bool) is False`, which is True only for bools.
     """
     assert generate_readme._synthesize_const_summary("X", obj, annotation) == summary
+
+
+def test_module_path_finds_files_packages_and_submodules(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A module name maps to a.py, pkg/__init__.py or pkg/sub.py.
+
+    Fails if only flat `<module>.py` files are understood.
+    """
+    (tmp_path / "pkg").mkdir()
+    for rel in ("a.py", "pkg/__init__.py", "pkg/sub.py"):
+        (tmp_path / rel).write_text("")
+    monkeypatch.setattr(generate_readme, "SRC_DIR", tmp_path)
+
+    assert generate_readme._module_path("a") == tmp_path / "a.py"
+    assert generate_readme._module_path("pkg") == tmp_path / "pkg" / "__init__.py"
+    assert generate_readme._module_path("pkg.sub") == tmp_path / "pkg" / "sub.py"
+    with pytest.raises(FileNotFoundError, match="no source file for module 'missing'"):
+        generate_readme._module_path("missing")
+
+
+def test_llm_source_links_point_into_the_package() -> None:
+    """Fails if a link still names src/emmykit/llm.py, which no longer exists."""
+    readme = build_readme()
+    assert f"{GITHUB_BASE}/src/emmykit/llm/__init__.py#L" in readme
+    assert f"{GITHUB_BASE}/src/emmykit/llm.py" not in readme
+
+
+def test_llm_section_carries_the_module_docstring() -> None:
+    """The llm section shows the docstring of emmykit.llm.
+
+    Fails if the generator drops the module docstring, or files it under
+    another module's section.
+    """
+    text = build_readme()
+    section = text.split('<a id="m-llm"></a>')[1].split('<a id="m-llm.local"></a>')[0]
+    docstring = importlib.import_module("emmykit.llm").__doc__
+    assert docstring is not None
+    doc = inspect.cleandoc(docstring)
+    assert f"```text\n{doc.rstrip()}\n```" in section

@@ -126,14 +126,18 @@
   },
   "LLMConfig": {
     "kind": "type",
-    "signature": "(only_cleared_models: 'bool' = False, only_local_models: 'bool' = False, allow_local_models: 'bool' = True, ollama_base_url: 'str' = 'http://localhost:11434', vllm_base_url: 'str' = 'http://localhost:8000', rate_throttle: 'bool' = True, rate_headroom: 'float' = 0.9, rate_retry_max_attempts: 'int' = 6, rate_retry_max_wait: 'int' = 60, rate_db_path: 'Path' = PosixPath('~/.univ_defs_llms_rate_tracking.db'), availability_probe: 'bool' = True, availability_probe_ttl_sec: 'float' = 60.0, availability_probe_timeout: 'float' = 1.0, availability_probe_allow_costly: 'bool' = False, selection_strategy: 'SelectionStrategy | str' = <SelectionStrategy.CHEAPEST: 'cheapest'>, min_context_tokens: 'int' = 0, assumed_prompt_tokens: 'int' = 1000, assumed_output_tokens: 'int' = 1000, candidate_models: 'list[str]' = <factory>, default_temperature: 'float' = 0.0, max_tokens: 'int' = 1000, model_scores: 'dict[str, float | dict[str, float]]' = <factory>, prefer_code: 'bool' = False, prefer_low_TTFT: 'bool' = False, prefer_local: 'bool' = False, max_estimated_cost: 'float | None' = None, speed_floor: 'float | None' = None, model_filter: 'str | Sequence[str] | None' = None, provider_filter: 'str | Sequence[str] | None' = None, weight_price: 'float' = 1.0, weight_code_skill: 'float' = 0.0, weight_general_skill: 'float' = 0.0, weight_TTFT: 'float' = 0.0, weight_speed: 'float' = 0.0, weight_nonlocal_penalty: 'float' = 0.0) -> None"
+    "signature": "(only_cleared_models: 'bool' = False, only_local_models: 'bool' = False, allow_local_models: 'bool' = True, vllm_base_url: 'str | None' = None, local_endpoints: 'list[LocalEndpoint]' = <factory>, hosts: 'Sequence[str] | None' = None, catalogue_refresh: 'str | None' = None, catalogue_max_age: 'timedelta' = datetime.timedelta(days=1), cache_dir: 'Path | None' = None, policy_path: 'Path | None' = None, rate_throttle: 'bool' = True, rate_headroom: 'float' = 0.9, rate_retry_max_attempts: 'int' = 6, rate_retry_max_wait: 'int' = 60, rate_db_path: 'Path' = PosixPath('~/.univ_defs_llms_rate_tracking.db'), availability_probe: 'bool' = True, availability_probe_ttl_sec: 'float' = 60.0, availability_probe_timeout: 'float' = 1.0, availability_probe_allow_costly: 'bool' = False, selection_strategy: 'SelectionStrategy | str' = <SelectionStrategy.CHEAPEST: 'cheapest'>, min_context_tokens: 'int' = 0, assumed_prompt_tokens: 'int' = 1000, assumed_output_tokens: 'int' = 1000, candidate_models: 'list[str]' = <factory>, default_temperature: 'float' = 0.0, max_tokens: 'int' = 1000, model_scores: 'dict[str, float | dict[str, float]]' = <factory>, prefer_code: 'bool' = False, prefer_low_TTFT: 'bool' = False, prefer_local: 'bool' = False, max_estimated_cost: 'float | None' = None, allow_unknown_price: 'bool' = False, speed_floor: 'float | None' = None, model_filter: 'str | Sequence[str] | None' = None, provider_filter: 'str | Sequence[str] | None' = None, weight_price: 'float' = 1.0, weight_code_skill: 'float' = 0.0, weight_general_skill: 'float' = 0.0, weight_TTFT: 'float' = 0.0, weight_speed: 'float' = 0.0, weight_nonlocal_penalty: 'float' = 0.0) -> None"
   },
   "LLMs": {
     "kind": "type",
-    "signature": "() -> 'None'"
+    "signature": "(*, catalogue: 'Catalogue | None' = None, scores: 'ScoresData | None' = None) -> 'None'"
   },
   "LSQUOTE": {
     "kind": "str"
+  },
+  "LocalEndpoint": {
+    "kind": "type",
+    "signature": "(name: 'str', base_url: 'str', models: 'Mapping[str, str]' = <factory>, api_key: 'str | None' = None) -> None"
   },
   "METERS": {
     "kind": "Unit"
@@ -154,7 +158,7 @@
   },
   "ModelInfo": {
     "kind": "type",
-    "signature": "(name: 'str', provider: 'str', context_window: 'int', input_cost_per_token: 'float', output_cost_per_token: 'float', available: 'bool', is_local: 'bool', cleared: 'bool', runtime: 'str | None' = None, parameters: 'float' = 9e+99, code_skill: 'float' = 0.5, general_skill: 'float' = 0.5, TTFT: 'float | None' = None, speed: 'float | None' = None, meta: 'dict[str, Any]' = <factory>) -> None"
+    "signature": "(name: 'str', provider: 'str', context_window: 'int', input_cost_per_token: 'float', output_cost_per_token: 'float', available: 'bool', is_local: 'bool', cleared: 'bool', runtime: 'str | None' = None, parameters: 'float' = 9e+99, code_skill: 'float | None' = None, general_skill: 'float | None' = None, TTFT: 'float | None' = None, speed: 'float | None' = None, meta: 'dict[str, Any]' = <factory>, host: 'str' = '', lab: 'str | None' = None, max_output_tokens: 'int | None' = None, release_date: 'str | None' = None, code_skill_source: 'str' = 'none', general_skill_source: 'str' = 'none') -> None"
   },
   "MyPopenResult": {
     "kind": "type",
@@ -165,6 +169,9 @@
   },
   "NASA_COMPUTER_NAME_PREFIXES": {
     "kind": "tuple"
+  },
+  "NotClearedError": {
+    "kind": "type"
   },
   "Options": {
     "kind": "type",
@@ -189,6 +196,9 @@
   "PlotOptions": {
     "kind": "type",
     "signature": "() -> 'None'"
+  },
+  "PolicyConflictError": {
+    "kind": "type"
   },
   "Precision": {
     "kind": "type",

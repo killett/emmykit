@@ -6,6 +6,183 @@ All notable changes to `emmykit` are documented here. Format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** a model's `code_skill` and `general_skill` may now be
+  `None`, meaning unknown, and default to `None` instead of 0.5. The skill
+  strategies rank every model with a known skill above those without one.
+- **Breaking:** `multi_objective` scales each skill to 0–1 across the
+  candidates, and gives a model with an unknown skill the median of the
+  known penalties.
+- **Breaking:** a model whose price is unknown is left out, with the filter
+  reason `unknown_price`, unless the new `LLMConfig.allow_unknown_price` is
+  set. It is then costed at the highest known prices among the remote
+  candidates, and flagged in `describe_selection()`; with no such price it
+  is still left out. For a remote model, a price of zero for input or for
+  output counts as unknown.
+- `ModelInfo` has six new fields: `host`, `lab`, `max_output_tokens`,
+  `release_date`, `code_skill_source` and `general_skill_source`. The last
+  two say where a skill came from: `measured`, `inherited:<lab/model>`,
+  `override` or `none`. `LLMs.model_info` has them too.
+- **Breaking:** the skills of every model change in scale and value. A
+  model's general skill now comes from Epoch AI's capability index, and its
+  coding skill from the benchmark entries of models.dev. Each is a percentile
+  from 0 to 1. A model with no score of its own takes that of the newest
+  earlier scored model of its lab and family, or the lowest of several released
+  on that day; failing that, it is unknown. A model whose release date names no
+  day neither takes nor gives a skill this way.
+- `LLMs` warns once for each benchmark metric behind the coding skill that has
+  fewer than 8 scores in the data in use. If the packaged scoring rule file is
+  broken, it warns once and every skill is unknown, except those in the config.
+- `LLMs.model_info`, `ModelInfo.meta` and each considered model of
+  `describe_selection()` have `code_skill_metric`: the benchmark metric that
+  gave the coding skill, or `None`.
+- **Breaking:** `LLMs` takes its models from a catalogue built from
+  models.dev, cached on disk, instead of a table in the code. By default it
+  uses OpenAI, Anthropic, Mistral, Google, xAI and Groq, each only if its
+  API key is set. `LLMConfig.hosts` replaces that list: to use another host,
+  name it there together with any default hosts you still want.
+- **Breaking:** models that models.dev marks as deprecated, such as
+  `openai/gpt-4o`, are candidates only when named in `candidate_models` or
+  `model_filter`. With `only_cleared_models`, naming one only in
+  `send_prompt()` raises `NotClearedError`, which says so.
+- **Breaking:** `TTFT` and `speed` are unknown for every model, so
+  `lowest_TTFT`, `fastest`, `speed_floor` and `prefer_low_TTFT` change
+  nothing for now.
+- By default the first `apply_config()` of a process may download
+  `https://models.dev/api.json`, `https://models.dev/models.json` and
+  `https://epoch.ai/data/benchmark_data.zip`, and write a cache file for each
+  under the user cache folder: the first at most once a day, the two that hold
+  scores at most once a week, or less often if `catalogue_max_age` is longer.
+  If the catalogue could not be refreshed, the scores are not tried.
+  `LLMConfig(catalogue_refresh="never")` or `EMMYKIT_LLM_REFRESH=never` turns
+  that off. A failed or malformed download leaves the cached copy as it was,
+  and none of that document is tried for an hour, except by
+  `python -m emmykit.llm refresh`. None is
+  tried without an internet connection or with `only_local_models`; the
+  first `apply_config()` where neither holds then loads the catalogue again.
+- **Breaking:** a model whose context window is known to be smaller than
+  `assumed_prompt_tokens` plus `assumed_output_tokens` is left out, with the
+  filter reason `context_too_small`.
+- `send_prompt()` and the availability probe leave out the temperature for a
+  model that is known not to accept one, with one warning per model.
+- Each failed request and failover attempt is logged as a warning with the
+  model and the error.
+- **Breaking:** models are named `host/model_id`, such as
+  `openai/gpt-5-mini`, in `LLMs.model` and everything `LLMs` returns.
+  `send_prompt()`, `tokenize()`, `candidate_models`, `model_filter` and
+  `model_scores` also accept a bare id that one active host offers; one
+  offered by several is a `ValueError` that names the choices.
+- **Breaking:** with `only_cleared_models`, `send_prompt()` raises
+  `NotClearedError`, before anything is sent, for a model that is not among
+  the loaded, cleared ones. Until now it sent any name it was given.
+  Without `only_cleared_models`, a name that matches no loaded model is
+  sent as given, with a warning.
+- If the policy file is broken while a program runs, `send_prompt()` raises
+  the policy error itself when failover reads the file again, and tries no
+  other model.
+- **Breaking:** the hook `LLMs._extra_litellm_args_for` is replaced by
+  `_litellm_call_args`, which also returns the model string. Local models
+  are sent to their own server through LiteLLM's OpenAI-compatible route.
+  A local model that LiteLLM would request under another id, such as one
+  named `responses/...`, is not sent to, and the next candidate is tried.
+- Tokens for a local model are estimated without LiteLLM or tiktoken, which
+  may try to download a tokenizer and stall when the internet is down.
+- **Breaking:** `LLMs.model_info` is a read-only property, empty until
+  `apply_config()` is called.
+- **Breaking:** with `only_cleared_models`, what may be used is decided by a
+  policy file that lists allowed hosts and labs. Models it refuses are not
+  loaded, and a policy that contradicts itself raises `PolicyConflictError`.
+  An edited or newly chosen policy file takes effect at the next
+  `apply_config()`.
+- **Breaking:** with `only_cleared_models`, a host is left out, with one
+  warning per host, while an environment variable such as `OPENAI_BASE_URL` or
+  `ANTHROPIC_API_BASE` changes the address its requests go to.
+  `send_prompt()` checks again, and raises `NotClearedError` for a remote
+  model if such a variable or `litellm.api_base` is set. LiteLLM's proxy
+  switch, `USE_LITELLM_PROXY` or `litellm.use_litellm_proxy`, counts as such
+  a setting for every remote host. Without `only_cleared_models`, any of
+  these only causes a warning, once per host.
+- **Breaking:** `LLMConfig.vllm_base_url` defaults to `None`, and
+  `$VLLM_BASE_URL` is read when the config is applied. No vLLM server is
+  assumed.
+- A model's context window is 0 when unknown, instead of 8,192.
+- With `allow_local_models=False`, no local server is contacted.
+- `provider_filter` also accepts host ids, such as `"openai"`.
+- If `apply_config()` cannot load its models, nothing stays selected.
+- When `availability_probe_allow_costly` is set, the availability probe
+  sends one one-token request per remote host, to its cheapest model with a
+  known price, and the answer counts for all of the host's models.
+  Otherwise it only checks that an API key is present.
+
+### Added
+
+- A snapshot of the model catalogue ships in the package, so `LLMs` has
+  models to choose from on a first run with no network. It is derived from
+  [models.dev](https://github.com/anomalyco/models.dev), whose MIT licence
+  notice ships beside it.
+- Snapshots of the two scores documents ship too, one derived from models.dev
+  and one from Epoch AI's capability index (CC BY 4.0), with their notices.
+- `python -m emmykit.llm` has three commands: `refresh` updates the cached
+  model catalogue (or writes a snapshot), `show` lists the chat models of the
+  main remote hosts whose API key is set (of every host with `--all-hosts`)
+  and whether each is cleared, and `check` reports problems in
+  the cleared policy and the data, models that have lost their lab, and
+  hosts that an environment variable redirects.
+- The three commands cover the skills too. `refresh` also updates both scores
+  documents, and `refresh --snapshot` writes their snapshots beside the
+  catalogue's. `show` has a header row and prints each model's general and
+  coding skill with their sources, then which layer of the catalogue and of
+  each scores document it used. It also names the benchmark metric behind each
+  coding skill. With `--strict` it leaves out the rows of a redirected host, as
+  `LLMs` does, and names the host on stderr. When `$LLM_MODEL_SCORES_JSON` is
+  set, it says that the overrides in that file are not shown. `check` counts
+  the known skills and reports hosts with no measured skill among their current
+  models, stale scores and scoring-rule problems: a rule metric that is not in
+  the data or has fewer than 8 scores, a newer version of one, an alias that
+  matches no model, and Epoch names that no alias tells apart.
+- With a broken scoring rule file, `check` reports it and still checks the
+  policy, `show` lists the models without skills, and `refresh` updates the
+  catalogue only and exits 1.
+- Three environment variables: `EMMYKIT_LLM_REFRESH` (`auto` or `never`),
+  `EMMYKIT_LLM_POLICY` (the cleared-policy file) and
+  `EMMYKIT_LLM_CACHE_DIR` (the folder of the cached catalogue and scores).
+- `refresh --snapshot` needs complete data only for OpenAI, Anthropic and
+  Mistral; the other hosts of the snapshot need at least one model.
+- A download with fewer than half the models of the cached catalogue is
+  refused only while the cached one is at most 30 days old. So is a scores
+  download that has lost more than half of what the copy in use holds. That
+  copy is the cached one, or the bundled snapshot when there is no usable cache.
+- A benchmarks download in which a metric behind the coding skill has fewer
+  than 8 scores is refused, however old the copy in use is, if that copy has 8
+  or more. `refresh` then exits 1 and says that the document was not updated.
+- The cached benchmarks file keeps scores only for the metrics behind the
+  coding skill, and a count of models for the other metrics of the same
+  benchmarks. A file cached for other metrics, or in the earlier format, is
+  downloaded again; until then a bundled snapshot made for the right metrics is
+  used. A score is left out if its source mentions, anywhere in its address, a
+  site that does not allow redistribution.
+- An override in the policy for a host that the catalogue lacks is reported
+  with the catalogue layer in use, and with the advice to refresh when that
+  is only the bundled snapshot.
+- `LLMs(catalogue=...)`, and the `LLMConfig` fields `local_endpoints`,
+  `hosts`, `catalogue_refresh`, `catalogue_max_age`, `cache_dir` and
+  `policy_path`.
+- `LocalEndpoint`, `PolicyConflictError` and `NotClearedError`.
+- `LLMs(scores=...)` sets the data that skills are taken from. By default it
+  is loaded, cached and refreshed along with the catalogue. A catalogue given
+  without scores leaves every skill unknown, except those in
+  `LLMConfig.model_scores`.
+- `describe_selection()` reports which layer of the catalogue and of each
+  scores document was used and when it was fetched. For each model it says
+  where the skills, the catalogue fields (`source`) and the lab
+  (`lab_source`) came from.
+
+### Removed
+
+- **Breaking:** Ollama support, including `LLMConfig.ollama_base_url`. Use
+  `local_endpoints` for a llama.cpp or vLLM server.
+
 ## [0.7.0] - 2026-10-19
 
 ### Fixed
