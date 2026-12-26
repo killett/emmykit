@@ -308,14 +308,14 @@ def test_only_strict_mode_asks_for_the_hosts_own_address(strict: bool) -> None:
 class Picky(ScriptedTransport):
     """A transport for one host only."""
 
-    def __init__(self, host: str, text: str) -> None:
+    def __init__(self, host: str, outcome: Outcome) -> None:
         """Name the host.
 
         Args:
             host: Its id.
-            text: What to answer.
+            outcome: What comes of every request.
         """
-        super().__init__(otherwise=text)
+        super().__init__(otherwise=outcome)
         self.host = host
 
     def handles(self, host: HostInfo | None) -> bool:
@@ -650,8 +650,10 @@ def test_a_model_that_is_passed_over_is_named(
     assert fake.models.count(MINI) == 1
     assert fake.models[2:] == [stand_in, stand_in]
     assert _passed_over(caplog) == [
-        f"Model {MINI} is left alone {period}, because it or its host failed; "
-        f"asking {stand_in} instead"
+        (
+            f"Model {MINI} is left alone {period}, because it or its host failed; "
+            f"asking {stand_in} instead"
+        )
     ]
 
 
@@ -686,6 +688,33 @@ def test_a_config_that_leaves_no_other_model_says_why(
     [reason] = [line for line in caplog.messages if "stand in" in line]
     assert reason.startswith(f"No other model can stand in for {MINI}: ")
     assert f"max_estimated_cost=2e-05. Cheapest is '{LUNA}'" in reason
+
+
+@pytest.mark.parametrize(
+    "setting", [{"model_filter": MINI}, {"candidate_models": [MINI]}]
+)
+@pytest.mark.parametrize("usable", [True, False])
+def test_a_single_candidate_is_no_cause_for_a_warning(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    setting: dict[str, Any],
+    usable: bool,
+) -> None:
+    """Fails if the caller is told why no other model stands in, when there is none.
+
+    It must make no difference that the only candidate stops being usable itself.
+    """
+
+    def fail(request: Request) -> Outcome:
+        if not usable:
+            monkeypatch.delenv("OPENAI_API_KEY")
+        return RequestRejectedError("no")
+
+    fake = ScriptedTransport(fail)
+    with pytest.raises(FailoverError, match="request rejected"):
+        applied(fake, **setting).complete(PROMPT)
+    assert fake.models == [MINI]
+    assert "stand in" not in caplog.text
 
 
 def test_failing_models_are_not_blamed_on_the_config(
@@ -1013,7 +1042,8 @@ def test_a_prompt_goes_through_the_real_litellm(tmp_path: Path) -> None:
     """Fails if what `LLMs` asks for is not what LiteLLM sends, or its answer is misread.
 
     The first answer refuses the key of OpenAI; Mistral's server then answers with
-    3 tokens in and 2 out, at $0.10 and $0.30 a million.
+    3 tokens in and 2 out, at $0.10 and $0.30 a million. Both requests take up a
+    rate limit.
     """
     pytest.importorskip("litellm")
     refusal = {"error": {"message": "Bad key", "code": "invalid_api_key"}}
@@ -1044,6 +1074,8 @@ def test_a_prompt_goes_through_the_real_litellm(tmp_path: Path) -> None:
         "stop",
     )
     assert done.cost == pytest.approx(3 * 0.1e-6 + 2 * 0.3e-6)
+    logged = [provider for provider, *_ in _throttled(tmp_path / "rate.db")]
+    assert logged == ["OpenAI", "Mistral"]
     [first], [second] = openai.received, mistral.received
     assert first.body["model"] == "gpt-5-mini"
     assert second.body["model"] == "mistral-small-2603"
@@ -1133,6 +1165,46 @@ def test_without_litellm_another_local_model_stands_in(
     assert {(made.outcome, made.detail) for made in remote} == {
         ("temporary failure", "LiteLLM is not installed")
     }
+
+
+def test_without_litellm_no_time_is_spent_on_remote_models(
+    two_local: dict[str, Any],
+    naps: list[float],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Fails if a remote model is asked again, waited for, or takes up a rate limit.
+
+    Nothing is sent to it, and the library will not appear while the caller waits.
+    """
+    monkeypatch.setitem(sys.modules, "litellm", None)  # type: ignore[arg-type]
+    late = TransientError("late", timed_out=True)
+    local = Picky("local:box", _only_local(a=late, b="In the gyre."))
+    models = LLMs(catalogue=sample_catalogue(), transports=[local, LiteLLMTransport()])
+    log = tmp_path / "rate.db"
+    settings = {**two_local, "retries_per_model": 2, "rate_db_path": log}
+    models.apply_config(LLMConfig(only_cleared_models=False, **settings))
+    done = models.complete(PROMPT, model="local:box/a")
+    assert [made.model.partition("/")[0] for made in done.attempts] == [
+        "local:box",
+        "mistral",
+        "openai",
+        "anthropic",
+        "local:box",
+    ]
+    assert naps == []
+    assert _throttled(log) == []
+
+
+def test_without_litellm_the_request_that_was_asked_for_is_not_logged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fails if a request that cannot be sent waits for, or takes up, a rate limit."""
+    monkeypatch.setitem(sys.modules, "litellm", None)  # type: ignore[arg-type]
+    log = tmp_path / "rate.db"
+    with pytest.raises(ImportError):
+        applied(None, rate_throttle=True, rate_db_path=log).complete(PROMPT)
+    assert not log.exists()
 
 
 def test_without_litellm_the_error_lists_every_attempt(

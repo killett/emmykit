@@ -129,6 +129,18 @@ class LiteLLMTransport:
         """
         return host is None or not host.is_local
 
+    def is_installed(self) -> bool:
+        """Say whether LiteLLM can be imported; :meth:`send` cannot do without it.
+
+        Returns:
+            ``False`` if :meth:`send` would raise ``ImportError``.
+        """
+        try:
+            import litellm  # noqa: F401 - only whether it can be
+        except ImportError:
+            return False
+        return True
+
     def send(self, request: Request) -> Reply:
         """Send one request, once.
 

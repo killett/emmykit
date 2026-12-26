@@ -54,7 +54,8 @@ To upgrade code that uses `LLMs`: remove `rate_retry_max_attempts` from your
 - An empty system message is not sent.
 - Requests to a local server go straight to it, never through a proxy, and need
   no LiteLLM. Without it, only asking for a remote model raises `ImportError`:
-  when a local model fails, the other local ones are still asked.
+  when a local model fails, the other local ones are still asked, without
+  waiting for the remote ones.
 - With `only_cleared_models`, requests carry the host's own address and key. So a
   variable such as `$OPENAI_BASE_URL`, or `litellm.api_base`, is ignored for
   OpenAI, Anthropic and Mistral; before, it left the host out. Any other host is

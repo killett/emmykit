@@ -951,6 +951,8 @@ class LLMs:
                 if room < asked_tokens:
                     logging.warning("Clamped max_tokens from %d to %d to fit %s", asked_tokens, room, name)
                 prepared.add(name)
+            if self._lacks_litellm(name):  # nothing will be sent, so there is nothing to wait for or to log
+                return
             self._throttle_if_needed(
                 provider=(self.model_info.get(name, {}) or {}).get("provider", "Unknown"),
                 model=name,
@@ -969,8 +971,9 @@ class LLMs:
             except ImportError:
                 if name == requested:
                     raise
-                # The caller did not ask for this one, and a local model may still answer.
-                raise TransientError("LiteLLM is not installed", connection=True) from None
+                # The caller did not ask for this one, and a local model may still answer. As after a time-out,
+                # it is not asked again: waiting does not install a library.
+                raise TransientError("LiteLLM is not installed", connection=True, timed_out=True) from None
 
         # A refusal and a prompt that does not fit are found before each request too. But the engine passes
         # over a model that is cooling down, and what the caller is told must not depend on that.
@@ -1053,12 +1056,14 @@ class LLMs:
         yield requested, self._account_host(requested)
         if self._config is None:
             return
+        others = [name for name in self._config.candidate_models if name != requested]
+        if not others:  # the config names no other model, so there is nothing to explain
+            return
         try:
             # The engine passes over what is cooling down, and says which model is usable again first.
             pool, ctx, _ = self._selection_pool(self._config, with_cooling=True)
             pool         = [mi for mi in pool if mi.name != requested]
             if not pool:  # selecting without the requested model raises what rules out the others
-                others = [name for name in self._config.candidate_models if name != requested]
                 self._selection_pool(replace(self._config, candidate_models=others), with_cooling=True)
         except RuntimeError as e:
             logging.warning("No other model can stand in for %s: %s", requested, e)
@@ -1110,6 +1115,18 @@ class LLMs:
             if transport.handles(host):
                 return transport
         raise RequestRejectedError(f"No transport handles the host {host.id if host else 'of this model'}; nothing was sent")
+
+    def _lacks_litellm(self, name: str) -> bool:
+        """
+        Say whether requests to a model need LiteLLM, and it is not installed.
+
+        Args:
+            name: The model's canonical name.
+        """
+        row       = self._entries.get(name)
+        host      = self._hosts[row.host] if row is not None else None
+        transport = next((transport for transport in self._transports if transport.handles(host)), None)
+        return isinstance(transport, LiteLLMTransport) and not transport.is_installed()
 
     def _request_for(self, name: str, messages: Sequence[Mapping[str, str]], *, max_tokens: int = 1,
                      temperature: float | None = None, timeout: float = 1.0) -> Request:
