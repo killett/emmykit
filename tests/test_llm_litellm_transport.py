@@ -25,6 +25,7 @@ from emmykit.llm.litellm_transport import (
     can_pin,
     classify,
     library_redirects,
+    obstacles,
     redirects,
     request_arguments,
 )
@@ -1154,6 +1155,31 @@ def test_can_pin_knows_the_providers_and_local_servers(
     box = HostInfo(id="local:box", name="box", is_local=True)
     module.headers = {"Helicone-Auth": "x"}
     assert can_pin(box, {SWITCH: "True", CUSTOM: "X-Any: x"})
+
+
+@pytest.mark.parametrize(
+    ("host", "expected"),
+    [
+        ("openai", [SWITCH, "litellm.headers", CUSTOM]),
+        (
+            "google",
+            ["GEMINI_API_BASE", SWITCH, "litellm.api_base", "litellm.headers", CUSTOM],
+        ),
+    ],
+)
+def test_obstacles_are_named_unless_the_known_address_overrules_them(
+    host: str, expected: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fails if a cause is hidden behind another, or one is named that does no harm."""
+    module = types.SimpleNamespace(api_base="http://x", headers={"Helicone-Auth": "x"})
+    monkeypatch.setitem(sys.modules, "litellm", module)  # type: ignore[arg-type]
+    environ = {
+        "OPENAI_BASE_URL": "http://x",
+        "GEMINI_API_BASE": "http://x",
+        SWITCH: "True",
+        CUSTOM: "X-Any: x",
+    }
+    assert sorted(obstacles(make_host(host), environ)) == sorted(expected)
 
 
 @pytest.mark.usefixtures("litellm")

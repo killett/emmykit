@@ -144,7 +144,7 @@ from emmykit.constants import DEFAULT_ENCODING
 from emmykit.hosts import IS_NASA_COMPUTER
 from emmykit.llm.catalogue import AmbiguousModelError, Catalogue, CatalogueEntry, HostInfo, credentials_present
 from emmykit.llm.failover import Attempt, Cooldowns, run_failover
-from emmykit.llm.litellm_transport import LiteLLMTransport, library_redirects, redirects
+from emmykit.llm.litellm_transport import LiteLLMTransport, library_redirects, obstacles, redirects
 from emmykit.llm.loading import load_rows, refresh_mode
 from emmykit.llm.local import LocalEndpoint, discover_local, http_get_json
 from emmykit.llm.local_transport import LocalTransport
@@ -901,8 +901,8 @@ class LLMs:
         Raises:
             ImportError:     If a remote model is to be asked and LiteLLM is not installed.
             NotClearedError: If only_cleared_models is set and a model that is to be asked is not loaded and
-                             cleared, or its requests would not go to its cleared host. No other model
-                             stands in for it.
+                             cleared, or its requests cannot be kept to its cleared host and that host's
+                             own key. No other model stands in for it.
             FailoverError:   If no model answered (a RuntimeError). It lists every request.
             RuntimeError:    If no model is named and none is selected.
             ValueError:      If the prompt is empty, if it does not fit the requested model, or if several
@@ -1167,9 +1167,9 @@ class LLMs:
 
     def _assert_sendable(self, name: str) -> None:
         """
-        Refuse, in strict mode, a model that is not both loaded and cleared, or that LiteLLM would send elsewhere.
+        Refuse, in strict mode, a model that is not both loaded and cleared, or whose requests cannot be pinned.
 
-        Outside strict mode, the latter is only a warning.
+        Outside strict mode, there is only a warning if LiteLLM would send the requests elsewhere.
 
         Args:
             name: The model's canonical name.
@@ -1192,10 +1192,10 @@ class LLMs:
         if not verdict.cleared:
             raise NotClearedError(f"Model {name!r} is not cleared ({verdict.reason}), "
                                   "and only_cleared_models is set; nothing was sent to it")
-        redirect = self._redirect_of(name)
-        if redirect:
-            raise NotClearedError(f"Requests for {name!r} would not go to its cleared host, because {redirect} is set, "
-                                  "and only_cleared_models is set; nothing was sent to it")
+        obstacle = self._obstacle_to(name)
+        if obstacle:
+            raise NotClearedError(f"Requests for {name!r} cannot be kept to its cleared host and that host's own key, "
+                                  f"because {obstacle} is set, and only_cleared_models is set; nothing was sent to it")
 
     def _is_deprecated_but_cleared(self, name: str) -> bool:
         """
@@ -1214,7 +1214,7 @@ class LLMs:
 
     def _redirect_of(self, name: str) -> str:
         """
-        Name what would make LiteLLM send a loaded model's requests to another address than its host's.
+        Name what makes LiteLLM send a loaded model's requests to another address than its host's, outside strict mode.
 
         Args:
             name: The model's canonical name.
@@ -1226,6 +1226,20 @@ class LLMs:
         if host.is_local:  # requests for it do not go through LiteLLM
             return ""
         return ", ".join(redirects(host, os.environ) + library_redirects())
+
+    def _obstacle_to(self, name: str) -> str:
+        """
+        Name what keeps strict mode from pinning a loaded model's requests to its host's own address and key.
+
+        The answer can change when LiteLLM is imported, so it is asked for again before every request.
+
+        Args:
+            name: The model's canonical name.
+
+        Returns:
+            Names only, since a value can hold a password; "" if the requests can be pinned.
+        """
+        return ", ".join(obstacles(self._hosts[self._entries[name].host], os.environ))
 
     def _warn_redirected(self, host_id: str, redirect: str) -> None:
         """
@@ -1239,18 +1253,18 @@ class LLMs:
             logging.warning("Requests for host %s go where %s points", host_id, redirect)
             self._redirects_warned.add(host_id)
 
-    def _warn_refused(self, host_id: str, outcome: str, redirect: str) -> None:
+    def _warn_refused(self, host_id: str, outcome: str, obstacle: str) -> None:
         """
-        Warn, once per host, that strict mode does not use a host because its requests would go elsewhere.
+        Warn, once per host, that strict mode does not use a host because its requests cannot be pinned.
 
         Args:
             host_id:  The host.
             outcome:  What becomes of the host, such as "left out".
-            redirect: The names of what redirects it.
+            obstacle: The names of what is in the way.
         """
         if host_id not in self._refusals_warned:
-            logging.warning("Host %s is %s: its requests would not go to the cleared host, because %s is set",
-                            host_id, outcome, redirect)
+            logging.warning("Host %s is %s: its requests cannot be kept to the cleared host and its own key, "
+                            "because %s is set", host_id, outcome, obstacle)
             self._refusals_warned.add(host_id)
 
     def _rule_in_force(self) -> ScoreRule | None:
@@ -1285,8 +1299,8 @@ class LLMs:
         Load the models a config allows: those of its active hosts and of its local servers.
 
         Nothing is changed if this raises. In strict mode (only_cleared_models=True)
-        a model that the cleared policy refuses, or whose host's address is
-        changed by an environment variable, is never loaded, shown or called.
+        a model that the cleared policy refuses, or whose requests cannot be kept
+        to its host's own address and key, is never loaded, shown or called.
         A kept model's skill source may still read "inherited:<lab/model>" for a
         benchmark entry of the same lab: it names where a number came from, not
         a model that is loaded.
@@ -1329,15 +1343,15 @@ class LLMs:
             self._catalogue, policy, self._scores or ScoresData(), rule, os.environ,
             strict=cfg.only_cleared_models,
             redirects=redirects,
+            obstacles=obstacles,
             hosts=cfg.hosts,
             named={*cfg.candidate_models, *_as_names(cfg.model_filter)},
             local=[self._discover(endpoint, cfg.availability_probe_ttl_sec) for endpoint in endpoints.values()],
         )
+        for host_id, found in loaded.left_out.items():
+            self._warn_refused(host_id, "left out", ", ".join(found))
         for host_id, found in loaded.redirected.items():
-            if cfg.only_cleared_models:
-                self._warn_refused(host_id, "left out", ", ".join(found))
-            else:
-                self._warn_redirected(host_id, ", ".join(found))
+            self._warn_redirected(host_id, ", ".join(found))
         for name, row in loaded.catalogue.entries.items():
             if row.is_deprecated:
                 logging.warning("Model %s is deprecated; it is a candidate only because it was named", name)
@@ -1532,9 +1546,9 @@ class LLMs:
         model = min(rows, key=lambda row: (row.price_input  or 0.0) * cfg.assumed_prompt_tokens
                                         + (row.price_output or 0.0) * cfg.assumed_output_tokens).name
 
-        redirect = self._redirect_of(model) if cfg.only_cleared_models else ""
-        if redirect:  # a probe is a request too; not cached, so clearing the setting takes effect at once
-            self._warn_refused(host, "unavailable", redirect)
+        obstacle = self._obstacle_to(model) if cfg.only_cleared_models else ""
+        if obstacle:  # a probe is a request too; not cached, so clearing the setting takes effect at once
+            self._warn_refused(host, "unavailable", obstacle)
             return False
         logging.warning("Availability probe: doing 1-token completion for %s", model)
         request = self._request_for(model, [{"role": "user", "content": "ping"}], max_tokens=1,

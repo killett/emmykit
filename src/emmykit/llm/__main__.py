@@ -19,7 +19,7 @@ from pathlib import Path
 from emmykit.hosts import IS_NASA_COMPUTER
 from emmykit.llm import LLMConfig
 from emmykit.llm.catalogue import Catalogue, CatalogueEntry
-from emmykit.llm.litellm_transport import redirects
+from emmykit.llm.litellm_transport import obstacles, redirects
 from emmykit.llm.loading import LoadedRows, load_rows, refresh_mode
 from emmykit.llm.policy import (
     ClearedPolicy,
@@ -276,35 +276,31 @@ def _date(fetched_at: datetime | None) -> str:
     return fetched_at.date().isoformat() if fetched_at else "unknown"
 
 
-def _redirected_host(host_id: str, variables: Sequence[str]) -> str:
-    """Name a host whose requests would go elsewhere, and what redirects them."""
-    return f"redirected host: {host_id} ({', '.join(variables)} is set)"
+def _not_usable(host_id: str, names: Sequence[str]) -> str:
+    """Name a host that strict mode leaves out, and what is in the way."""
+    return f"not usable in strict mode: {host_id} ({', '.join(names)} is set)"
 
 
-def _show(
-    loaded: LoadedRows, scores: ScoresData, policy: ClearedPolicy, *, strict: bool
-) -> int:
+def _show(loaded: LoadedRows, scores: ScoresData, policy: ClearedPolicy) -> int:
     """Print the rows in view and where they, their skills and the policy are from.
 
     With no rows in view for lack of credentials, a hint goes to stderr. So does
-    each host that strict mode has left out for a redirect.
+    each host that strict mode has left out, with the reason.
 
     Args:
         loaded: The rows to list.
         scores: The scores documents their skills were read from.
         policy: The policy in force.
-        strict: Whether the rows were loaded in strict mode.
 
     Returns:
         The exit status.
     """
     kept = loaded.catalogue
-    # A host left out for a redirect, or rows left out by the policy, are not this.
-    if not kept.hosts and not loaded.redirected:
+    # A host left out by strict mode, or rows left out by the policy, are not this.
+    if not kept.hosts and not loaded.left_out:
         print(_NOTHING_IN_VIEW, file=sys.stderr)
-    if strict:
-        for host_id, variables in sorted(loaded.redirected.items()):
-            print(_redirected_host(host_id, variables), file=sys.stderr)
+    for host_id, names in sorted(loaded.left_out.items()):
+        print(_not_usable(host_id, names), file=sys.stderr)
     table = [
         _cells(entry, loaded.verdicts[name], loaded.scores[name])
         for name, entry in sorted(kept.entries.items())
@@ -347,6 +343,33 @@ def _stale(document: str, fetched_at: datetime | None, now: datetime) -> list[st
     return []
 
 
+def _address_lines(
+    view: Catalogue, environ: Mapping[str, str]
+) -> tuple[list[str], list[str]]:
+    """Report what changes where or how the requests of the hosts in view go.
+
+    Args:
+        view: The hosts in view.
+        environ: Environment variables, which may redirect a host.
+
+    Returns:
+        The redirects that strict mode ignores, and the problems: whatever keeps
+        strict mode from using a host.
+    """
+    ignored, problems = [], []
+    for host_id, host in sorted(view.hosts.items()):
+        variables = redirects(host, environ)
+        in_the_way = obstacles(host, environ)
+        line = f"redirected host: {host_id} ({', '.join(variables)} is set"
+        if variables and in_the_way:
+            problems.append(f"{line})")
+        elif variables:
+            ignored.append(f"{line}; strict mode ignores it)")
+        if others := [name for name in in_the_way if name not in variables]:
+            problems.append(_not_usable(host_id, others))
+    return ignored, problems
+
+
 def _check(
     loaded: LoadedRows,
     everything: Catalogue,
@@ -358,6 +381,8 @@ def _check(
     now: datetime,
 ) -> int:
     """Print what was checked, then one line per problem or ``ok``.
+
+    A redirect that strict mode ignores is named before them; it is no problem.
 
     Args:
         loaded: The chat rows in view, whose verdicts, labs and skills are
@@ -382,6 +407,9 @@ def _check(
     general = sum(row.general.value is not None for row in loaded.scores.values())
     code = sum(row.code.value is not None for row in loaded.scores.values())
     print(f"skills: general known for {general} of {count}, code for {code} of {count}")
+    ignored, address_problems = _address_lines(view, environ)
+    for line in ignored:
+        print(line)
     problems = [] if view.entries else [f"nothing checked: {_NOTHING_IN_VIEW}"]
     problems += [
         f"conflict: {verdict.conflict}"
@@ -405,11 +433,7 @@ def _check(
         and entry.host in policy.cleared_hosts
         and name not in policy.overrides
     ]
-    problems += [
-        _redirected_host(host_id, variables)
-        for host_id, host in sorted(view.hosts.items())
-        if (variables := redirects(host, environ))
-    ]
+    problems += address_problems
     found = (
         [rule_problem]
         if rule is None
@@ -509,6 +533,7 @@ def main(
             environ,
             strict=not checking and args.strict,
             redirects=redirects,
+            obstacles=obstacles,
             keep_deprecated=True,
             all_hosts=args.all_hosts,
         )
@@ -529,7 +554,7 @@ def main(
         # As LLMs reads it: from the process, and empty is not set.
         if os.environ.get("LLM_MODEL_SCORES_JSON"):
             print(_OVERRIDES_NOT_SHOWN, file=sys.stderr)
-        return _show(loaded, scores, policy, strict=args.strict)
+        return _show(loaded, scores, policy)
     # ValueError covers unusable data and a bad EMMYKIT_LLM_REFRESH.
     except (PolicyError, ValueError) as error:
         print(f"error: {error}", file=sys.stderr)

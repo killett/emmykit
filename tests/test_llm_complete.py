@@ -78,7 +78,12 @@ def environment(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in list(os.environ):
         if name.endswith(("_API_KEY", "BASE_URL", "API_BASE")):
             monkeypatch.delenv(name)
-    for name in ("USE_LITELLM_PROXY", "EMMYKIT_LLM_POLICY", "LLM_MODEL_SCORES_JSON"):
+    for name in (
+        "USE_LITELLM_PROXY",
+        "OPENAI_CUSTOM_HEADERS",
+        "EMMYKIT_LLM_POLICY",
+        "LLM_MODEL_SCORES_JSON",
+    ):
         monkeypatch.delenv(name, raising=False)
     for host in ("OPENAI", "ANTHROPIC", "MISTRAL"):
         monkeypatch.setenv(f"{host}_API_KEY", KEY)
@@ -792,7 +797,7 @@ def test_strict_mode_uses_the_cleared_mirror(mirrored: dict[str, Any]) -> None:
     ("error", "variable"),
     [
         (RequestRejectedError("no"), "MIRROR_BASE_URL"),  # another model
-        (TransientError("busy"), "OPENAI_BASE_URL"),  # the same one again
+        (TransientError("busy"), "USE_LITELLM_PROXY"),  # the same one again
     ],
 )
 def test_strict_mode_is_checked_before_every_request(

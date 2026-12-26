@@ -53,10 +53,18 @@ To upgrade code that uses `LLMs`: remove `rate_retry_max_attempts` from your
 - An empty system message is not sent.
 - Requests to a local server go straight to it, never through a proxy, and need
   no LiteLLM.
-- With `only_cleared_models`, requests carry the host's own address and key. They
-  are also refused while LiteLLM is set to use another model or to add headers:
-  `litellm.model_fallbacks`, `litellm.model_alias_map`, `litellm.headers`,
-  `litellm.proxy_auth` or `$OPENAI_CUSTOM_HEADERS`.
+- With `only_cleared_models`, requests carry the host's own address and key. So a
+  variable such as `$OPENAI_BASE_URL`, or `litellm.api_base`, is ignored for
+  OpenAI, Anthropic and Mistral; before, it left the host out. Any other host is
+  still left out. Every remote host is left out, and requests are refused, while
+  LiteLLM's proxy switch is on, as before, and now also while LiteLLM is set to
+  use another model or to add headers: `litellm.model_fallbacks`,
+  `litellm.model_alias_map`, `litellm.headers`, `litellm.proxy_auth` or
+  `$OPENAI_CUSTOM_HEADERS`.
+- `python -m emmykit.llm check` still names a redirect that `only_cleared_models`
+  ignores, but no longer exits 1 for it. It now reports
+  `$OPENAI_CUSTOM_HEADERS`. `show --strict` calls a host that it leaves out
+  `not usable in strict mode`.
 - `tokenize()` uses `tiktoken` for OpenAI models only. For others, without
   LiteLLM, it counts words and punctuation marks.
 

@@ -201,7 +201,7 @@ class LiteLLMTransport:
             )
         if not can_pin(host, os.environ, self._addresses):
             # Names only: an address can hold a password.
-            found = ", ".join(_obstacles(host, os.environ, self._addresses))
+            found = ", ".join(obstacles(host, os.environ, self._addresses))
             raise RequestRejectedError(
                 f"Requests for {host.id} cannot be kept at its own address "
                 f"with its own key because of {found}; nothing was sent"
@@ -311,22 +311,24 @@ def can_pin(
         ``True`` if nothing redirects the host or adds headers, or if its address is
         known and nothing that is stronger than an address and a key is set.
     """
-    return not _obstacles(host, environ, addresses)
+    return not obstacles(host, environ, addresses)
 
 
-def _obstacles(
-    host: HostInfo, environ: Mapping[str, str], addresses: Mapping[str, str]
+def obstacles(
+    host: HostInfo,
+    environ: Mapping[str, str],
+    addresses: Mapping[str, str] = HOST_ADDRESS,
 ) -> list[str]:
     """List what keeps requests from a host's own address and key alone.
 
     Args:
         host: The host.
-        environ: Environment variables.
+        environ: Environment variables, such as ``os.environ``.
         addresses: Host id -> the host's own address.
 
     Returns:
-        Names of variables and settings; none for a local server, whose requests
-        LiteLLM does not send.
+        Names of variables and settings; none if ``can_pin`` is true, as it is for
+        a local server, whose requests LiteLLM does not send.
     """
     if host.is_local:
         return []

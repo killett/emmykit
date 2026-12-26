@@ -28,15 +28,20 @@ class LoadedRows:
         catalogue: The hosts in use and the rows kept.
         verdicts: The policy's verdict on each row kept, by row name.
         scores: The skills of each row kept, by row name.
-        redirected: For each host whose requests would go to another address,
-            the names of the variables that cause it. Strict mode has left
-            these hosts out; otherwise they are in use.
+        redirected: Outside strict mode, the hosts in use whose requests go to
+            another address, each with the names of the variables that cause
+            it. Empty in strict mode, which overrules those variables or leaves
+            the host out.
+        left_out: The hosts that strict mode has left out because their requests
+            cannot be kept to the host's own address and key, each with the
+            names of what is in the way. Empty outside strict mode.
     """
 
     catalogue: Catalogue
     verdicts: Mapping[str, Verdict]
     scores: Mapping[str, RowScores]
     redirected: Mapping[str, Sequence[str]]
+    left_out: Mapping[str, Sequence[str]]
 
 
 def refresh_mode(
@@ -68,6 +73,7 @@ def load_rows(
     *,
     strict: bool,
     redirects: Callable[[HostInfo, Mapping[str, str]], Sequence[str]],
+    obstacles: Callable[[HostInfo, Mapping[str, str]], Sequence[str]],
     hosts: Collection[str] | None = None,
     named: Collection[str] = (),
     local: Iterable[tuple[HostInfo, Iterable[CatalogueEntry]]] = (),
@@ -86,8 +92,10 @@ def load_rows(
         rule: How to read them; ``None`` if the rule file is unusable, which
             leaves every skill unknown.
         environ: Environment variables, such as ``os.environ``.
-        strict: Keep only cleared rows, on hosts that nothing redirects.
+        strict: Keep only cleared rows, on hosts without obstacles.
         redirects: Lists the variables that redirect a host's requests.
+        obstacles: Lists what keeps strict mode from sending a host's requests
+            to its own address with its own key alone.
         hosts: The remote hosts to choose from, by default ``DEFAULT_HOSTS``.
             Only those with credentials are used.
         named: Canonical names or bare model ids that were asked for. They keep
@@ -137,18 +145,19 @@ def load_rows(
         replace(policy, overrides=overrides),
         strict=strict,
     )
-    redirected = {
-        host_id: found
+    found = {
+        host_id: names
         for host_id in sorted({row.host for row in kept.entries.values()})
-        if (found := redirects(kept.hosts[host_id], environ))
+        if (names := (obstacles if strict else redirects)(kept.hosts[host_id], environ))
     }
     if strict:
-        kept = kept.restrict(kept.hosts.keys() - redirected.keys())
+        kept = kept.restrict(kept.hosts.keys() - found.keys())
     # Every chat row takes part: one that is not kept can still score its twin.
     skills = score_rows(chat.values(), scores, rule)
     return LoadedRows(
         catalogue=kept,
         verdicts={name: verdicts[name] for name in kept.entries},
         scores={name: skills[name] for name in kept.entries},
-        redirected=redirected,
+        redirected={} if strict else found,
+        left_out=found if strict else {},
     )

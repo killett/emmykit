@@ -37,7 +37,7 @@ They were released as 0.8.0 the same day.
   with its own `.tasks.json`, on branch `llm-transport`. The execution ledger
   is the git-ignored
   `.superpowers/sdd/2026-12-26-llm-transport-and-client/progress.md`.
-- **Next action:** carry out the stage 3 plan. Tasks 1 to 5 are done. Next: Task 6.
+- **Next action:** carry out the stage 3 plan. Tasks 1 to 6 are done. Next: Task 7.
 
 ## Deferred items
 
@@ -188,8 +188,7 @@ Deferred by the scores plan (stage 2) and its reviews:
   newest current model of the same lab would give it without a flagship
   table.
 - `refresh.py` is 900 lines; split it if stage 5's overlay adds a fourth
-  document. `__main__.py` imports the private `_redirects` from the package;
-  it moves with the stage 3 transport.
+  document.
 - Small test gaps: only one of the two scores documents absent at the
   `LLMs` level; asking for fewer rule metrics at the refresh level; a parent
   without a date; the dataset in the newer-version check.
