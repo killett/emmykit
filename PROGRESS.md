@@ -7,7 +7,7 @@ Read this first in every session (see `AGENTS.md`).
 **Modernizing the LLM module** — started 2026-12-23. Stages 0, 1 and 2 of the
 design (the package move; the catalogue and the cleared policy; skills from
 open benchmark data) were merged into `main` on 2026-12-26 (pull request #1).
-They are not released: the version is still 0.7.0.
+Version 0.8.0 is prepared from them.
 
 - Research notes: `docs/superpowers/specs/2026-12-23-llm-modernization-research.md`
 - Design doc: `docs/superpowers/specs/2026-12-23-llm-modernization-design.md`
@@ -32,9 +32,9 @@ They are not released: the version is still 0.7.0.
   commit them as they are; take the shapes from them.
 - Inputs: `src/emmykit/llm/`; `old_conversation/` (untracked, the owner's
   material — read, do not commit or edit without being asked).
-- **Next action:** the owner merges the pull request from `llm-live-check`,
-  then releases 0.8.0 (`RELEASING.md`). After that: write the stage 3 plan
-  from the recorded results.
+- **Next action:** publish 0.8.0 once the owner agrees: push `main` and the
+  tag `v0.8.0` (`RELEASING.md`, steps 4 to 8). After that: write the stage 3
+  plan from the recorded results.
 
 ## Deferred items
 

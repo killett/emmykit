@@ -6,6 +6,20 @@ All notable changes to `emmykit` are documented here. Format follows
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-26
+
+`emmykit.llm` is rebuilt. Its models, prices, limits and skills now come from
+open data that refreshes itself, instead of a table in the code, and a policy
+file decides which models may be used where only cleared ones are allowed.
+Nothing outside `emmykit.llm` changes. Requests still go through LiteLLM.
+
+To upgrade code that uses `LLMs`: name models as `host/model_id`, such as
+`openai/gpt-5-mini`; allow for skills that are `None`; and replace
+`ollama_base_url` with `local_endpoints`.
+
+OpenAI, Anthropic and Mistral were each tried live with this version. Google,
+xAI, Groq and local servers were not.
+
 ### Changed
 
 - **Breaking:** a model's `code_skill` and `general_skill` may now be
