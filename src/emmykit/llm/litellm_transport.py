@@ -10,12 +10,13 @@ replace the model. A redirect that the provider's own server answers with is
 accepted: LiteLLM may follow it.
 
 This is the only module that imports LiteLLM, and only when it is needed: the
-import takes seconds.
+import takes seconds. Before a process's first request to Anthropic, LiteLLM 1.114.2
+also fetches a list of header names from GitHub, without any key or prompt, unless
+``LITELLM_LOCAL_ANTHROPIC_BETA_HEADERS`` is ``True`` in the environment.
 """
 
 from __future__ import annotations
 
-import json
 import os
 import re
 import socket
@@ -26,6 +27,11 @@ from typing import Any, Final
 
 from emmykit.llm.catalogue import PROXY_SWITCH, HostInfo, redirect_variables
 from emmykit.llm.transport import (
+    ACCOUNT_WORDS,
+    CONNECT_TIMEOUT,
+    MAX_MESSAGE,
+    SPENT_QUOTA,
+    TOO_LONG_WORDS,
     AccountError,
     ContextTooLongError,
     ModelUnavailableError,
@@ -35,8 +41,10 @@ from emmykit.llm.transport import (
     RequestRejectedError,
     TransientError,
     TransportError,
+    repeats_prompt,
     reply_text,
     retry_delay,
+    whole_number,
 )
 
 # Host id -> LiteLLM's name for the provider, where they differ.
@@ -65,38 +73,12 @@ _STRONGER: Final = frozenset(
 _ALLOW_MAX_RETRIES: Final = frozenset({"mistral", "xai"})
 
 _MAX_LINKS: Final = 10  # of a chain of exceptions
-_MAX_MESSAGE: Final = 300  # characters of an error message
-_PIECE: Final = 20  # characters that show that a text repeats a prompt
 _KEY_ENDINGS: Final = ("_API_KEY", "_AUTH_TOKEN")  # of variables that hold a key
 
 # Exceptions of the HTTP library for a connection that broke after it was made.
 _BROKEN: Final = ("NetworkError", "RemoteProtocolError", "ProxyError")
 
-# What providers and LiteLLM write in a refusal, in lower case.
-_SPENT_QUOTA: Final = "exceeded your current quota"
-_ACCOUNT_WORDS: Final = (
-    "insufficient_quota",
-    _SPENT_QUOTA,
-    "credit balance",
-    "billing_not_active",
-    "account is not active",
-    "billing_hard_limit_reached",
-    "billing hard limit",
-    "used all available credits",
-    "monthly spending limit",
-    "specified api usage limits",
-    "api key not valid",
-    "incorrect api key provided",
-)
-_TOO_LONG_WORDS: Final = (
-    "context_length_exceeded",
-    "contextwindowexceeded",
-    "prompt is too long",
-    "prompt_too_long",
-    "maximum context length",
-    "maximum prompt length",
-    "exceed the configured limit",
-)
+# What Mistral and LiteLLM write about a model that does not exist, in lower case.
 _NO_MODEL_WORDS: Final = (
     "invalid_model",
     "invalid model:",
@@ -177,16 +159,16 @@ class LiteLLMTransport:
         Returns:
             The number of tokens, or ``None`` if LiteLLM cannot say.
         """
-        arguments = request_arguments(request)
         try:
             import litellm
 
+            arguments = request_arguments(request)
             count = litellm.token_counter(
                 model=arguments["model"], messages=arguments["messages"]
             )
         except Exception:  # noqa: BLE001 - a count is never worth a failure
             return None
-        return _whole(count) or None
+        return whole_number(count) or None
 
     def _pinned(self, host: HostInfo | None) -> dict[str, str]:
         """Find what keeps a strict-mode request with its host.
@@ -196,11 +178,12 @@ class LiteLLMTransport:
 
         Returns:
             The arguments for the host's address and key. An address that is not
-            known here is left out, as is a key that is not set: LiteLLM then looks
-            for them itself.
+            known here is left out: LiteLLM then looks for it itself.
 
         Raises:
             RequestRejectedError: The request could go elsewhere.
+            AccountError: The host's key is not set. LiteLLM could take another
+                provider's for it.
         """
         if host is None:
             raise RequestRejectedError(
@@ -214,18 +197,22 @@ class LiteLLMTransport:
                 f"Requests for {host.id} cannot be kept at its own address "
                 f"because of {found}; nothing was sent"
             )
-        pinned = {}
-        if host.id in self._addresses:
-            pinned["api_base"] = self._addresses[host.id]
         keys = (os.environ.get(name, "") for name in host.env)
         key = next((key for key in keys if key.strip()), None)
-        if key is not None:  # LiteLLM would prefer some other keys to this one
-            pinned["api_key"] = key
+        if key is None:
+            names = " or ".join(host.env) or "no variable known for it"
+            raise AccountError(f"{host.id} has no key ({names}); nothing was sent")
+        pinned = {"api_key": key}
+        if host.id in self._addresses:
+            pinned["api_base"] = self._addresses[host.id]
         return pinned
 
 
 def request_arguments(request: Request) -> dict[str, Any]:
     """Turn a request into the arguments of LiteLLM's ``completion()``.
+
+    Connecting has a shorter limit than the answer. LiteLLM 1.73.6 and 1.101.0 keep
+    it for OpenAI only, and give the others the whole time for both.
 
     Args:
         request: The request.
@@ -233,7 +220,12 @@ def request_arguments(request: Request) -> dict[str, Any]:
     Returns:
         The arguments, but for the address and the key of strict mode, which the
         transport adds.
+
+    Raises:
+        ImportError: The HTTP library that LiteLLM brings is missing.
     """
+    import httpx
+
     model = request.model
     if request.row is not None:
         host = request.row.host
@@ -242,7 +234,9 @@ def request_arguments(request: Request) -> dict[str, Any]:
         "model": model,
         "messages": [dict(message) for message in request.messages],
         "max_tokens": request.max_tokens,
-        "timeout": request.timeout,
+        "timeout": httpx.Timeout(
+            request.timeout, connect=min(request.timeout, CONNECT_TIMEOUT)
+        ),
         "num_retries": 0,
         "max_retries": 0,
     }
@@ -359,7 +353,7 @@ def classify(
     answered = _answered_status(links)
     status = answered
     if status is None:
-        status = _whole(getattr(links[-1], "status_code", None))
+        status = whole_number(getattr(links[-1], "status_code", None))
     headers = _error_headers(error, links)
     # A text that comes with a guess can quote the reply.
     answer = _answer_text(links)
@@ -368,12 +362,10 @@ def classify(
     else:
         text = _message(error, answered, answer, request)
 
+    late = any(_is_named(link, "TimeoutException") for link in links)
     if any(_is_no_connection(link) for link in links):
-        return TransientError(text, headers=headers, connection=True)
-    late = answered is None and any(
-        _is_named(link, "TimeoutException") for link in links
-    )
-    if late or status == 408:
+        return TransientError(text, headers=headers, connection=True, timed_out=late)
+    if status == 408 or (late and answered is None):
         return TransientError(text, headers=headers, timed_out=True)
     if any(_is_named(link, *_BROKEN) for link in links):
         return TransientError(text, headers=headers)
@@ -385,7 +377,7 @@ def classify(
         words = _words(error, links, answer)
         if _is_account(status, words):
             return AccountError(text, headers=headers)
-        if any(phrase in words for phrase in _TOO_LONG_WORDS):
+        if any(phrase in words for phrase in TOO_LONG_WORDS):
             return ContextTooLongError(text, headers=headers)
         if any(phrase in words for phrase in _NO_MODEL_WORDS):
             return ModelUnavailableError(text, headers=headers)
@@ -462,21 +454,9 @@ def _answered_status(links: Sequence[BaseException]) -> int | None:
     """
     for link in links:
         if _is_named(link, "HTTPStatusError"):
-            return _whole(getattr(getattr(link, "response", None), "status_code", None))
-    return None
-
-
-def _whole(value: Any) -> int | None:
-    """Accept a whole number that is not negative.
-
-    Args:
-        value: Anything.
-
-    Returns:
-        The number, or ``None`` for anything else, ``True`` included.
-    """
-    if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
-        return value
+            return whole_number(
+                getattr(getattr(link, "response", None), "status_code", None)
+            )
     return None
 
 
@@ -527,8 +507,8 @@ def _is_account(status: int, words: str) -> bool:
     Returns:
         Whether the key, the credit or the quota is the reason.
     """
-    found = [phrase for phrase in _ACCOUNT_WORDS if phrase in words]
-    if status == 429 and found == [_SPENT_QUOTA]:
+    found = [phrase for phrase in ACCOUNT_WORDS if phrase in words]
+    if status == 429 and found == [SPENT_QUOTA]:
         return _named_delay(words) is None and not _SHORT_QUOTA.search(words)
     return bool(found)
 
@@ -606,8 +586,8 @@ def _read_reply(response: Any) -> Reply:
         )
     reason = getattr(choices[0], "finish_reason", None)
     usage = getattr(response, "usage", None)
-    tokens_in = _whole(getattr(usage, "prompt_tokens", None)) or None
-    tokens_out = _whole(getattr(usage, "completion_tokens", None))
+    tokens_in = whole_number(getattr(usage, "prompt_tokens", None)) or None
+    tokens_out = whole_number(getattr(usage, "completion_tokens", None))
     return Reply(
         text=reply_text(response),
         finish_reason=None if reason is None else str(reason),
@@ -657,7 +637,7 @@ def _outline(links: Sequence[BaseException]) -> str:
     names = ", ".join(dict.fromkeys(type(link).__name__ for link in links))
     root = links[-1]
     reason = f": {root}" if isinstance(root, OSError) else ""
-    return f"No usable answer ({names}){reason}"[:_MAX_MESSAGE]
+    return f"No usable answer ({names}){reason}"[:MAX_MESSAGE]
 
 
 def _message(
@@ -681,9 +661,9 @@ def _message(
     for key in _keys(request):  # before the text is cut, which could split a key
         text = text.replace(key, "[key]")
     text = " ".join(text.split())
-    if request is not None and _repeats_prompt(text, request.messages):
+    if request is not None and repeats_prompt(text, request.messages):
         text = f"{type(error).__name__}; the provider's text repeats the prompt"
-    return f"{start}{text or type(error).__name__}"[:_MAX_MESSAGE]
+    return f"{start}{text or type(error).__name__}"[:MAX_MESSAGE]
 
 
 def _keys(request: Request | None) -> list[str]:
@@ -711,35 +691,3 @@ def _keys(request: Request | None) -> list[str]:
     }
     stripped = {value.strip() for value in values} - {""}
     return sorted(stripped, key=len, reverse=True)
-
-
-def _repeats_prompt(text: str, messages: Iterable[Mapping[str, str]]) -> bool:
-    """Say whether an error text repeats some of the prompt.
-
-    A short message counts when the text holds all of it, as a word of its own. A
-    provider may cut a longer one, so that counts when 20 characters in a row, of
-    those that may be shown, occur in it.
-
-    Args:
-        text: The whole error text, with its white space reduced.
-        messages: The messages of the request.
-
-    Returns:
-        Whether it does.
-    """
-    shown = text[: _MAX_MESSAGE + _PIECE]
-    pieces = {shown[at : at + _PIECE] for at in range(len(shown) - _PIECE + 1)}
-    for message in messages:
-        content = str(message.get("content") or "").strip()
-        escaped = (  # as Python or JSON does
-            repr(content)[1:-1],
-            json.dumps(content)[1:-1],
-            json.dumps(content, ensure_ascii=False)[1:-1],
-        )
-        for form in {" ".join(form.split()) for form in (content, *escaped)} - {""}:
-            if len(form) < _PIECE:
-                if re.search(rf"(?<!\w){re.escape(form)}(?!\w)", text):
-                    return True
-            elif any(piece in form for piece in pieces):
-                return True
-    return False

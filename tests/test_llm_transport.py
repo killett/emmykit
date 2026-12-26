@@ -11,6 +11,7 @@ import pytest
 
 from emmykit.llm.catalogue import HostInfo
 from emmykit.llm.transport import (
+    CONNECT_TIMEOUT,
     AccountError,
     ContextTooLongError,
     ModelUnavailableError,
@@ -23,6 +24,12 @@ from emmykit.llm.transport import (
     reply_text,
     retry_delay,
 )
+
+
+def test_the_limit_for_connecting() -> None:
+    """Fails if the limit that both transports share changes unnoticed."""
+    assert CONNECT_TIMEOUT == 10.0
+
 
 NOW = datetime(2026, 12, 26, 12, 0, 0, tzinfo=UTC)
 

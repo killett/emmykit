@@ -1,23 +1,57 @@
 """What every LLM transport shares.
 
 A *transport* is one way of sending one request. This module holds what it is
-given, what it returns, the errors it raises and two helpers. The errors say what
-went wrong; what to do about each is the caller's business.
+given, what it returns, the errors it raises, and what the transports need to read
+an answer and to word an error. The errors say what went wrong; what to do about each
+is the caller's business.
 """
 
 from __future__ import annotations
 
+import json
 import logging
 import math
-from collections.abc import Callable, Mapping
+import re
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
-from typing import Any, ClassVar, Protocol
+from typing import Any, ClassVar, Final, Protocol
 
 from emmykit.llm.catalogue import CatalogueEntry, HostInfo
 
 _log = logging.getLogger(__name__)
+
+CONNECT_TIMEOUT: Final = 10.0  # seconds; the answer may take longer
+MAX_MESSAGE: Final = 300  # characters of an error message
+_PIECE: Final = 20  # characters that show that a text repeats a prompt
+
+# What providers write in a refusal, in lower case.
+SPENT_QUOTA: Final = "exceeded your current quota"
+ACCOUNT_WORDS: Final = (
+    "insufficient_quota",
+    SPENT_QUOTA,
+    "credit balance",
+    "billing_not_active",
+    "account is not active",
+    "billing_hard_limit_reached",
+    "billing hard limit",
+    "used all available credits",
+    "monthly spending limit",
+    "specified api usage limits",
+    "api key not valid",
+    "incorrect api key provided",
+)
+TOO_LONG_WORDS: Final = (
+    "context_length_exceeded",
+    "contextwindowexceeded",
+    "prompt is too long",
+    "prompt_too_long",
+    "maximum context length",
+    "maximum prompt length",
+    "exceed the configured limit",
+    "exceeds the maximum number of tokens allowed",
+)
 
 
 @dataclass(frozen=True)
@@ -368,3 +402,49 @@ def reply_text(response: Any) -> str:
             # Only the error's type: its message can quote the reply.
             _log.debug("%s extraction failed: %s", shape, type(error).__name__)
     raise RequestRejectedError("unreadable answer")
+
+
+def whole_number(value: Any) -> int | None:
+    """Accept a whole number that is not negative.
+
+    Args:
+        value: Anything.
+
+    Returns:
+        The number, or ``None`` for anything else, ``True`` included.
+    """
+    if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+        return value
+    return None
+
+
+def repeats_prompt(text: str, messages: Iterable[Mapping[str, str]]) -> bool:
+    """Say whether an error text repeats some of the prompt.
+
+    A short message counts when the text holds all of it, as a word of its own. A
+    provider may cut a longer one, so that counts when 20 characters in a row, of
+    those that may be shown, occur in it.
+
+    Args:
+        text: The whole error text, with its white space reduced.
+        messages: The messages of the request.
+
+    Returns:
+        Whether it does.
+    """
+    shown = text[: MAX_MESSAGE + _PIECE]
+    pieces = {shown[at : at + _PIECE] for at in range(len(shown) - _PIECE + 1)}
+    for message in messages:
+        content = str(message.get("content") or "").strip()
+        escaped = (  # as Python or JSON does
+            repr(content)[1:-1],
+            json.dumps(content)[1:-1],
+            json.dumps(content, ensure_ascii=False)[1:-1],
+        )
+        for form in {" ".join(form.split()) for form in (content, *escaped)} - {""}:
+            if len(form) < _PIECE:
+                if re.search(rf"(?<!\w){re.escape(form)}(?!\w)", text):
+                    return True
+            elif any(piece in form for piece in pieces):
+                return True
+    return False

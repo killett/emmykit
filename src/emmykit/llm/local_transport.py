@@ -6,7 +6,7 @@ environment names. Here no proxy is used and no redirect is followed, so both
 reach the configured server only.
 
 The timeout is for the whole exchange: a server that sends a byte now and then
-does not get a new timeout with each one.
+does not get a new timeout with each one. Connecting has a shorter limit of its own.
 """
 
 from __future__ import annotations
@@ -25,14 +25,11 @@ from urllib import error as urlerror
 from urllib import request as urlrequest
 
 from emmykit.llm.catalogue import HostInfo
-from emmykit.llm.litellm_transport import (
-    _ACCOUNT_WORDS,
-    _MAX_MESSAGE,
-    _TOO_LONG_WORDS,
-    _repeats_prompt,
-    _whole,
-)
 from emmykit.llm.transport import (
+    ACCOUNT_WORDS,
+    CONNECT_TIMEOUT,
+    MAX_MESSAGE,
+    TOO_LONG_WORDS,
     AccountError,
     ContextTooLongError,
     ModelUnavailableError,
@@ -42,8 +39,10 @@ from emmykit.llm.transport import (
     RequestRejectedError,
     TransientError,
     TransportError,
+    repeats_prompt,
     reply_text,
     retry_delay,
+    whole_number,
 )
 
 _MAX_ANSWER: Final = 64 * 1024 * 1024  # bytes read of an answer
@@ -51,7 +50,7 @@ _MAX_REFUSAL: Final = 64 * 1024  # bytes read of an error's body
 _CHUNK: Final = 64 * 1024
 
 # llama.cpp's own name for a prompt that does not fit, besides the usual words.
-_LOCAL_TOO_LONG_WORDS: Final = (*_TOO_LONG_WORDS, "exceed_context_size_error")
+_LOCAL_TOO_LONG_WORDS: Final = (*TOO_LONG_WORDS, "exceed_context_size_error")
 
 
 class _DeadlineReader(io.RawIOBase):
@@ -185,6 +184,9 @@ class _Exchange(urlrequest.HTTPHandler, urlrequest.HTTPSHandler):
         def noted() -> None:
             connect()
             self.connected = True
+            # Connecting had a limit of its own. Zero would mean not to wait at all.
+            left = max(self._deadline - time.monotonic(), 0.001)
+            connection.sock.settimeout(left)
 
         connection.connect = noted  # type: ignore[method-assign]
         return connection
@@ -241,7 +243,9 @@ class LocalTransport:
         # the address's password or a line of the answer.
         try:
             post = _post(request, request.host.api)
-            with opener.open(post, timeout=request.timeout) as response:
+            # The time for connecting; the exchange sets the rest once it is made.
+            limit = min(request.timeout, CONNECT_TIMEOUT)
+            with opener.open(post, timeout=limit) as response:
                 headers = _lower(response.headers)
                 body = _read(response, headers)
         except urlerror.HTTPError as error:
@@ -358,8 +362,8 @@ def _reply(body: bytes, headers: Mapping[str, str]) -> Reply:
     return Reply(
         text=text,
         finish_reason=None if reason is None else str(reason),
-        tokens_in=_whole(usage.get("prompt_tokens")),
-        tokens_out=_whole(usage.get("completion_tokens")),
+        tokens_in=whole_number(usage.get("prompt_tokens")),
+        tokens_out=whole_number(usage.get("completion_tokens")),
         headers=headers,
     )
 
@@ -392,7 +396,7 @@ def _refusal(error: urlerror.HTTPError, request: Request) -> TransportError:
     if status in (400, 413, 422, 429):
         # The words are searched in the raw text: servers shape errors variously.
         words = raw.lower()
-        if any(phrase in words for phrase in _ACCOUNT_WORDS):
+        if any(phrase in words for phrase in ACCOUNT_WORDS):
             return AccountError(message, headers=headers)
         if status == 429:
             delay = retry_delay(headers, now=datetime.now(UTC))
@@ -419,9 +423,9 @@ def _message(status: int, text: str, request: Request) -> str:
     if key:  # before the text is cut, which could split the key
         text = text.replace(key, "[key]")
     text = " ".join(text.split())
-    if _repeats_prompt(text, request.messages):
+    if repeats_prompt(text, request.messages):
         text = "the server's text repeats the prompt"
-    return f"HTTP {status}: {text}"[:_MAX_MESSAGE]
+    return f"HTTP {status}: {text}"[:MAX_MESSAGE]
 
 
 def _broken(error: Exception, connected: bool) -> TransientError:
@@ -439,9 +443,9 @@ def _broken(error: Exception, connected: bool) -> TransientError:
         cause = error.reason
     # What the system says is safe to repeat; a line of the answer is not.
     reason = f": {cause}" if isinstance(cause, OSError) else ""
-    message = f"No usable answer ({type(cause).__name__}){reason}"[:_MAX_MESSAGE]
+    message = f"No usable answer ({type(cause).__name__}){reason}"[:MAX_MESSAGE]
     return TransientError(
         message,
         connection=not connected,
-        timed_out=connected and isinstance(cause, TimeoutError),
+        timed_out=isinstance(cause, TimeoutError),
     )

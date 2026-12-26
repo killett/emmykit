@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import os
 import socket
 import subprocess
@@ -30,7 +31,7 @@ from emmykit.llm.transport import (
     TransientError,
     TransportError,
 )
-from tests._llm_server import Answer, Server, serve
+from tests._llm_server import Answer, Server, serve, unreachable
 
 PROMPT = "Summarise the salinity record of the northern mooring."
 KEY = "sk-local-secret-123456"
@@ -106,7 +107,7 @@ def _failure(request: Request) -> TransportError:
 
 @contextmanager
 def _raw_server(
-    start: bytes, *, drip: bytes = b"", close: bool = False
+    start: bytes, *, drip: bytes = b"", close: bool = False, pause: float = 0.0
 ) -> Iterator[str]:
     """Run a server that writes bytes as they are, to one caller.
 
@@ -115,6 +116,7 @@ def _raw_server(
         drip: Then sent over and over, one piece every 50 ms, for at most 3 s.
         close: Whether to close the connection after ``start``; otherwise it
             stays open, and silent unless ``drip`` is set.
+        pause: Seconds to wait before reading the request.
 
     Yields:
         The server's address.
@@ -125,13 +127,14 @@ def _raw_server(
     def run() -> None:
         connection, _ = listener.accept()
         with connection:
+            stopping.wait(pause)
             received = b""
             # The whole request, so that closing does not reset the connection.
             while not received.endswith(b'"stream": false}'):
                 piece = connection.recv(65536)
                 if not piece:
                     return
-                received += piece
+                received = (received + piece)[-64:]
             connection.sendall(start)
             if close:
                 return
@@ -344,6 +347,44 @@ def test_no_server_to_talk_to(scheme: str) -> None:
     assert isinstance(error, TransientError)
     assert (error.connection, error.timed_out) == (True, False)
     assert "refused" in str(error)
+
+
+@pytest.mark.parametrize(("timeout", "limit"), [(5.0, 0.2), (0.2, 5.0)])
+def test_no_connection_in_time(
+    timeout: float, limit: float, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fails if a server that ignores us is waited for too long, or asked again."""
+    monkeypatch.setattr(local_transport, "CONNECT_TIMEOUT", limit)
+    with unreachable() as url:
+        started = time.monotonic()
+        error = _failure(_request(url, timeout=timeout))
+        elapsed = time.monotonic() - started
+
+    assert isinstance(error, TransientError)
+    assert (error.connection, error.timed_out) == (True, True)
+    assert elapsed < 1.5
+
+
+def test_a_slow_answer_is_waited_for(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fails if the limit for connecting also ends the wait for the answer."""
+    monkeypatch.setattr(local_transport, "CONNECT_TIMEOUT", 0.2)
+    answer = Answer(200, {"choices": [{"text": "at last"}]}, delay=0.6)
+    with serve(answer) as server:
+        assert LocalTransport().send(_request(server.url)).text == "at last"
+
+
+def test_a_long_prompt_may_take_longer_than_connecting(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Fails if the limit for connecting also ends the sending of the prompt."""
+    monkeypatch.setattr(local_transport, "CONNECT_TIMEOUT", 0.2)
+    body = b'{"choices": [{"text": "all read"}]}'
+    head = OK_HEAD + f"Content-Length: {len(body)}\r\n\r\n".encode()
+    # More than the system keeps in its buffers for a server that does not read.
+    prompt = ({"role": "user", "content": "word " * 6_000_000},)
+    with _raw_server(head + body, close=True, pause=0.6) as url:
+        request = dataclasses.replace(_request(url), messages=prompt)
+        assert LocalTransport().send(request).text == "all read"
 
 
 def _assert_timed_out(url: str) -> None:

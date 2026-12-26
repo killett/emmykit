@@ -7,12 +7,15 @@ or from their documentation. The figures in the headers are made up.
 from __future__ import annotations
 
 import json
+import socket
 import threading
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Final
+
+import pytest
 
 PROVIDERS: Final = ("openai", "anthropic", "mistral")
 
@@ -25,6 +28,7 @@ class Answer:
         status: HTTP status.
         body: The body: bytes as they are, anything else as JSON.
         headers: Extra headers.
+        delay: Seconds to wait before answering.
         silent: Whether to keep the caller waiting instead, until the server stops.
         hang_up: Whether to close the connection instead.
     """
@@ -32,6 +36,7 @@ class Answer:
     status: int = 200
     body: Any = None
     headers: Mapping[str, str] = field(default_factory=dict)
+    delay: float = 0.0
     silent: bool = False
     hang_up: bool = False
 
@@ -114,8 +119,8 @@ class _Handler(BaseHTTPRequestHandler):
         )
         answer = self.server.answer
         self.close_connection = True
-        if answer.silent:
-            self.server.stopping.wait()
+        if answer.silent or answer.delay:
+            self.server.stopping.wait(None if answer.silent else answer.delay)
         if answer.silent or answer.hang_up:
             return
         body = answer.body
@@ -154,6 +159,37 @@ def serve(answer: Answer) -> Iterator[Server]:
         server.shutdown()
         server.server_close()
         thread.join()
+
+
+@contextmanager
+def unreachable() -> Iterator[str]:
+    """Hold an address that neither accepts nor refuses a connection.
+
+    It is a listening socket whose queue is full: the system then ignores whoever
+    connects. The test is skipped where the system does otherwise.
+
+    Yields:
+        The address, without a path.
+    """
+    waiting: list[socket.socket] = []
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        try:
+            for _ in range(64):
+                caller = socket.socket()
+                waiting.append(caller)
+                caller.settimeout(0.1)
+                try:
+                    caller.connect(listener.getsockname())
+                except TimeoutError:
+                    break
+            else:
+                pytest.skip("this system accepts connections beyond the queue")
+            yield f"http://127.0.0.1:{listener.getsockname()[1]}"
+        finally:
+            for caller in waiting:
+                caller.close()
 
 
 def reply(provider: str, text: str = "pong", *, finish: str = "stop") -> Answer:
@@ -408,6 +444,12 @@ REFUSALS: Final[dict[tuple[str, str], Answer]] = {
         400,
         "Incorrect API key provided: x.",
         "Client specified an invalid argument",
+    ),
+    ("too long", "google"): _google(
+        400,
+        "The input token count (1200000) exceeds the maximum number of tokens "
+        "allowed (1048576).",
+        "INVALID_ARGUMENT",
     ),
     ("too long", "xai"): _xai(
         400,

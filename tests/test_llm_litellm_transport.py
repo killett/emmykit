@@ -2,18 +2,22 @@
 
 from __future__ import annotations
 
+import dataclasses
 import itertools
 import json
 import logging
 import os
 import socket
 import sys
+import time
 import types
 from collections.abc import Callable, Iterator
+from importlib.metadata import version
 from typing import Any
 
 import pytest
 
+from emmykit.llm import litellm_transport
 from emmykit.llm.catalogue import CatalogueEntry, HostInfo
 from emmykit.llm.litellm_transport import (
     HOST_ADDRESS,
@@ -42,6 +46,7 @@ from tests._llm_server import (
     Server,
     reply,
     serve,
+    unreachable,
 )
 
 MODEL = {
@@ -208,6 +213,48 @@ def test_no_answer_in_time(provider: str) -> None:
     assert isinstance(error, TransientError)
     assert (error.connection, error.timed_out) == (False, True)
     assert len(server.received) == 1
+
+
+@pytest.mark.usefixtures("litellm")
+@pytest.mark.parametrize("provider", PROVIDERS)
+def test_no_connection_in_time(provider: str) -> None:
+    """Fails if a host that ignores us is asked again, or not left alone."""
+    with unreachable() as url:
+        address = url if provider == "anthropic" else f"{url}/v1"
+        transport = LiteLLMTransport(addresses={provider: address})
+        with pytest.raises(TransientError) as caught:
+            transport.send(make_request(provider, timeout=0.3))
+    assert (caught.value.connection, caught.value.timed_out) == (True, True)
+
+
+@pytest.mark.usefixtures("litellm")
+@pytest.mark.parametrize("provider", PROVIDERS)
+def test_connecting_has_a_limit_of_its_own(
+    provider: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fails if a host that ignores us is waited for as long as an answer."""
+    release = tuple(int(part) for part in version("litellm").split(".")[:3])
+    if provider != "openai" and release < (1, 114, 2):
+        pytest.skip("1.73.6 and 1.101.0 keep the limit for OpenAI only")
+    monkeypatch.setattr(litellm_transport, "CONNECT_TIMEOUT", 0.2)
+    with unreachable() as url:
+        address = url if provider == "anthropic" else f"{url}/v1"
+        transport = LiteLLMTransport(addresses={provider: address})
+        started = time.monotonic()
+        with pytest.raises(TransientError):
+            transport.send(make_request(provider, timeout=5.0))
+        assert time.monotonic() - started < 2.5
+
+
+@pytest.mark.usefixtures("litellm")
+@pytest.mark.parametrize("provider", PROVIDERS)
+def test_a_slow_answer_is_waited_for(
+    provider: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fails if the limit for connecting also ends the wait for the answer."""
+    monkeypatch.setattr(litellm_transport, "CONNECT_TIMEOUT", 0.2)
+    with serve(dataclasses.replace(reply(provider), delay=0.6)) as server:
+        assert transport_to(server).send(make_request(provider)).text == "pong"
 
 
 @pytest.mark.usefixtures("litellm")
@@ -437,6 +484,7 @@ TOO_LONG_WORDS = [
     "prompt_too_long",
     "maximum context length",
     "maximum prompt length",
+    "exceeds the maximum number of tokens allowed",
     "exceed the configured limit",
 ]
 NO_MODEL_WORDS = ["invalid_model", "Invalid model:", "LLM Provider NOT provided"]
@@ -474,22 +522,24 @@ def test_other_statuses_need_no_words(
     assert type(classify(Refused(status, "maximum context length"))) is expected
 
 
+LATE = type("TimeoutException", (Exception,), {})
+
+
 @pytest.mark.parametrize(
-    "cause",
+    ("cause", "timed_out"),
     [
-        ConnectionResetError("reset"),
-        socket.gaierror(-2, "unknown name"),
-        type("ConnectError", (Exception,), {})("no route"),
-        type("ConnectTimeout", (Exception,), {})("too slow"),
+        (ConnectionResetError("reset"), False),
+        (socket.gaierror(-2, "unknown name"), False),
+        (type("ConnectError", (Exception,), {})("no route"), False),
+        (type("ConnectTimeout", (LATE,), {})("too slow"), True),
     ],
-    ids=lambda cause: type(cause).__name__,
 )
-def test_no_connection_is_found_in_the_chain(cause: Exception) -> None:
-    """Fails if a kind of failed connection is missed, or counts as a timeout."""
+def test_no_connection_is_found_in_the_chain(cause: Exception, timed_out: bool) -> None:
+    """Fails if a kind of failed connection is missed, or its time-out is."""
     outer = type("Timeout", (Refused,), {})(408)
     error = classify(linked(outer, Exception("between"), cause))
     assert isinstance(error, TransientError)
-    assert (error.connection, error.timed_out) == (True, False)
+    assert (error.connection, error.timed_out) == (True, timed_out)
 
 
 def test_the_chain_is_followed_for_ten_links() -> None:
@@ -528,7 +578,7 @@ def test_a_timeout_needs_one_of_the_http_library() -> None:
     guessed = classify(linked(guess, KeyError("x")))
     assert type(guessed) is RequestRejectedError
     assert "the reply" not in str(guessed)
-    late = type("ReadTimeout", (type("TimeoutException", (Exception,), {}),), {})()
+    late = type("ReadTimeout", (LATE,), {})()
     real = classify(linked(Refused(500), late, TimeoutError("timed out")))
     assert isinstance(real, TransientError)
     assert (real.connection, real.timed_out) == (False, True)
@@ -942,7 +992,6 @@ def test_a_pinned_request_carries_its_hosts_key(
     [
         (True, {"FIRST": "one", "SECOND": "two"}, "one"),
         (True, {"FIRST": " ", "SECOND": "two", "THIRD": "three"}, "two"),
-        (True, {}, None),
         (False, {"FIRST": "one"}, None),
     ],
 )
@@ -969,6 +1018,30 @@ def test_the_key_is_the_hosts_first(
     assert len(calls) == 1
     assert calls[0].get("api_key", None) == expected
     assert ("api_key" in calls[0]) == (expected is not None)
+
+
+@pytest.mark.parametrize("blank", [None, " "])
+@pytest.mark.parametrize("name", ["openai", "xai"])
+def test_no_key_of_its_own_no_request(
+    name: str,
+    blank: str | None,
+    litellm: Any,
+    looked_up: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Fails if LiteLLM may give a host another provider's key for want of its own."""
+    monkeypatch.setattr(litellm, "api_key", "the-programs-key")
+    if blank is not None:
+        monkeypatch.setenv("FIRST", blank)
+    host = HostInfo(id=name, name=name, env=("FIRST", "SECOND"))
+    with pytest.raises(AccountError, match=r"FIRST.*SECOND") as caught:
+        LiteLLMTransport().send(make_request(name, host=host))
+    assert "the-programs-key" not in str(caught.value)
+    with pytest.raises(AccountError):  # there is none to name
+        LiteLLMTransport().send(
+            make_request(name, host=dataclasses.replace(host, env=()))
+        )
+    assert looked_up == []
 
 
 @pytest.mark.usefixtures("litellm")
@@ -1159,17 +1232,20 @@ def test_library_redirects_does_not_import(monkeypatch: pytest.MonkeyPatch) -> N
 
 def test_request_arguments() -> None:
     """Fails if an argument is missing, or a temperature is sent that was not given."""
+    httpx = pytest.importorskip("httpx")
     messages = [{"role": "user", "content": PROMPT}]
     assert request_arguments(make_request("openai")) == {
         "model": "openai/gpt-6-luna",
         "messages": messages,
         "max_tokens": 5,
-        "timeout": 5.0,
+        "timeout": httpx.Timeout(5.0, connect=5.0),
         "num_retries": 0,
         "max_retries": 0,
     }
     warm = request_arguments(make_request("openai", temperature=0.0))
     assert (warm["temperature"], warm["drop_params"]) == (0.0, True)
+    long = request_arguments(make_request("openai", timeout=600.0))
+    assert long["timeout"] == httpx.Timeout(600.0, connect=10.0)
 
 
 def test_model_names() -> None:
@@ -1193,6 +1269,7 @@ def test_handles() -> None:
 def test_a_missing_library(monkeypatch: pytest.MonkeyPatch) -> None:
     """Fails if a missing LiteLLM is not named with the command that installs it."""
     monkeypatch.setitem(sys.modules, "litellm", None)  # type: ignore[arg-type]
+    monkeypatch.setitem(sys.modules, "httpx", None)  # type: ignore[arg-type]
     with pytest.raises(ImportError, match=r"pip install 'emmykit\[llm\]'"):
         LiteLLMTransport().send(make_request("openai"))
     assert LiteLLMTransport().count_tokens(make_request("openai")) is None
