@@ -345,15 +345,17 @@ def _layer_facts(data: Catalogue | EpochIndex | Benchmarks | None) -> dict[str, 
         "fetched_at" : data.fetched_at.isoformat() if data and data.fetched_at else None,
     }
 
+def _rate_limit(row: CatalogueEntry) -> dict[str, Any]:
+    """Return the rate limits that are assumed for a catalogue row; 0 means unlimited."""
+    if row.is_local:
+        return {"scope": "model", "rpm": 0, "tpm_in": 0, "tpm_out": 0}
+    return {"scope"   : "provider",
+            "rpm"     : _DEFAULT_MODEL_RPM,
+            "tpm_in"  : _DEFAULT_MODEL_TPM_IN,
+            "tpm_out" : _DEFAULT_MODEL_TPM_OUT}
+
 def _old_shape(row: CatalogueEntry, provider: str, cleared: bool, scores: RowScores) -> Mapping[str, Any]:
     """Return a catalogue row as a read-only `LLMs.model_info` value."""
-    if row.is_local:  # unlimited
-        rate_limit = {"scope": "model", "rpm": 0, "tpm_in": 0, "tpm_out": 0}
-    else:
-        rate_limit = {"scope"   : "provider",
-                      "rpm"     : _DEFAULT_MODEL_RPM,
-                      "tpm_in"  : _DEFAULT_MODEL_TPM_IN,
-                      "tpm_out" : _DEFAULT_MODEL_TPM_OUT}
     return MappingProxyType({
         "provider"      : provider,
         "host"          : row.host,
@@ -370,8 +372,12 @@ def _old_shape(row: CatalogueEntry, provider: str, cleared: bool, scores: RowSco
         "runtime"       : "openai-compatible" if row.is_local else None,
         "cleared"       : cleared,
         "parameters"    : row.parameters or _DEFAULT_MODEL_PARAMETERS,
-        "rate_limit"    : MappingProxyType(rate_limit),
+        "rate_limit"    : MappingProxyType(_rate_limit(row)),
     })
+
+# The attributes of LLMs that loading a config's models replaces. alternative_model() puts them back.
+_SET_BY_LOADING = ("_catalogue", "_scores", "_refresh_held_back", "_policy", "_policy_cache", "_entries", "_hosts",
+                   "_verdicts", "_endpoints", "_left_out", "_model_info")
 
 class LLMs:
     """
@@ -419,7 +425,7 @@ class LLMs:
         # The last policy read, with what identified its file; see _policy_in_force().
         self._policy_cache: tuple[tuple[Path, int, int, int, int], ClearedPolicy] | None = None
         self._discovered: dict[tuple[Any, ...], tuple[HostInfo, list[CatalogueEntry], float]] = {}
-        # What the last config loaded; see _load_models().
+        # What the last config loaded; see _load_models(), and _SET_BY_LOADING.
         self._entries:                   dict[str, CatalogueEntry] = {}
         self._hosts:                           dict[str, HostInfo] = {}
         self._verdicts:                         dict[str, Verdict] = {}
@@ -432,6 +438,7 @@ class LLMs:
         self._refusals_warned:                          set[str] = set()  # host ids; see _warn_refused()
         self._metrics_warned:                           set[str] = set()  # see _warn_short_metrics()
         self._temperature_warned:                       set[str] = set()  # model names; see _temperature_for()
+        self._deprecated_warned:                        set[str] = set()  # model names; see complete()
         self._availability_cache: dict[tuple[str, bool], tuple[bool, float]] = {}  # by host id, and whether it was pinned
         self._register_builtin_strategies()
 
@@ -765,37 +772,45 @@ class LLMs:
                           return_reasons: bool = False, **cfg_overrides: Any) -> ModelInfo | tuple[ModelInfo, dict[str, list[str]]]:
         """
         Return the best candidate under a given strategy using a TEMPORARY config
-        built from the current config + partial overrides (e.g., only_local_models=True),
-        WITHOUT mutating the current selection.
+        built from the config last passed to apply_config() + partial overrides
+        (e.g., only_local_models=True), WITHOUT mutating the current selection or
+        anything else that the applied config has loaded.
+
+        An override can also widen the choice, such as hosts=[...] or
+        only_cleared_models=False. What may be sent to is still up to the applied
+        config. A paid availability probe is made only if both configs ask for it.
 
         Args:
             strategy:        SelectionStrategy enum or string name of a registered strategy.
             return_reasons:  If True, return a tuple (ModelInfo, reasons_map) where
                              reasons_map is a dict of model name -> list of filter reasons.
-            **cfg_overrides: Partial overrides to apply to the current config
-                             (e.g., only_local_models=True).
+            **cfg_overrides: Partial overrides to apply to that config, or to
+                             LLMConfig() if there is none (e.g., only_local_models=True).
 
         Returns:
             The selected ModelInfo, or (ModelInfo, reasons_map) if return_reasons is True.
 
         Raises:
-            ValueError: If the strategy is unknown or if overrides are invalid.
+            ValueError:   If the strategy is unknown, if overrides are invalid, or if a bare model id
+                          in the config is offered by several active hosts.
+            RuntimeError: If no candidate is left.
         """
-        base_cfg = self.get_config()  # snapshot of current config (already resolved by apply_config)
+        # The caller's config, not the resolved one, whose candidates are those that it left over.
+        base_cfg = self._base_config or LLMConfig()
         # apply partial overrides
         try:
             tmp_cfg = replace(base_cfg, **cfg_overrides)
         except TypeError as e:
             raise ValueError(f"Invalid override(s): {e}")
-        # Re-resolve in case overrides trigger weight injections, etc.
-        loaded = (self._entries, self._hosts, self._verdicts, self._endpoints, self._left_out, self._policy, self._model_info)
+        before = {name: getattr(self, name) for name in _SET_BY_LOADING}
         try:
             tmp_cfg  = self._resolve_config(tmp_cfg)
             # Build pool (handles forced-local inside)
             eff, ctx, reasons_map = self._selection_pool(tmp_cfg)
         finally:
-            # The temporary config may have loaded other models, such as uncleared ones.
-            (self._entries, self._hosts, self._verdicts, self._endpoints, self._left_out, self._policy, self._model_info) = loaded
+            # The temporary config may have loaded other models, such as uncleared ones, or another catalogue.
+            for attribute, value in before.items():
+                setattr(self, attribute, value)
         # Pick strategy
         name = strategy.value if isinstance(strategy, SelectionStrategy) else str(strategy)
         fn = self._strategies.get(name)
@@ -894,8 +909,9 @@ class LLMs:
             prompt:         The user prompt to send.
             system_message: The system message to include; none is sent if it is empty.
             model:          A canonical name ("openai/gpt-5-mini"), or a bare id that one active host
-                            offers. Any other name is sent as given, with a warning. None means the
-                            selected model.
+                            offers. A deprecated model is used with a warning; with only_cleared_models,
+                            only if the config names it. Any other name is sent as given, with a
+                            warning. None means the selected model.
             temperature:    Sampling temperature; None means LLMConfig.default_temperature. Left out, with
                             one warning per model, if the catalogue says that the model does not accept one.
                             LiteLLM may also drop it, silently, for a model that it knows does not.
@@ -931,7 +947,7 @@ class LLMs:
         messages: tuple[Mapping[str, str], ...] = ({"role": "user", "content": prompt},)
         if system_message:
             messages = ({"role": "system", "content": system_message}, *messages)
-        requested = self._canonical(model)
+        requested = self._named_in_call(model)
 
         fitted: dict[str, tuple[int, int]] = {}  # by model, as counting a long prompt takes time
         prepared:                 set[str] = set()  # models
@@ -955,7 +971,7 @@ class LLMs:
             if self._lacks_litellm(name):  # nothing will be sent, so there is nothing to wait for or to log
                 return
             self._throttle_if_needed(
-                provider=(self.model_info.get(name, {}) or {}).get("provider", "Unknown"),
+                provider=self._provider_of(name),
                 model=name,
                 tokens_in=tokens_in,
                 tokens_out=room,
@@ -979,8 +995,11 @@ class LLMs:
         # A refusal and a prompt that does not fit are found before each request too. But the engine passes
         # over a model that is cooling down, and what the caller is told must not depend on that.
         self._assert_sendable(requested)
-        if requested not in self._entries:
+        if self._row_of(requested) is None:
             logging.warning("Model %s is not in the catalogue as loaded; sending it as given", requested)
+        elif requested not in self._entries and requested not in self._deprecated_warned:
+            logging.warning("Model %s is deprecated, and may stop working; it is used because it was named", requested)
+            self._deprecated_warned.add(requested)
         fit(requested)
 
         name, reply, attempts = run_failover(
@@ -993,7 +1012,7 @@ class LLMs:
             sleep=time.sleep,
             prepare=prepare,
         )
-        row = self._entries.get(name)
+        row = self._row_of(name)
         return Completion(
             text=reply.text,
             model=name,
@@ -1102,7 +1121,7 @@ class LLMs:
 
     def _account_host(self, name: str) -> str:
         """Return the host that a model's failures are held against; outside the catalogue, LiteLLM's provider prefix."""
-        row = self._entries.get(name)
+        row = self._row_of(name)
         return row.host if row is not None else name.partition("/")[0]
 
     def _transport_for(self, host: HostInfo | None) -> Transport:
@@ -1124,7 +1143,7 @@ class LLMs:
         Args:
             name: The model's canonical name.
         """
-        row       = self._entries.get(name)
+        row       = self._row_of(name)
         host      = self._hosts[row.host] if row is not None else None
         transport = next((transport for transport in self._transports if transport.handles(host)), None)
         return isinstance(transport, LiteLLMTransport) and not transport.is_installed()
@@ -1136,7 +1155,7 @@ class LLMs:
 
         It is pinned to the host's own address if the applied config is strict, or if `pinned` is set.
         """
-        row      = self._entries.get(name)
+        row      = self._row_of(name)
         endpoint = self._endpoints.get(row.host) if row is not None else None
         return Request(
             model=name,
@@ -1158,7 +1177,7 @@ class LLMs:
             name:        The model's canonical name.
             temperature: The temperature asked for.
         """
-        row = self._entries.get(name)
+        row = self._row_of(name)
         if row is None or row.accepts_temperature is not False:  # None = unknown
             return temperature
         if name not in self._temperature_warned:
@@ -1182,7 +1201,7 @@ class LLMs:
             ValueError: The prompt does not fit.
         """
         tokens_in = self._count_chat_tokens(messages, name)
-        row       = self._entries.get(name)
+        row       = self._row_of(name)
         if row is None:
             return tokens_in, max_tokens
         if row.max_input and tokens_in > row.max_input:
@@ -1222,6 +1241,55 @@ class LLMs:
         except KeyError:
             return name
 
+    def _named_in_call(self, name: str) -> str:
+        """
+        Return the canonical name of the model that a name in a call means.
+
+        A bare id means a loaded model if there is one, before a deprecated one that is not loaded.
+
+        Args:
+            name: A canonical name, or a bare model id.
+
+        Returns:
+            The canonical name, or the input unchanged if nothing is known of the model; see _row_of().
+
+        Raises:
+            AmbiguousModelError: Several active hosts offer the bare id (a ValueError).
+        """
+        if self._row_of(name) is not None:
+            return name
+        loaded = self._canonical(name)
+        if loaded != name or self._catalogue is None:
+            return loaded
+        alike = {key: row for key, row in self._catalogue.entries.items()
+                 if row.model_id == name and self._row_of(key) is not None}
+        try:
+            return Catalogue(hosts=self._hosts, entries=alike, family_labs={}).resolve(name).name
+        except KeyError:
+            return name
+
+    def _row_of(self, name: str) -> CatalogueEntry | None:
+        """
+        Return what is known of a model that a call may be sent to.
+
+        Args:
+            name: The model's canonical name.
+
+        Returns:
+            The row of a loaded model or, outside strict mode, of a deprecated chat model of an active
+            host, which is not loaded unless the config names it. None for any other name.
+        """
+        row = self._entries.get(name)
+        if row is not None or self._catalogue is None or (self._config or LLMConfig()).only_cleared_models:
+            return row
+        row = self._catalogue.entries.get(name)
+        return row if row is not None and row.host in self._hosts and row.is_deprecated and row.is_chat else None
+
+    def _provider_of(self, name: str) -> str:
+        """Return the display name of a model's host, under which its requests are logged; "Unknown" if it is not known."""
+        row = self._row_of(name)
+        return self._hosts[row.host].name if row is not None else "Unknown"
+
     def _assert_sendable(self, name: str) -> None:
         """
         Refuse, in strict mode, a model that is not both loaded and cleared, or whose requests cannot be pinned.
@@ -1235,8 +1303,9 @@ class LLMs:
             NotClearedError: only_cleared_models is set and the model may not be sent to.
         """
         if not (self._config or LLMConfig()).only_cleared_models:
-            if name in self._entries:
-                self._warn_redirected(self._entries[name].host, self._redirect_of(name))
+            row = self._row_of(name)
+            if row is not None:
+                self._warn_redirected(row.host, self._redirect_of(row.host))
             return
         verdict = self._verdicts.get(name) if name in self._entries else None
         if verdict is None and self._is_deprecated_but_cleared(name):
@@ -1301,17 +1370,17 @@ class LLMs:
             return None
         return row if row.is_chat and judge(row, self._policy).cleared else None
 
-    def _redirect_of(self, name: str) -> str:
+    def _redirect_of(self, host_id: str) -> str:
         """
-        Name what makes LiteLLM redirect a loaded model's requests or add headers to them, outside strict mode.
+        Name what makes LiteLLM redirect the requests of an active host or add headers to them, outside strict mode.
 
         Args:
-            name: The model's canonical name.
+            host_id: The host.
 
         Returns:
             Names only, since a value can hold a password; "" if there is nothing.
         """
-        host = self._hosts[self._entries[name].host]
+        host = self._hosts[host_id]
         if host.is_local:  # requests for it do not go through LiteLLM
             return ""
         return ", ".join(redirects(host, os.environ) + library_redirects())
@@ -1613,9 +1682,10 @@ class LLMs:
         Say whether a remote host answers, by a billed 1-token completion with a tiny timeout.
 
         Only sent when availability_probe and availability_probe_allow_costly are
-        both on in the applied config; otherwise the host's credentials are taken as
-        enough. It goes to the host's cheapest chat model with a known price; a host
-        without one counts as available. Any failure means "no".
+        on, in the applied config and in the one being selected for; otherwise the
+        host's credentials are taken as enough. It goes to the host's cheapest chat
+        model with a known price; a host without one counts as available. Any failure
+        means "no".
 
         It obeys strict mode if either config is strict. Then it can go to another
         address than outside strict mode, so an answer counts for one of the two
@@ -1626,7 +1696,7 @@ class LLMs:
             selecting: The config being selected for: the applied one, or a temporary one of alternative_model().
         """
         cfg = self._config or LLMConfig()
-        if not (cfg.availability_probe and cfg.availability_probe_allow_costly):
+        if not all(c.availability_probe and c.availability_probe_allow_costly for c in (cfg, selecting)):
             return True
 
         strict = cfg.only_cleared_models or selecting.only_cleared_models
@@ -1769,8 +1839,8 @@ class LLMs:
 
     def _get_rate_limits_for(self, model: str) -> dict[str, int | str]:
         """Return the rate limit dict for a given model, with defaults filled in."""
-        entry = self.model_info.get(model, {}) or {}
-        rl    = entry.get("rate_limit") or {}
+        row = self._row_of(model)
+        rl  = _rate_limit(row) if row is not None else {}
         return {
             "scope"  : str(rl.get("scope") or "provider"),   # "provider" | "model"
             "rpm"    : int(rl.get("rpm")    or 0),           # 0 = unlimited
@@ -1964,13 +2034,13 @@ class LLMs:
         Prefers the count of the transport, which includes role/markup overhead,
         otherwise counts the joined text, with a tiny overhead for OpenAI models.
         """
-        model   = self._canonical(model)
+        model   = self._named_in_call(model)
         counted = self._transport_count(messages, model)
         if counted is not None:
             return counted
         tokens = self._count_text("\n".join(message["content"] for message in messages), model)
         # Tiny overhead heuristic for chat separators (mostly OpenAI-style ChatML)
-        if (self.model_info.get(model, {}) or {}).get("provider") == "OpenAI":
+        if self._provider_of(model) == "OpenAI":
             tokens += 4 * len(messages) + 2
         return tokens
 
@@ -2000,7 +2070,7 @@ class LLMs:
             return 0
         if model is None:
             model = self._selected.name if self._selected else ""
-        model = self._canonical(model)
+        model = self._named_in_call(model)
         # Transports count whole prompts. What an empty one takes is not part of the text.
         whole = self._transport_count([{"role": "user", "content": text}], model)
         if whole is not None:
@@ -2020,7 +2090,7 @@ class LLMs:
         Returns:
             The number of tokens; None if the transport can't say, or if the model is local.
         """
-        row = self._entries.get(model)
+        row = self._row_of(model)
         if row is not None and row.is_local:
             return None
         request = self._request_for(model, messages)
@@ -2042,7 +2112,7 @@ class LLMs:
             The number of tokens.
         """
         m   = model.casefold()
-        row = self._entries.get(model)
+        row = self._row_of(model)
         if row is None:
             is_openai = m.startswith(("openai/", "gpt", "o1", "o3", "o4"))
         else:

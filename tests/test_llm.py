@@ -43,7 +43,7 @@ from emmykit.llm import scores as scores_module
 from emmykit.llm.failover import FailoverError
 from emmykit.llm.litellm_transport import LiteLLMTransport
 from emmykit.llm.scores_data import MetricId, ScoresData
-from emmykit.llm.transport import AccountError, Request, RequestRejectedError
+from emmykit.llm.transport import AccountError, Reply, Request, RequestRejectedError
 from tests._llm_fakes import ScriptedTransport
 from tests._llm_samples import FETCHED, sample_catalogue, sample_rule, sample_scores
 from tests._llm_server import reply, serve
@@ -1244,6 +1244,147 @@ def test_a_strict_look_probes_no_row_that_is_not_cleared(monkeypatch: pytest.Mon
         ("openai/gpt-5-mini", False), ("openai/gpt-6-luna", True)]
 
 
+def test_an_alternative_model_without_the_probe_is_not_billed(clock: list[float]) -> None:
+    """Fails if only the applied config is asked whether a paid probe is wanted, or only the temporary one."""
+    fake = ScriptedTransport()
+    models = _llms(fake)
+    models.apply_config(LLMConfig(**PAID, availability_probe_ttl_sec=30.0))
+    time.sleep(31)
+    for off in ("availability_probe", "availability_probe_allow_costly"):
+        assert models.alternative_model(strategy="cheapest", **{off: False}).name == "openai/gpt-5-mini"
+    assert len(fake.requests) == 1
+
+    models = _llms(ScriptedTransport(otherwise=_refuse))  # one that remembers no answer
+    models.apply_config(LLMConfig())
+    assert models.alternative_model(strategy="cheapest", **PAID).name == "openai/gpt-5-mini"
+
+
+def test_an_alternative_model_on_another_host_is_probed_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fails if each look at a host that the applied config does not use is billed, or none finds out that it is down."""
+    monkeypatch.setenv("MISTRAL_API_KEY", "k")
+    fake = ScriptedTransport("ok", DOWN)
+    models = _llms(fake)
+    models.apply_config(LLMConfig(**PAID, only_cleared_models=False, hosts=["openai"]))
+    for _ in range(2):
+        found = models.alternative_model(strategy="cheapest", hosts=["openai", "mistral"])
+        assert found.name == "openai/gpt-5-mini"  # the second cheapest: mistral-small-2603 is out
+    assert fake.models == ["openai/gpt-5-mini", "mistral/mistral-small-2603"]
+
+
+# --- alternative_model ------------------------------------------------------------
+
+@pytest.mark.parametrize(("applied", "overrides", "offered"), [
+    ({"hosts": ["openai"]}, {"hosts": ["mistral"]}, "mistral/mistral-small-2603"),
+    ({"hosts": ["mistral"], "only_cleared_models": True}, {"only_cleared_models": False}, "mistral/zai-glm-5-4"),
+    ({"provider_filter": "OpenAI"}, {"provider_filter": None}, "mistral/mistral-small-2603"),
+    ({"model_filter": "gpt-6-sol"}, {"model_filter": None}, "openai/gpt-5-mini"),
+    ({"model_filter": "gpt-6-sol"}, {"model_filter": "gpt-4o"}, "openai/gpt-4o"),
+])
+def test_alternative_model_offers_what_the_applied_config_left_out(
+    monkeypatch: pytest.MonkeyPatch, applied: dict[str, Any], overrides: dict[str, Any], offered: str
+) -> None:
+    """Fails if the look starts from the models that the applied config had already narrowed down to."""
+    monkeypatch.setenv("MISTRAL_API_KEY", "k")
+    models = _llms()
+    models.apply_config(LLMConfig(**{**LENIENT, **applied}))
+    assert offered not in models.get_config().candidate_models
+    _, reasons = models.alternative_model(strategy="cheapest", return_reasons=True, **overrides)
+    assert reasons[offered] == []
+
+
+def test_alternative_model_keeps_what_the_caller_asked_for(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fails if the look widens more than the override says: the caller's own list of candidates still holds."""
+    monkeypatch.setenv("MISTRAL_API_KEY", "k")
+    models = _llms()
+    models.apply_config(LLMConfig(**LENIENT, hosts=["openai"], candidate_models=["gpt-6-sol", "gpt-6-luna"]))
+    found, reasons = models.alternative_model(strategy="cheapest", return_reasons=True, hosts=["openai", "mistral"])
+    assert found.name == "openai/gpt-6-luna"
+    assert set(reasons) == {"openai/gpt-6-sol", "openai/gpt-6-luna"}
+
+
+def test_alternative_model_drops_a_weight_with_the_preference_that_brought_it() -> None:
+    """Fails if the 0.6 that prefer_code=True stands for still counts when the override takes the preference back.
+
+    By price alone gpt-5-mini wins; with the weight it would be gpt-6-luna.
+    """
+    scores = {"openai/gpt-6-sol": {"code": 0.9}, "openai/gpt-6-luna": {"code": 0.5}, "openai/gpt-5-mini": {"code": 0.2}}
+    models = _llms()
+    models.apply_config(LLMConfig(**CONFIG, prefer_code=True, model_scores=scores))
+    assert models.model == "openai/gpt-6-luna"
+    assert models.alternative_model(strategy="multi_objective", prefer_code=False).name == "openai/gpt-5-mini"
+
+
+def test_alternative_model_without_a_config_uses_the_defaults() -> None:
+    """Fails if it cannot be asked before `apply_config`, or counts as one."""
+    models = _llms()
+    before = dict(vars(models))
+    assert models.alternative_model(strategy="cheapest", availability_probe=False).name == "openai/gpt-5-mini"
+    assert {name for name, value in vars(models).items() if value is not before[name]} <= {
+        "_score_rule", "_score_rule_read"}  # the packaged file, once read
+    assert (dict(models.model_info), models.selected) == ({}, None)
+
+
+@pytest.mark.parametrize(("strategy", "overrides", "error"), [
+    ("cheapest", {"hosts": ["openai", "mistral"], "only_cleared_models": False}, None),
+    ("cheapest", {"only_cleared_models": False, "min_context_tokens": 10**9}, RuntimeError),
+    ("cheapest", {"policy_path": Path("absent.toml")}, PolicyError),
+    ("cheapest", {"only_cleared_models": False, "hosts": ["anthropic", "mirror"],
+                  "model_filter": "claude-sonnet-5-6"}, AmbiguousModelError),
+    ("cheapest", {"catalogue_refresh": "sometimes"}, ValueError),
+    ("no such strategy", {"only_cleared_models": False}, ValueError),
+    ("cheapest", {"no_such_setting": 1}, ValueError),
+])
+def test_alternative_model_leaves_nothing_behind(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, strategy: str, overrides: dict[str, Any],
+    error: type[Exception] | None
+) -> None:
+    """Fails if anything that a look has loaded, or learnt of a host left out, outlives it, also when it raises.
+
+    The first config is applied with only local models, so every look at the remote ones loads the catalogue again.
+    Every attribute has to be the same object as before.
+    """
+    for var in ("ANTHROPIC_API_KEY", "MISTRAL_API_KEY", "MIRROR_API_KEY"):
+        monkeypatch.setenv(var, "k")
+    google, policy = _with_google(monkeypatch, tmp_path)
+
+    def load(cache_dir: Path, *, refresh: str, **kwargs: Any) -> Catalogue:
+        if refresh not in ("auto", "never"):
+            raise ValueError(refresh)
+        return replace(google, layer="snapshot" if refresh == "never" else "cache")
+
+    monkeypatch.setattr(llm, "load_catalogue", load)
+    monkeypatch.setattr(llm, "load_scores", lambda *args, **kwargs: sample_scores())
+    models = LLMs(transports=[ScriptedTransport(otherwise=_refuse)])
+    monkeypatch.setattr(models, "_http_get_json", _serving("llama-local"))
+    models.apply_config(LLMConfig(**STRICT, only_local_models=True, policy_path=policy, local_endpoints=[LLAMACPP]))
+    objects = dict(vars(models))
+    shown   = (dict(models.model_info), models.describe_selection(), models.selected, models.get_config())
+    assert shown[1]["catalogue"]["layer"] == "snapshot"
+
+    monkeypatch.setenv("GEMINI_API_BASE", ELSEWHERE)  # a strict look leaves this host out
+    look = {"only_local_models": False, "allow_local_models": False, **overrides}
+    if error is None:
+        assert models.alternative_model(strategy=strategy, **look).host == "mistral"
+    else:
+        with pytest.raises(error):
+            models.alternative_model(strategy=strategy, **look)
+
+    assert {name for name, value in vars(models).items() if value is not objects[name]} == set()
+    assert (dict(models.model_info), models.describe_selection(), models.selected, models.get_config()) == shown
+
+
+def test_alternative_model_does_not_do_the_next_configs_loading(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fails if a look at the remote models costs the next config the refresh that was held back for it."""
+    calls = _recorded_loads(monkeypatch)
+    models = LLMs()
+    monkeypatch.setattr(models, "_http_get_json", _serving("llama-local"))
+    models.apply_config(LLMConfig(**LENIENT, local_endpoints=[LLAMACPP], only_local_models=True))
+    models.alternative_model(strategy="cheapest", only_local_models=False, catalogue_max_age=timedelta(days=365))
+    models.apply_config(LLMConfig(**LENIENT))
+    assert [(kwargs["refresh"], kwargs["max_age"].days) for _, kwargs in calls] == [
+        ("never", 1), ("auto", 365), ("auto", 1)]
+
+
 # --- names and sending ------------------------------------------------------------
 
 @pytest.fixture
@@ -1435,6 +1576,147 @@ def test_an_off_catalogue_model_is_sent_as_given_with_a_warning(
     models.send_prompt("hi", "sys", model="bedrock/some-model", temperature=0.0)
     assert (fake.requests[1].model, fake.requests[1].row) == ("bedrock/some-model", None)
     assert "bedrock/some-model is not in the catalogue" in caplog.text
+
+
+def _with_old(*, host: str = "openai", **facts: Any) -> Catalogue:
+    """Return the sample with a deprecated chat model `old` on a host; its lab is OpenAI unless `facts` say so."""
+    cat = sample_catalogue()
+    return cat.extended([], [replace(cat.entries["openai/gpt-4o"], host=host, model_id="old", **facts)])
+
+
+def _asking(catalogue: Catalogue, transport: ScriptedTransport, **config: Any) -> LLMs:
+    """Return an `LLMs` with a config that is lenient, and without a throttle, unless `config` says otherwise."""
+    models = LLMs(catalogue=catalogue, transports=[transport])
+    models.apply_config(LLMConfig(**{**LENIENT, "rate_throttle": False, **config}))
+    return models
+
+
+@pytest.mark.parametrize("name", ["openai/old", "old"])
+def test_a_deprecated_model_named_in_a_call_is_sent_with_its_row(name: str, caplog: pytest.LogCaptureFixture) -> None:
+    """Fails if it is sent as a stranger: a refused temperature, too long a reply, no cost, or no or wrong warnings.
+
+    3,000 tokens at $2 a million and 100 at $10 are $0.007.
+    """
+    fake = ScriptedTransport(otherwise=Reply("x", tokens_in=3000, tokens_out=100))
+    cat = _with_old(accepts_temperature=False, max_output=500)
+    models = _asking(cat, fake)
+    done = models.complete("hi", model=name, temperature=0.5, max_tokens=1000)
+    assert models.send_prompt("hi", "", name, 0.5, 1000) == "x"
+    assert (done.model, done.host, done.cost) == ("openai/old", "openai", pytest.approx(0.007))
+    first, second = fake.requests
+    assert first == second
+    assert (first.model, first.row, first.temperature, first.max_tokens) == (
+        "openai/old", cat.entries["openai/old"], None, 500)
+    assert first.host is not None and first.host.id == "openai"
+    about = [r.getMessage() for r in caplog.records if "openai/old" in r.getMessage()]
+    assert [line for line in about if "deprecated" in line] == [
+        "Model openai/old is deprecated, and may stop working; it is used because it was named"]
+    assert "not in the catalogue" not in caplog.text
+    assert "openai/old" not in models.model_info
+
+
+def test_a_deprecated_model_is_asked_for_under_the_litellm_name_of_its_host(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Fails if LiteLLM is given `google/...`, a provider that it does not know."""
+    cat, _ = _with_google(monkeypatch, tmp_path)
+    old = replace(cat.entries["google/gemini-x"], model_id="gemini-old", status="deprecated")
+    asked: list[str] = []
+
+    def completion(**kwargs: Any) -> Any:
+        asked.append(kwargs["model"])
+        message = types.SimpleNamespace(content="x")
+        return types.SimpleNamespace(choices=[types.SimpleNamespace(message=message, finish_reason="stop")])
+
+    _module(monkeypatch, completion=completion, token_counter=lambda **kwargs: 5)
+    models = LLMs(catalogue=cat.extended([], [old]))
+    models.apply_config(LLMConfig(**LENIENT, rate_throttle=False, hosts=["google"]))
+    models.complete("hi", model="google/gemini-old")
+    assert asked == ["gemini/gemini-old"]
+
+
+def test_a_prompt_that_is_too_long_for_a_deprecated_model_is_refused() -> None:
+    """Fails if its limit is ignored, so that the provider has to refuse the prompt."""
+    models = _asking(_with_old(max_input=100), ScriptedTransport(otherwise=_refuse, tokens=101))
+    with pytest.raises(ValueError, match="exceeds the 100 token input limit of openai/old"):
+        models.complete("hi", model="old")
+
+
+def test_requests_to_a_deprecated_model_count_against_its_hosts_rate_limits(tmp_path: Path) -> None:
+    """Fails if they are not logged, or not with those of the host's other models."""
+    log = tmp_path / "rate.db"
+    models = _asking(_with_old(), ScriptedTransport(DOWN, tokens=12), rate_throttle=True, rate_db_path=log)
+    assert models.complete("hi", model="old", max_tokens=50).model == "openai/gpt-5-mini"
+    with closing(sqlite3.connect(log)) as conn:
+        rows = conn.execute("SELECT provider, model, tokens_in, tokens_out FROM requests").fetchall()
+    assert rows == [("OpenAI", "*", 12, 50)] * 2
+
+
+def test_the_redirect_warning_also_comes_for_a_deprecated_model(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Fails if a prompt to it goes to another server in silence."""
+    models = _asking(_with_old(), ScriptedTransport())
+    _module(monkeypatch, api_base=ELSEWHERE)
+    models.complete("hi", model="old")
+    [warning] = [r.getMessage() for r in caplog.records if "litellm.api_base" in r.getMessage()]
+    assert "host openai" in warning
+
+
+@pytest.mark.parametrize("name", ["mistral/old", "openai/old-embedding"])
+def test_only_a_deprecated_chat_model_of_an_active_host_is_known_in_a_call(
+    name: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Fails if a host without a key, or a model that cannot chat, is taken for a usable one."""
+    cat = _with_old(host="mistral")
+    embedding = replace(cat.entries["mistral/old"], host="openai", model_id="old-embedding", type="embedding")
+    fake = ScriptedTransport()
+    _asking(cat.extended([], [embedding]), fake).complete("hi", model=name)
+    assert [(request.model, request.row, request.host) for request in fake.requests] == [(name, None, None)]
+    assert f"{name} is not in the catalogue as loaded" in caplog.text
+
+
+@pytest.mark.parametrize(("status", "asked"), [("deprecated", None), (None, "mirror/old")])
+def test_a_deprecated_model_never_competes_for_a_bare_id(
+    monkeypatch: pytest.MonkeyPatch, status: str | None, asked: str | None
+) -> None:
+    """Fails if one of two deprecated models is picked in silence, or a current one is not the one that is meant."""
+    monkeypatch.setenv("MIRROR_API_KEY", "k")
+    cat = _with_old()
+    other = replace(cat.entries["openai/old"], host="mirror", status=status)
+    fake = ScriptedTransport()
+    models = _asking(cat.extended([], [other]), fake, hosts=["openai", "mirror"])
+    if asked is None:
+        with pytest.raises(AmbiguousModelError, match="mirror/old, openai/old"):
+            models.complete("hi", model="old")
+    else:
+        models.complete("hi", model="old")
+    assert fake.models == ([] if asked is None else [asked])
+
+
+def test_the_canonical_name_of_a_deprecated_model_is_not_another_hosts_bare_id(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fails if a prompt for OpenAI's model goes to a reseller whose own id for it is `openai/old`."""
+    monkeypatch.setenv("MIRROR_API_KEY", "k")
+    cat = _with_old()
+    resold = replace(cat.entries["openai/old"], host="mirror", model_id="openai/old", status=None)
+    fake = ScriptedTransport(tokens=lambda request: 5)
+    models = _asking(cat.extended([], [resold]), fake, hosts=["openai", "mirror"])
+    models.complete("hi", model="openai/old")
+    models.tokenize("hi", "openai/old")
+    assert fake.models == ["openai/old"]
+    assert {request.model for request in fake.counted} == {"openai/old"}
+
+
+def test_strict_mode_refuses_a_deprecated_model_that_was_used_before_it() -> None:
+    """Fails if what a lenient call found out about the model lets it through later."""
+    fake = ScriptedTransport()
+    models = _asking(_with_old(), fake)
+    models.complete("hi", model="old")
+    models.apply_config(LLMConfig(**STRICT, rate_throttle=False))
+    for name in ("openai/old", "old"):
+        with pytest.raises(NotClearedError, match="is deprecated, .*candidate_models or model_filter"):
+            models.complete("hi", model=name)
+    assert len(fake.requests) == 1
 
 
 @pytest.mark.parametrize("name", [

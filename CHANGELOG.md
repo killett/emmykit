@@ -76,6 +76,11 @@ To upgrade code that uses `LLMs`: remove `rate_retry_max_attempts` from your
   `$OPENAI_CUSTOM_HEADERS`. `check` and `show --strict` both call a host that
   `only_cleared_models` cannot use `not usable in strict mode`, and name what is
   in the way.
+- A deprecated model that you name in `send_prompt()` or `complete()` is sent with
+  what the catalogue knows about it: its limits, its prices, its host's rate
+  limits and whether it accepts a temperature. A warning says that it is
+  deprecated. Before, it was sent as a model that is not in the catalogue. With
+  `only_cleared_models` it is still refused, unless the config names it.
 - `tokenize()` uses `tiktoken` for OpenAI models only. For others, without
   LiteLLM, it counts words and punctuation marks.
 
@@ -89,6 +94,12 @@ To upgrade code that uses `LLMs`: remove `rate_retry_max_attempts` from your
 ### Fixed
 
 - At debug level, prompts and replies were written to the log.
+- `alternative_model()` starts from the config that you applied, not from the
+  models that were left after applying it. So an override can also widen the
+  choice, such as `hosts=[...]` or `only_cleared_models=False`; before, that
+  needed `candidate_models=[]` too. It no longer changes the catalogue and the
+  scores that are in use, and makes no paid availability probe if an override
+  turns the probe off.
 
 ## [0.8.0] - 2026-12-26
 
