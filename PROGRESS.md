@@ -31,11 +31,10 @@ of fixes. Nothing is merged, pushed or released.
   is written yet.
 - Inputs: `src/emmykit/llm/`; `old_conversation/` (untracked, the owner's
   material — read, do not commit or edit without being asked).
-- **Next action:** three things are the owner's (see "Open questions"): how
-  coding skills from the fallback metric should count, now that the stored
-  ranking covers Google, xAI and Groq; how to integrate the branch; and the
-  release of 0.8.0 (`RELEASING.md`). After that: write the live smoke script
-  and the stage 3 plan.
+- **Next action:** the owner reviews and merges the pull request from
+  `llm-catalogue-and-policy` into `main`, then releases 0.8.0
+  (`RELEASING.md`). After that: write the live smoke script and the stage 3
+  plan.
 
 ## Deferred items
 
@@ -165,6 +164,7 @@ Deferred by the scores plan (stage 2) and its reviews:
   not zero; stages 1 and 2 released together as 0.8.0.
 
 - **`model_registry/` and the branch (owner, 2026-12-24):** "continue. 1. delete that untracked model_registry directory. 2. stay open" — the directory is deleted, and branch `llm-catalogue-and-policy` stays open, unmerged, until stage 2 (scores) is on it.
+- **Fallback coding metric and the branch (owner, 2026-12-26):** "1. Leave the rule as it is. 2. b" — coding skill stays Terminal-Bench 4.1, else DeepSWE 1.1, with no cap or mark on a DeepSWE score, knowing that on the bundled data four current Gemini 4 models inherit 1.000 from the deprecated Gemini 4 Argon and that `code_skill_then_price` then picks `google/gemini-4-hydrogen` when a Google key is set. "b" is the second integration option: push the branch and open a pull request.
 - **Scores rule (owner, 2026-12-24):** "I like your recommendations" — the whole reply, to five questions asked together. The recommendations it accepts for scoring: coding skill uses the narrower rule (Terminal-Bench 4.1, else DeepSWE 1.1), not the mean of three benchmarks; Epoch's "Mistral Small 3.1" counts for Mistral's current Small models (general skill 0.316); Epoch's "Mistral 5 Flash Preview" and "Nano Preview" do not count for the released models. General skill stays the percentile on Epoch's capability index. Report: `docs/superpowers/specs/2026-12-24-llm-scores-spike.md`.
 - **Cleared policy file (owner, 2026-12-24):** "I like your recommendations" — the whole reply, to five questions asked together. The recommendations it accepts for this file: add the name patterns a reviewer found missing (`chatglm`, `codeqwen`, `qwq`, `kimi`, `hunyuan`, `ernie`, and Yi written `yi_` or `yi `); keep an override of `true` able to clear a model whose host or lab is not on the allowlists (only the denied lists stop it), and say so in the file's header. The question "Are the four policy lists right as they stand?" carried no recommendation. The owner had the four lists in full in the same message and asked for no change; reading that as acceptance is Claude's interpretation, not the owner's words.
 
@@ -176,7 +176,7 @@ Deferred by the scores plan (stage 2) and its reviews:
 
 - The sandbox entrypoint skips first-time setup in a directory that is
   already a git repository, so this repo had no lock or environment until
-  commit `009d045`.
+  commit `d45ff38`.
 - conda-forge's ruff ships no Python module; the `lint` and `format` tasks in
   `pixi.toml` call the `ruff` binary directly for that reason.
 - LiteLLM resolves to 1.73.6 in this environment (conda-forge has no
@@ -224,20 +224,9 @@ Deferred by the scores plan (stage 2) and its reviews:
 
 ## Open questions
 
-1. Coding skills from the fallback metric. On the bundled data every coding
-   skill of Google, xAI and Groq models comes from DeepSWE 1.1, the rule's
-   second metric, and four current Gemini 4 models inherit 1.000 from the
-   deprecated Gemini 4 Argon (first of 24 on DeepSWE). With a Google key
-   set, `code_skill_then_price` then picks `google/gemini-4-hydrogen` over
-   `openai/gpt-6.3-astra` (first of 31 on Terminal-Bench 4.1). Each value
-   follows the accepted rule; the owner accepted the ranking for OpenAI,
-   Anthropic and Mistral only. Leave it, use Terminal-Bench alone, or cap or
-   mark a fallback score? Asked of the owner on 2026-12-24. The stored
-   ranking (`tests/data/llm_ranking.json`) now shows all six hosts and names
-   the metric behind each coding skill.
-2. How to integrate branch `llm-catalogue-and-policy`, now that stage 2 is
-   on it. Asked of the owner on 2026-12-24.
+None open.
 
 Answered and recorded under "Cross-cutting decisions": what `cleared`
 means (lab and host), how far the public API may change, the approach,
-the endpoints in scope, the scoring rule, and how the plans were run.
+the endpoints in scope, the scoring rule and its fallback metric, how the
+plans were run, and how the branch is integrated.
