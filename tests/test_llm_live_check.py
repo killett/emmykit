@@ -1,0 +1,327 @@
+"""The live-check script, run entirely offline with a scripted `litellm`."""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import sys
+import types
+from collections.abc import Callable
+from dataclasses import replace
+from pathlib import Path
+from typing import Any, ClassVar
+
+import pytest
+
+from emmykit import llm
+from emmykit.llm import LLMs
+from tests._llm_samples import sample_catalogue
+
+_PATH = Path(__file__).parents[1] / "scripts" / "llm_live_check.py"
+_SPEC = importlib.util.spec_from_file_location("llm_live_check", _PATH)
+assert _SPEC is not None and _SPEC.loader is not None
+live = importlib.util.module_from_spec(_SPEC)
+sys.modules["llm_live_check"] = live
+_SPEC.loader.exec_module(live)
+
+OPENAI_KEY = "sk-proj-Zq8vN2kLw7RtYb5H"
+ANTHROPIC_KEY = "sk-ant-Hj4mPx9QdS6cVg3T"
+REPLY = "pong-reply-text"
+
+
+class AuthenticationError(Exception):
+    """Shaped as LiteLLM's: a status, a code and the response headers."""
+
+    status_code = 401
+    code = "invalid_api_key"
+    llm_provider = "openai"
+    litellm_response_headers: ClassVar = {
+        "X-RateLimit-Limit-Requests": "500",
+        "openai-organization": "org-emmysprivatelab",
+        "Retry-After": "3",
+    }
+
+
+class Response(dict[str, Any]):
+    """A completion with headers where LiteLLM puts them."""
+
+    _response_headers: ClassVar = {
+        "x-ratelimit-remaining-tokens": "199",
+        "openai-organization": "org-emmysprivatelab",
+    }
+
+
+@pytest.fixture
+def sent(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[dict[str, Any]]:
+    """Fake two keys and `litellm`; return the list that records each request."""
+    requests: list[dict[str, Any]] = []
+
+    def completion(**kwargs: Any) -> Response:
+        requests.append(kwargs)
+        if kwargs.get("api_key") == live.BAD_KEY:
+            raise AuthenticationError(f"Incorrect API key provided: {live.BAD_KEY}.")
+        if "no-such-model" in kwargs["model"]:
+            raise ValueError("no such model")
+        usage = {"prompt_tokens": 3, "completion_tokens": 4}
+        choice = {"message": {"content": REPLY}, "finish_reason": "stop"}
+        return Response(choices=[choice], usage=usage)
+
+    fake = types.SimpleNamespace(completion=completion)
+    monkeypatch.setitem(sys.modules, "litellm", fake)
+    monkeypatch.setattr(llm, "is_internet_available", lambda *a, **k: True)
+    for name in list(os.environ):
+        if name.endswith(("_API_KEY", "BASE_URL", "API_BASE")):
+            monkeypatch.delenv(name)
+    monkeypatch.delenv("USE_LITELLM_PROXY", raising=False)
+    monkeypatch.setenv("OPENAI_API_KEY", OPENAI_KEY)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", ANTHROPIC_KEY)
+    monkeypatch.setattr(live, "THROTTLE_DB", tmp_path / "rate.db")
+    monkeypatch.chdir(tmp_path)
+    return requests
+
+
+def _run(answer: str = "y", *argv: str) -> int:
+    """Run the script on the sample catalogue, answering its question."""
+    return live.main(
+        list(argv),
+        ask=lambda _: answer,
+        make_llms=lambda: LLMs(catalogue=sample_catalogue()),
+    )
+
+
+def _cases(tmp_path: Path) -> list[dict[str, Any]]:
+    """Return the recorded cases."""
+    data = json.loads((tmp_path / live.DEFAULT_OUT).read_text(encoding="utf-8"))
+    cases: list[dict[str, Any]] = data["cases"]
+    return cases
+
+
+def test_each_provider_gets_its_cheapest_cleared_models(
+    sent: list[dict[str, Any]], tmp_path: Path
+) -> None:
+    """Fails if a deprecated, unpriced or uncleared model is asked for.
+
+    In the sample, gpt-5-mini is OpenAI's cheapest and gpt-free has no price.
+    Sonnet is Anthropic's only model marked as refusing a temperature.
+    """
+    assert _run() == 0
+    asked = {r["model"] for r in sent if "no-such-model" not in r["model"]}
+    assert asked == {
+        "openai/gpt-5-mini",
+        "anthropic/claude-haiku-5-5",
+        "anthropic/claude-sonnet-5-6",
+    }
+
+
+def test_a_cheaper_model_that_is_not_cleared_is_not_asked(
+    sent: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fails if the script chooses without the cleared policy.
+
+    Mistral hosts a DeepSeek model, which the policy refuses; here it is made
+    the cheapest one there.
+    """
+    monkeypatch.setenv("MISTRAL_API_KEY", "Tq7Lm2Xc9Vb4Nw8KpR3s")
+    whole = sample_catalogue()
+    row = whole.entries["mistral/deepseek-v4-1-flash-1017"]
+    cheap = replace(row, price_input=1e-9, price_output=1e-9)
+    live.main(
+        ["--hosts", "mistral"],
+        ask=lambda _: "y",
+        make_llms=lambda: LLMs(catalogue=whole.extended([], [cheap])),
+    )
+    assert sent
+    assert not [r for r in sent if "deepseek" in r["model"]]
+
+
+def test_a_provider_without_a_key_is_left_alone(sent: list[dict[str, Any]]) -> None:
+    """Fails if the default list of hosts is called whatever keys are set."""
+    _run()
+    assert not [r for r in sent if r["model"].startswith("mistral/")]
+
+
+@pytest.mark.parametrize("answer", ["", "n", "no", "maybe"])
+def test_nothing_is_sent_or_written_without_a_yes(
+    answer: str, sent: list[dict[str, Any]], tmp_path: Path
+) -> None:
+    """Fails if a request precedes the question or anything but yes is a yes."""
+    assert _run(answer) == 1
+    assert sent == []
+    assert not (tmp_path / live.DEFAULT_OUT).exists()
+
+
+def test_no_key_at_all_is_an_error(
+    sent: list[dict[str, Any]],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Fails if a run that could check nothing looks like a success."""
+    monkeypatch.delenv("OPENAI_API_KEY")
+    monkeypatch.delenv("ANTHROPIC_API_KEY")
+    assert _run() == 1
+    assert sent == []
+    assert "OPENAI_API_KEY" in capsys.readouterr().err
+
+
+def test_the_file_holds_no_key_id_prompt_or_reply(
+    sent: list[dict[str, Any]], tmp_path: Path
+) -> None:
+    """Fails if a response, an exception or a header is saved whole."""
+    _run()
+    text = (tmp_path / live.DEFAULT_OUT).read_text(encoding="utf-8")
+    for secret in (OPENAI_KEY, ANTHROPIC_KEY, "emmysprivatelab", REPLY, "messages"):
+        assert secret not in text
+
+
+def test_the_bad_key_case_records_the_shape_of_the_error(
+    sent: list[dict[str, Any]], tmp_path: Path
+) -> None:
+    """Fails if the class, status or rate-limit values stage 3 needs are lost."""
+    _run()
+    case = next(
+        c
+        for c in _cases(tmp_path)
+        if c["case"] == "bad key" and c["model"] == "openai/gpt-5-mini"
+    )
+    assert case["outcome"] == "error"
+    assert case["error"]["classes"][0].endswith(".AuthenticationError")
+    assert case["error"]["status_code"] == 401
+    assert case["error"]["code"] == "invalid_api_key"
+    assert case["error"]["headers"] == {
+        "names": [
+            "openai-organization",
+            "retry-after",
+            "x-ratelimit-limit-requests",
+        ],
+        "rate_limits": {"retry-after": "3", "x-ratelimit-limit-requests": "500"},
+    }
+
+
+def test_the_real_key_is_never_passed_with_the_bad_key_case(
+    sent: list[dict[str, Any]],
+) -> None:
+    """Fails if the case that should be refused is sent with the owner's key."""
+    _run()
+    with_key = [r["api_key"] for r in sent if "api_key" in r]
+    assert with_key == [live.BAD_KEY, live.BAD_KEY]
+
+
+def test_raw_requests_are_sent_once(sent: list[dict[str, Any]]) -> None:
+    """Fails if LiteLLM's own retries are left on for the recorded cases."""
+    _run()
+    raw = [r for r in sent if "num_retries" in r]
+    assert raw
+    assert all(r["num_retries"] == 0 and r["max_retries"] == 0 for r in raw)
+
+
+def test_the_temperature_cases_differ_only_in_drop_params(
+    sent: list[dict[str, Any]],
+) -> None:
+    """Fails if the comparison does not send a temperature to a refusing model."""
+    _run()
+    pair = [
+        r
+        for r in sent
+        if r["model"] == "anthropic/claude-sonnet-5-6" and "temperature" in r
+    ]
+    assert [r["temperature"] for r in pair] == [0.0, 0.0]
+    assert [r.get("drop_params") for r in pair] == [None, True]
+
+
+def test_the_long_prompt_is_only_sent_when_asked_for(
+    sent: list[dict[str, Any]], tmp_path: Path
+) -> None:
+    """Fails if the costly case runs by default, or fits the model's context.
+
+    Every sample model of the two providers has a context of 200,000 tokens or
+    more, and a word is at least one token.
+    """
+    _run()
+    assert max(len(r["messages"][-1]["content"].split()) for r in sent) == 1
+    sent.clear()
+    _run("y", "--long-prompt")
+    long = [r for r in sent if len(r["messages"][-1]["content"].split()) > 200_000]
+    assert sorted(r["model"] for r in long) == [
+        "anthropic/claude-haiku-5-5",
+        "openai/gpt-5-mini",
+    ]
+
+
+def test_the_cost_shown_covers_the_long_prompt(
+    sent: list[dict[str, Any]], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Fails if the owner is asked to agree to less than it can cost.
+
+    220,000 words cost $0.055 on gpt-5-mini ($0.25 per million) and $0.22 on
+    Haiku ($1 per million), so $0.275 more than without them.
+    """
+    _run("n")
+    without = capsys.readouterr().out
+    _run("n", "--long-prompt")
+    with_it = capsys.readouterr().out
+    cost = [float(text.split("$")[1].split()[0]) for text in (without, with_it)]
+    assert cost[1] - cost[0] == pytest.approx(0.28, abs=0.03)
+
+
+def test_a_failing_library_call_is_reported_and_the_rest_still_runs(
+    sent: list[dict[str, Any]],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Fails if one broken provider passes as fine or ends the run."""
+    works: Callable[..., Any] = sys.modules["litellm"].completion
+
+    def broken(**kwargs: Any) -> Any:
+        if kwargs["model"].startswith("openai/") and "num_retries" not in kwargs:
+            raise ValueError(f"refused for {OPENAI_KEY}")
+        return works(**kwargs)
+
+    monkeypatch.setattr(sys.modules["litellm"], "completion", broken)
+    assert _run() == 1
+    library = {c["model"]: c for c in _cases(tmp_path) if c["case"] == "library"}
+    assert library["openai/gpt-5-mini"]["outcome"] == "error"
+    assert library["anthropic/claude-haiku-5-5"]["outcome"] == "ok"
+    out = capsys.readouterr().out
+    assert "FAILED  openai/gpt-5-mini" in out
+    assert OPENAI_KEY not in out
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (f"key {OPENAI_KEY} bad", "key [removed] bad"),
+        ("Incorrect API key: sk-proj-Zq8v****Yb5H.", "Incorrect API key: [removed]."),
+        (
+            "in organization org-AbC123xyz on tokens",
+            "in organization [removed] on tokens",
+        ),
+        ("ask jane.doe+x@example.org now", "ask [removed] now"),
+        ("request req_011CSabcDEF failed", "request [removed] failed"),
+        ("model gpt-5-mini is fine", "model gpt-5-mini is fine"),
+        ("Unauthorized: Tq7L****R3s given", "Unauthorized: [removed] given"),
+        ("2 * 3 ** 4", "2 * 3 ** 4"),
+    ],
+)
+def test_redact(text: str, expected: str) -> None:
+    """Fails if an identifier survives, or an ordinary message is mangled."""
+    assert live.redact(text, [OPENAI_KEY]) == expected
+
+
+@pytest.mark.parametrize("piece", [OPENAI_KEY, OPENAI_KEY[6:18], OPENAI_KEY[-12:]])
+def test_the_file_is_not_written_with_a_piece_of_a_key(
+    piece: str, tmp_path: Path
+) -> None:
+    """Fails if the last check looks for whole keys only."""
+    out = tmp_path / "f.json"
+    with pytest.raises(live.LeakError):
+        live.write_fixtures(out, {"cases": [{"note": f"x{piece}y"}]}, [OPENAI_KEY])
+    assert not out.exists()
+
+
+def test_the_file_is_written_when_no_key_is_in_it(tmp_path: Path) -> None:
+    """Fails if the last check refuses harmless data."""
+    out = tmp_path / "f.json"
+    live.write_fixtures(out, {"cases": [{"note": "fine"}]}, [OPENAI_KEY])
+    assert json.loads(out.read_text(encoding="utf-8")) == {"cases": [{"note": "fine"}]}
