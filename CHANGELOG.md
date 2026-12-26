@@ -68,6 +68,8 @@ All notable changes to `emmykit` are documented here. Format follows
   model that is known not to accept one, with one warning per model.
   LiteLLM is also told to drop a temperature it would refuse, as recent
   releases do for many OpenAI models; until now such a model always failed.
+- **Breaking:** the `llm` and `all` extras require LiteLLM 1.101.0 or later.
+  Earlier ones send most current OpenAI models a setting that they reject.
 - Each failed request and failover attempt is logged as a warning with the
   model and the error.
 - **Breaking:** models are named `host/model_id`, such as

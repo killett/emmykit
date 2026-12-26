@@ -27,10 +27,13 @@ They are not released: the version is still 0.7.0.
   which holds no key, prompt or reply.
 - Inputs: `src/emmykit/llm/`; `old_conversation/` (untracked, the owner's
   material — read, do not commit or edit without being asked).
-- **Next action:** the owner runs the live check with a current LiteLLM and
-  hands back `llm_live_fixtures.json`. Then: settle the lowest LiteLLM
-  version the `llm` extra should allow (see Gotchas), release 0.8.0
-  (`RELEASING.md`), and write the stage 3 plan from the recorded results.
+- **Next action:** the owner runs the live check again and hands back
+  `llm_live_fixtures.json`. The first run (2026-12-26) tried Anthropic only,
+  and its key was refused because it was not scoped to one workspace. The
+  owner has no OpenAI account, so OpenAI stays untested live: what is known
+  about it comes from its documentation and from offline tests. Then:
+  release 0.8.0 (`RELEASING.md`), and write the stage 3 plan from the
+  recorded results.
 
 ## Deferred items
 
@@ -106,6 +109,9 @@ Found while writing the live check (2026-12-26), for stage 3:
 - When no candidate is left, the failover loop still makes five rounds, and
   each logs "cannot access local variable 'failover_model'". Harmless noise;
   stage 3 rewrites the loop.
+- An Anthropic key scoped to a whole organization needs an
+  `anthropic-workspace-id` header, which `LLMs` has no way to send. A key
+  scoped to one workspace works without it.
 - LiteLLM drops a temperature silently when told to, so a caller is warned
   only when the catalogue knows that the model refuses one.
 
@@ -195,9 +201,11 @@ Deferred by the scores plan (stage 2) and its reviews:
     is three. `completion_with_retries(num_retries=n)` makes n requests.
   - 1.114.2 refuses a temperature for 10 OpenAI models that models.dev says
     accept one; `drop_params=True` settles it.
-  - 1.73.6 sends OpenAI's current models `max_tokens`; 1.114.2 sends
-    `max_completion_tokens`. OpenAI is expected to refuse the former, which
-    would make 1.73.6 unusable with them. The live check will tell.
+  - Before 1.101.0, LiteLLM sends 15 or more of the 26 current OpenAI models
+    `max_tokens`, which OpenAI's documentation says reasoning models reject
+    (1.99.4 and 1.100.5 are patched too). So the `llm` extra requires
+    1.101.0. That protects pip installs only: a conda or pixi environment,
+    such as this one with 1.73.6, still gets the old behaviour.
   - The headers of an error are in `error.litellm_response_headers` in both;
     `error.response.headers` is empty in 1.73.6.
 - The owner's old `model_registry/` directory (a script, its March 2026
