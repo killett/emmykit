@@ -17,8 +17,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from emmykit.hosts import IS_NASA_COMPUTER
-from emmykit.llm import LLMConfig, _redirects
+from emmykit.llm import LLMConfig
 from emmykit.llm.catalogue import Catalogue, CatalogueEntry
+from emmykit.llm.litellm_transport import redirects
 from emmykit.llm.loading import LoadedRows, load_rows, refresh_mode
 from emmykit.llm.policy import (
     ClearedPolicy,
@@ -407,7 +408,7 @@ def _check(
     problems += [
         _redirected_host(host_id, variables)
         for host_id, host in sorted(view.hosts.items())
-        if (variables := _redirects(host, environ))
+        if (variables := redirects(host, environ))
     ]
     found = (
         [rule_problem]
@@ -507,7 +508,7 @@ def main(
             rule,
             environ,
             strict=not checking and args.strict,
-            redirects=_redirects,
+            redirects=redirects,
             keep_deprecated=True,
             all_hosts=args.all_hosts,
         )

@@ -247,6 +247,7 @@ from emmykit.html_files import (
 
 # === Layer 8 ===
 from emmykit.llm import (
+    Completion,
     LLMConfig,
     LLMs,
     LocalEndpoint,
@@ -257,6 +258,7 @@ from emmykit.llm import (
     SelectionStrategy,
     StrategyFn,
 )
+from emmykit.llm.failover import Attempt, FailoverError
 
 __all__ = [
     "ADAPTIVE_FORMAT_LEVELS",
@@ -273,6 +275,7 @@ __all__ = [
     "AUDIO_EXTENSIONS_SET",
     "AdaptiveDateFormatter",
     "AnyDateTimeType",
+    "Attempt",
     "BACKTICK",
     "BOOK_EXTENSIONS",
     "BOOK_EXTENSIONS_SET",
@@ -280,10 +283,12 @@ __all__ = [
     "BYTES",
     "CHARACTERS_TO_SPACE",
     "COMPUTER_NAME",
+    "Completion",
     "DEFAULT_ENCODING",
     "DEFAULT_EXCLUDE_DIRS",
     "DNS_TEST_NAMES",
     "EM_DASH",
+    "FailoverError",
     "FlushingStreamHandler",
     "GRAMS",
     "HERTZ",

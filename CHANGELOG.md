@@ -6,12 +6,70 @@ All notable changes to `emmykit` are documented here. Format follows
 
 ## [Unreleased]
 
+`LLMs` answers each kind of failure in its own way, and can say what it did.
+
+To upgrade code that uses `LLMs`: remove `rate_retry_max_attempts` from your
+`LLMConfig`, or replace it with `retries_per_model`.
+
 ### Added
 
+- `LLMs.complete()` sends a prompt and returns a `Completion`: the reply, the
+  model and the host that gave it, why it stopped, the tokens, the cost in USD,
+  the time, and every request that was made, each as an `Attempt`. Its arguments
+  are those of `send_prompt()`, all optional but the prompt.
+- `FailoverError`, a `RuntimeError`, is raised when no model answered. Its
+  `attempts` list every request and why it failed.
+- `LLMConfig.retries_per_model`, `max_failover_candidates` and
+  `request_timeout`.
+- `LLMs(transports=...)` replaces the way requests are sent.
 - The model catalogue keeps the most input tokens a model takes, as
   `max_input`, where models.dev states it. The catalogue file format is now 2:
   a cache written by an earlier version is refreshed, or the bundled snapshot
   is used instead.
+
+### Changed
+
+- `send_prompt()` returns `complete(...).text`. Its arguments are the same.
+- **Breaking:** a failure decides by its kind what happens next. A rate limit is
+  waited for as long as the provider asks, and a temporary failure other than a
+  time-out is tried again; everything else goes straight to the next model. A refused key, or
+  credit that is used up, also rules out the other models of that host. What
+  failed is left alone for a while, across calls and `apply_config()`; before,
+  the next success ended that.
+- **Breaking:** `LLMConfig.rate_retry_max_wait` is now the longest time to wait
+  for one model, all its waits together. Retries no longer depend on
+  `rate_throttle`.
+- **Breaking:** a failover no longer applies the config again. The policy file is
+  read by `apply_config()` only, `LLMs.model` stays the same, and the next models
+  are the applied strategy's, one after another, whatever the strategy. With
+  `only_cleared_models`, a next model that may not be sent to ends the call with
+  `NotClearedError`.
+- **Breaking:** a prompt that is over a model's input limit raises `ValueError`,
+  as one that fills its context does. `max_tokens` is also cut to the longest
+  reply that a model gives. In a failover, both are done for each model on its
+  own, and a model that is too small is left out.
+- **Breaking:** an answer with no reply in it counts as a failure. Before, it was
+  returned as text.
+- An empty system message is not sent.
+- Requests to a local server go straight to it, never through a proxy, and need
+  no LiteLLM.
+- With `only_cleared_models`, requests carry the host's own address and key. They
+  are also refused while LiteLLM is set to use another model or to add headers:
+  `litellm.model_fallbacks`, `litellm.model_alias_map`, `litellm.headers`,
+  `litellm.proxy_auth` or `$OPENAI_CUSTOM_HEADERS`.
+- `tokenize()` uses `tiktoken` for OpenAI models only. For others, without
+  LiteLLM, it counts words and punctuation marks.
+
+### Removed
+
+- **Breaking:** `LLMConfig.rate_retry_max_attempts`. Use `retries_per_model`.
+- **Breaking:** the overridable hook `LLMs._litellm_call_args`. Pass
+  `transports` instead.
+- `tenacity` from the `llm` and `all` extras.
+
+### Fixed
+
+- At debug level, prompts and replies were written to the log.
 
 ## [0.8.0] - 2026-12-26
 

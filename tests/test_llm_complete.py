@@ -1,0 +1,1016 @@
+"""`LLMs.complete()`: who is asked, with what, and what the caller learns of it.
+
+Transports answer by script, and nothing but 127.0.0.1 can be reached. In the
+sample catalogue the prices, in USD per million tokens in and out, are 0.25 and 1
+for gpt-5-mini, 0.5 and 2 for gpt-6-luna, and 5 and 20 for gpt-6-sol.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import socket
+import sqlite3
+import sys
+import time
+import types
+from collections.abc import Callable, Sequence
+from contextlib import closing
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from emmykit import llm
+from emmykit.llm import (
+    Completion,
+    LLMConfig,
+    LLMs,
+    LocalEndpoint,
+    ModelInfo,
+    NotClearedError,
+    SelectionContext,
+)
+from emmykit.llm.catalogue import Catalogue, HostInfo
+from emmykit.llm.failover import Cooldowns, FailoverError
+from emmykit.llm.litellm_transport import LiteLLMTransport
+from emmykit.llm.local_transport import LocalTransport
+from emmykit.llm.transport import (
+    AccountError,
+    ContextTooLongError,
+    ModelUnavailableError,
+    RateLimitedError,
+    Reply,
+    Request,
+    RequestRejectedError,
+    TransientError,
+    TransportError,
+)
+from tests._llm_fakes import Outcome, ScriptedTransport
+from tests._llm_samples import sample_catalogue, sample_scores
+from tests._llm_server import Answer, reply, serve
+
+MINI = "openai/gpt-5-mini"
+LUNA = "openai/gpt-6-luna"
+SOL = "openai/gpt-6-sol"
+SONNET = "anthropic/claude-sonnet-5-6"
+HAIKU = "anthropic/claude-haiku-5-5"
+SMALL = "mistral/mistral-small-2603"
+
+KEY = "sk-live-4f9a7c2e81d3"
+PROMPT = "Where did the lost mooring drift?"
+SYSTEM = "You are a discreet oceanographer."
+
+
+@pytest.fixture(autouse=True)
+def environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fake three keys and an internet connection; allow connections to 127.0.0.1."""
+    connect = socket.socket.connect
+
+    def local_only(self: socket.socket, address: Any) -> None:
+        if address[0] != "127.0.0.1":
+            raise OSError("tests must not touch the network")
+        connect(self, address)
+
+    monkeypatch.setattr(socket.socket, "connect", local_only)
+    monkeypatch.setattr(llm, "is_internet_available", lambda *a, **k: True)
+    for name in list(os.environ):
+        if name.endswith(("_API_KEY", "BASE_URL", "API_BASE")):
+            monkeypatch.delenv(name)
+    for name in ("USE_LITELLM_PROXY", "EMMYKIT_LLM_POLICY", "LLM_MODEL_SCORES_JSON"):
+        monkeypatch.delenv(name, raising=False)
+    for host in ("OPENAI", "ANTHROPIC", "MISTRAL"):
+        monkeypatch.setenv(f"{host}_API_KEY", KEY)
+    # Without this, importing LiteLLM downloads a price list.
+    monkeypatch.setenv("LITELLM_LOCAL_MODEL_COST_MAP", "True")
+
+
+@pytest.fixture
+def naps(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """Replace every wait; return the list of their lengths."""
+    waits: list[float] = []
+    monkeypatch.setattr(time, "sleep", waits.append)
+    return waits
+
+
+def applied(
+    transport: ScriptedTransport | None,
+    *,
+    catalogue: Catalogue | None = None,
+    hosts: Sequence[str] = ("openai",),
+    strategies: dict[str, Any] | None = None,
+    **config: Any,
+) -> LLMs:
+    """Make an ``LLMs`` with a config applied.
+
+    Args:
+        transport: What to send with; ``None`` for the real transports.
+        catalogue: The models; by default the sample's.
+        hosts: The hosts to use.
+        strategies: Strategies to register first.
+        **config: More settings. Strict mode and the throttle are off by default.
+
+    Returns:
+        The object. Its scores are the sample's.
+    """
+    models = LLMs(
+        catalogue=catalogue or sample_catalogue(),
+        scores=sample_scores(),
+        transports=None if transport is None else [transport],
+    )
+    for name, strategy in (strategies or {}).items():
+        models.register_strategy(name, strategy)
+    settings: dict[str, Any] = {
+        "availability_probe": False,
+        "only_cleared_models": False,
+        "rate_throttle": False,
+        "assumed_prompt_tokens": 10,
+        "assumed_output_tokens": 10,
+    }
+    models.apply_config(LLMConfig(hosts=hosts, **{**settings, **config}))
+    return models
+
+
+def changed(**rows: dict[str, Any]) -> Catalogue:
+    """Change rows of OpenAI's models in the sample.
+
+    Args:
+        **rows: ``mini``, ``luna`` or ``sol`` -> the fields to change.
+
+    Returns:
+        The new catalogue.
+    """
+    names = {"mini": MINI, "luna": LUNA, "sol": SOL}
+    whole = sample_catalogue()
+    new = [replace(whole.entries[names[key]], **facts) for key, facts in rows.items()]
+    return whole.extended([], new)
+
+
+def _throttled(log: Path) -> list[tuple[str, int, int]]:
+    """Read the rate log.
+
+    Args:
+        log: The database file.
+
+    Returns:
+        The provider and the tokens in and out of each request, in order.
+    """
+    query = "SELECT provider, tokens_in, tokens_out FROM requests ORDER BY rowid"
+    with closing(sqlite3.connect(log)) as connection:
+        return connection.execute(query).fetchall()
+
+
+# ---- the result ----
+
+
+def test_complete_reports_who_answered_and_what_it_cost() -> None:
+    """Fails if the tokens are priced per thousand or swapped, or a fact is lost.
+
+    1,000 tokens at $0.25 a million are $0.00025, and 500 at $1.00 are $0.0005.
+    """
+    answer = Reply("In the gyre.", "stop", tokens_in=1000, tokens_out=500)
+    done = applied(ScriptedTransport(answer)).complete(PROMPT)
+
+    assert done.cost == pytest.approx(0.00075)
+    assert (done.text, done.finish_reason) == ("In the gyre.", "stop")
+    assert (done.model, done.host) == (MINI, "openai")
+    assert (done.tokens_in, done.tokens_out) == (1000, 500)
+    assert [(made.model, made.outcome) for made in done.attempts] == [(MINI, "ok")]
+
+
+@pytest.mark.parametrize(
+    ("facts", "tokens"),
+    [
+        ({"price_input": None}, (1000, 500)),
+        ({"price_output": None}, (1000, 500)),
+        ({"price_output": 0.0}, (1000, 500)),  # as everywhere: a zero is unknown
+        ({}, (None, 500)),
+        ({}, (1000, None)),
+    ],
+)
+def test_an_unknown_price_or_count_gives_no_cost(
+    facts: dict[str, Any], tokens: tuple[int | None, int | None]
+) -> None:
+    """Fails if what is not known is taken for nothing, so that the cost is too low."""
+    answer = Reply("x", tokens_in=tokens[0], tokens_out=tokens[1])
+    models = applied(ScriptedTransport(answer), catalogue=changed(mini=facts))
+    assert models.complete(PROMPT, model=MINI).cost is None
+
+
+def test_a_reply_without_tokens_costs_its_prompt() -> None:
+    """Fails if a count of zero is taken for an unknown one."""
+    answer = Reply("", "length", tokens_in=2000, tokens_out=0)
+    done = applied(ScriptedTransport(answer)).complete(PROMPT)
+    assert done.cost == pytest.approx(0.0005)
+
+
+def test_a_local_model_costs_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fails if a server that states no counts makes the cost unknown."""
+    fake = ScriptedTransport("x")
+    models = LLMs(catalogue=sample_catalogue(), transports=[fake])
+    served = {"data": [{"id": "llama-local"}]}
+    monkeypatch.setattr(models, "_http_get_json", lambda *a, **k: served)
+    box = LocalEndpoint(name="box", base_url="http://localhost:1", models={})
+    models.apply_config(
+        LLMConfig(only_cleared_models=False, local_endpoints=[box], hosts=[])
+    )
+    done = models.complete(PROMPT)
+    assert (done.model, done.host) == ("local:box/llama-local", "local:box")
+    assert done.cost == 0.0
+
+
+def test_an_empty_reply_is_returned_with_its_reason() -> None:
+    """Fails if a reply without text is an error, or another model is asked."""
+    fake = ScriptedTransport(Reply("", "length", 30, 1000))
+    done = applied(fake).complete(PROMPT)
+    assert (done.text, done.finish_reason) == ("", "length")
+    assert len(fake.requests) == 1
+
+
+def test_a_completion_does_not_show_its_text() -> None:
+    """Fails if printing or logging the result shows what the model said."""
+    done = applied(ScriptedTransport("In the gyre.")).complete(PROMPT)
+    assert "gyre" not in repr(done)
+
+
+def test_the_time_covers_the_whole_call(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Fails if a wait or a failed request is left out: 1 s, 7 s of waiting, 5 s."""
+    now = [100.0]
+    monkeypatch.setattr(time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(time, "sleep", lambda s: now.__setitem__(0, now[0] + s))
+
+    def after(seconds: float, outcome: Outcome) -> Outcome:
+        def answer(request: Request) -> Outcome:
+            now[0] += seconds
+            return outcome
+
+        return answer
+
+    busy = RateLimitedError("slow down", retry_after=7.0)
+    models = applied(ScriptedTransport(after(1, busy), after(5, "x")))
+    assert models.complete(PROMPT).seconds == pytest.approx(13.0)
+
+
+# ---- what is sent ----
+
+
+def test_send_prompt_returns_the_text_of_complete() -> None:
+    """Fails if the two send different requests, or ``send_prompt`` drops an argument."""
+    fake = ScriptedTransport(otherwise="In the gyre.")
+    models = applied(fake)
+    given = (PROMPT, SYSTEM, LUNA, 0.7, 55)
+    assert models.send_prompt(*given) == "In the gyre."
+    assert models.complete(*given).text == "In the gyre."
+    assert fake.requests[0] == fake.requests[1]
+    [request, _] = fake.requests
+    assert (request.model, request.temperature, request.max_tokens) == (LUNA, 0.7, 55)
+    assert request.messages == (
+        {"role": "system", "content": SYSTEM},
+        {"role": "user", "content": PROMPT},
+    )
+
+
+def test_what_is_not_given_comes_from_the_config() -> None:
+    """Fails if a default is fixed in the code, or an empty system message is sent."""
+    fake = ScriptedTransport()
+    models = applied(fake, default_temperature=0.3, max_tokens=77, request_timeout=42.0)
+    models.complete(PROMPT)
+    [request] = fake.requests
+    assert request.model == models.model == MINI
+    assert (request.temperature, request.max_tokens) == (0.3, 77)
+    assert request.timeout == 42.0
+    assert request.messages == ({"role": "user", "content": PROMPT},)
+
+
+def test_a_temperature_of_zero_is_a_temperature() -> None:
+    """Fails if 0.0 is taken for "not given"."""
+    fake = ScriptedTransport()
+    applied(fake, default_temperature=0.9).complete(PROMPT, temperature=0.0)
+    assert fake.requests[0].temperature == 0.0
+
+
+@pytest.mark.parametrize("strict", [True, False])
+def test_only_strict_mode_asks_for_the_hosts_own_address(strict: bool) -> None:
+    """Fails if a strict request may be redirected, or a lenient one may not."""
+    fake = ScriptedTransport()
+    applied(fake, only_cleared_models=strict).complete(PROMPT)
+    assert [request.pin_address for request in fake.requests] == [strict]
+
+
+class Picky(ScriptedTransport):
+    """A transport for one host only."""
+
+    def __init__(self, host: str, text: str) -> None:
+        """Name the host.
+
+        Args:
+            host: Its id.
+            text: What to answer.
+        """
+        super().__init__(otherwise=text)
+        self.host = host
+
+    def handles(self, host: HostInfo | None) -> bool:
+        """Say whether it is the one.
+
+        Args:
+            host: The host.
+
+        Returns:
+            Whether its id matches.
+        """
+        return host is not None and host.id == self.host
+
+
+def _with_transports(*transports: ScriptedTransport) -> LLMs:
+    """Make an ``LLMs`` for OpenAI and Mistral with several transports.
+
+    Args:
+        *transports: The transports, in order.
+
+    Returns:
+        The object, with a config applied.
+    """
+    models = LLMs(catalogue=sample_catalogue(), transports=transports)
+    config = LLMConfig(
+        only_cleared_models=False, rate_throttle=False, hosts=["openai", "mistral"]
+    )
+    models.apply_config(config)
+    return models
+
+
+def test_the_first_transport_that_handles_the_host_is_used() -> None:
+    """Fails if the first, or the last that fits, is taken whatever the host."""
+    openai, mistral = Picky("openai", "first"), Picky("mistral", "second")
+    models = _with_transports(openai, mistral, ScriptedTransport(otherwise="third"))
+    assert models.complete(PROMPT, model=SMALL).text == "second"
+    assert models.complete(PROMPT, model=MINI).text == "first"
+
+
+def test_a_host_that_no_transport_handles_is_passed_over() -> None:
+    """Fails if a gap in the caller's transports ends the call with an odd error."""
+    done = _with_transports(Picky("mistral", "x")).complete(PROMPT, model=MINI)
+    assert done.attempts[0].outcome == "request rejected"
+    assert "openai" in done.attempts[0].detail
+    assert done.host == "mistral"
+
+
+def test_nothing_to_send_to_says_what_to_call() -> None:
+    """Fails if a missing config surfaces as an odd error from deep inside."""
+    models = LLMs(catalogue=sample_catalogue(), transports=[ScriptedTransport()])
+    with pytest.raises(RuntimeError, match=r"apply_config\(\)"):
+        models.complete(PROMPT)
+
+
+@pytest.mark.parametrize("prompt", [None, "", "  \n", 5])
+def test_a_prompt_must_hold_something(prompt: Any) -> None:
+    """Fails if a request without a question is sent and paid for."""
+    fake = ScriptedTransport()
+    with pytest.raises(ValueError, match="prompt must"):
+        applied(fake).complete(prompt)
+    assert fake.requests == []
+
+
+# ---- room for the prompt and the reply ----
+
+
+@pytest.mark.parametrize(
+    ("facts", "tokens", "words"),
+    [
+        ({"max_input": 100, "context": 1000}, 101, "100 token input limit"),
+        ({"max_input": None, "context": 1000}, 1000, "fully occupies the 1000 token"),
+    ],
+)
+def test_a_prompt_over_the_input_limit_is_a_value_error(
+    facts: dict[str, Any], tokens: int, words: str
+) -> None:
+    """Fails if a limit is ignored or off by one, or another model is asked instead."""
+    fake = ScriptedTransport(tokens=tokens)
+    models = applied(fake, catalogue=changed(mini=facts))
+    with pytest.raises(ValueError, match=words) as caught:
+        models.complete(PROMPT, model=MINI)
+    assert str(tokens) in str(caught.value) and PROMPT not in str(caught.value)
+    assert fake.requests == []
+
+
+@pytest.mark.parametrize(
+    ("facts", "tokens", "sent"),
+    [
+        ({"max_input": 100, "context": 1000}, 100, 500),
+        ({"max_input": None, "context": 1000}, 999, 1),
+        ({"context": None, "max_output": None}, 10**7, 500),  # nothing is known
+    ],
+)
+def test_a_prompt_that_just_fits_is_sent(
+    facts: dict[str, Any], tokens: int, sent: int
+) -> None:
+    """Fails if a limit is off by one the other way, or an unknown one counts as zero."""
+    fake = ScriptedTransport(tokens=tokens)
+    models = applied(fake, catalogue=changed(mini=facts))
+    models.complete(PROMPT, model=MINI, max_tokens=500)
+    assert [request.max_tokens for request in fake.requests] == [sent]
+
+
+@pytest.mark.parametrize("facts", [{"context": 100}, {"max_input": 100}])
+def test_a_failover_model_that_is_too_small_is_skipped(facts: dict[str, Any]) -> None:
+    """Fails if it is asked in vain, ends the call, or uses up a place.
+
+    gpt-6-luna is next by price. There are two places.
+    """
+    fake = ScriptedTransport(RequestRejectedError("no"), tokens=150)
+    models = applied(fake, catalogue=changed(luna=facts), max_failover_candidates=2)
+    done = models.complete(PROMPT)
+    assert fake.models == [MINI, SOL]
+    assert [made.model for made in done.attempts] == [MINI, SOL]
+
+
+def test_max_tokens_is_cut_for_each_model_on_its_own() -> None:
+    """Fails if the cut made for one model is kept for the next.
+
+    The prompt takes 900 of gpt-5-mini's 1,000 tokens; gpt-6-luna answers with
+    300 at most; gpt-6-sol has room for everything.
+    """
+    fake = ScriptedTransport(
+        RequestRejectedError("no"), RequestRejectedError("no"), tokens=900
+    )
+    rows = changed(mini={"context": 1000}, luna={"max_output": 300})
+    applied(fake, catalogue=rows).complete(PROMPT, max_tokens=500)
+    sent = [(request.model, request.max_tokens) for request in fake.requests]
+    assert sent == [(MINI, 100), (LUNA, 300), (SOL, 500)]
+
+
+# ---- failover ----
+
+
+def by_name(cands: Sequence[ModelInfo], ctx: SelectionContext) -> ModelInfo:
+    """Pick the last name: a strategy no built-in one agrees with.
+
+    Args:
+        cands: The candidates.
+        ctx: Ignored.
+
+    Returns:
+        The winner.
+    """
+    return max(cands, key=lambda mi: mi.name)
+
+
+@pytest.mark.parametrize(
+    ("strategy", "hosts", "model", "asked"),
+    [
+        # Skills 0.875 twice (the cheaper first), 0.5 twice, 0.25 and 0.0. The
+        # models without a skill come after these six.
+        (
+            "code_skill_then_price",
+            ("openai", "anthropic", "mistral"),
+            None,
+            [
+                SONNET,
+                SOL,
+                "mistral/zai-glm-5-4",
+                "mistral/mistral-large-4",
+                LUNA,
+                HAIKU,
+            ],
+        ),
+        ("by_name", ("openai",), None, [SOL, LUNA, MINI]),
+        ("by_name", ("openai",), "gpt-6-luna", [LUNA, SOL, MINI]),
+    ],
+)
+def test_failover_follows_the_strategy(
+    strategy: str, hosts: Sequence[str], model: str | None, asked: list[str]
+) -> None:
+    """Fails if failover goes by price, or the requested model is not the first."""
+    fake = ScriptedTransport(otherwise=RequestRejectedError("no"))
+    models = applied(
+        fake,
+        hosts=hosts,
+        strategies={"by_name": by_name},
+        selection_strategy=strategy,
+    )
+    with pytest.raises(FailoverError):
+        models.complete(PROMPT, model=model)
+    assert fake.models == asked
+
+
+def _stranger(cands: Sequence[ModelInfo], ctx: SelectionContext) -> Any:
+    """Return a model that is not a candidate, once the first one is gone."""
+    first = by_name(cands, ctx)
+    return first if first.name == SOL else replace(first, name="openai/gpt-nope")
+
+
+def _nothing(cands: Sequence[ModelInfo], ctx: SelectionContext) -> Any:
+    """Return nothing, once the first one is gone."""
+    first = by_name(cands, ctx)
+    return first if first.name == SOL else None
+
+
+def _broken(cands: Sequence[ModelInfo], ctx: SelectionContext) -> Any:
+    """Find nothing to choose from, once the first one is gone."""
+    return next(iter([mi for mi in cands if mi.name == SOL]))
+
+
+@pytest.mark.parametrize("strategy", [_stranger, _nothing, _broken])
+def test_a_strategy_that_leaves_the_pool_ends_the_ranking(strategy: Any) -> None:
+    """Fails if a model that was never a candidate is asked, or the call never ends.
+
+    What went wrong with the request must also still reach the caller.
+    """
+    fake = ScriptedTransport(otherwise=RequestRejectedError("no"))
+    models = applied(fake, strategies={"odd": strategy}, selection_strategy="odd")
+    with pytest.raises(FailoverError, match="request rejected"):
+        models.complete(PROMPT)
+    assert fake.models == [SOL]
+
+
+def test_a_strategy_may_return_a_copy() -> None:
+    """Fails if a winner is known by identity, so that a custom strategy stops short."""
+
+    def copying(cands: Sequence[ModelInfo], ctx: SelectionContext) -> ModelInfo:
+        return replace(by_name(cands, ctx), meta={"note": "picked"})
+
+    fake = ScriptedTransport(otherwise=RequestRejectedError("no"))
+    models = applied(fake, strategies={"copy": copying}, selection_strategy="copy")
+    with pytest.raises(FailoverError):
+        models.complete(PROMPT)
+    assert fake.models == [SOL, LUNA, MINI]
+
+
+def test_the_strategy_chooses_among_those_that_are_left() -> None:
+    """Fails if a model that was asked is offered again and shifts the others' ranks."""
+    offered: list[set[str]] = []
+
+    def watching(cands: Sequence[ModelInfo], ctx: SelectionContext) -> ModelInfo:
+        offered.append({mi.name for mi in cands})
+        return by_name(cands, ctx)
+
+    fake = ScriptedTransport(otherwise=RequestRejectedError("no"))
+    models = applied(fake, strategies={"watch": watching}, selection_strategy="watch")
+    offered.clear()
+    with pytest.raises(FailoverError):
+        models.complete(PROMPT, model=LUNA)
+    assert offered == [{MINI, SOL}, {MINI}]
+
+
+def test_the_error_says_which_model_is_usable_first() -> None:
+    """Fails if the models that are cooling down are not told apart.
+
+    One that timed out is left alone for 30 s, and the two that refused for 60 s.
+    """
+    no = RequestRejectedError("no")
+    late = TransientError("too slow", timed_out=True)
+    models = applied(ScriptedTransport(no, late, no))
+    with pytest.raises(FailoverError):
+        models.complete(PROMPT)
+    with pytest.raises(FailoverError, match=f"usable again is {LUNA}, in "):
+        models.complete(PROMPT)
+
+
+def test_having_no_other_candidate_does_not_hide_the_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Fails if the caller is told of an empty pool, and not of what was tried.
+
+    The only key is withdrawn during the request, so no other model is usable.
+    """
+
+    def fail(request: Request) -> Outcome:
+        monkeypatch.delenv("OPENAI_API_KEY")
+        return RequestRejectedError("no")
+
+    with pytest.raises(FailoverError, match="request rejected") as caught:
+        applied(ScriptedTransport(fail)).complete(PROMPT)
+    assert [made.model for made in caught.value.attempts] == [MINI]
+
+
+def test_the_number_of_models_is_limited_by_the_config() -> None:
+    """Fails if ``max_failover_candidates`` is not passed on."""
+    fake = ScriptedTransport(otherwise=RequestRejectedError("no"))
+    with pytest.raises(FailoverError):
+        applied(fake, max_failover_candidates=2).complete(PROMPT)
+    assert fake.models == [MINI, LUNA]
+
+
+@pytest.mark.parametrize(
+    ("config", "waits", "asked"),
+    [
+        ({}, [7.0, 7.0], [MINI, MINI, MINI, LUNA]),
+        ({"retries_per_model": 1}, [7.0], [MINI, MINI, LUNA]),
+        ({"rate_retry_max_wait": 10}, [7.0], [MINI, MINI, LUNA]),
+        ({"rate_retry_max_wait": 6}, [], [MINI, LUNA]),
+    ],
+)
+def test_the_waits_are_limited_by_the_config(
+    naps: list[float], config: dict[str, Any], waits: list[float], asked: list[str]
+) -> None:
+    """Fails if a setting is not passed on, or the default is not two retries."""
+    busy = RateLimitedError("slow down", retry_after=7.0)
+
+    def answer(request: Request) -> Outcome:
+        return busy if request.model == MINI else "x"
+
+    fake = ScriptedTransport(otherwise=answer)
+    applied(fake, **config).complete(PROMPT)
+    assert (naps, fake.models) == (waits, asked)
+
+
+def test_a_bad_key_moves_to_another_provider_and_is_remembered() -> None:
+    """Fails if the refused key is tried again, with another model or by the next call."""
+    fake = ScriptedTransport(AccountError("bad key"))
+    models = applied(fake, hosts=("openai", "mistral"))
+    first = models.complete(PROMPT, model=MINI)
+    second = models.complete(PROMPT, model=MINI)
+    assert [made.outcome for made in first.attempts] == ["account refused", "ok"]
+    assert first.host == second.host == "mistral"
+    assert [made.outcome for made in second.attempts] == ["ok"]
+    assert len(fake.requests) == 3
+
+
+def test_every_failure_is_listed(caplog: pytest.LogCaptureFixture) -> None:
+    """Fails if a failure is missing, or the prompt or a key is told or logged."""
+    caplog.set_level(logging.DEBUG)
+    fake = ScriptedTransport(
+        RequestRejectedError("odd"),
+        ContextTooLongError("too much"),
+        ModelUnavailableError("gone"),
+    )
+    with pytest.raises(FailoverError) as caught:
+        applied(fake).complete(PROMPT, SYSTEM)
+    assert [(a.model, a.outcome, a.detail) for a in caught.value.attempts] == [
+        (MINI, "request rejected", "odd"),
+        (LUNA, "prompt too long", "too much"),
+        (SOL, "model unavailable", "gone"),
+    ]
+    for private in (PROMPT, SYSTEM, KEY):
+        assert private not in str(caught.value)
+        assert private not in caplog.text
+
+
+def test_a_call_does_not_change_the_selection() -> None:
+    """Fails if the model that stood in becomes the selected one."""
+    fake = ScriptedTransport(RequestRejectedError("no"))
+    models = applied(fake)
+    before = (models.model, [mi.name for mi in models.list_candidates()])
+    assert models.complete(PROMPT).model == LUNA
+    assert (models.model, [mi.name for mi in models.list_candidates()]) == before
+
+
+@pytest.mark.parametrize(
+    ("error", "reason", "models_out"),
+    [
+        (ModelUnavailableError("gone"), "temporarily_unavailable(model)", {MINI}),
+        (
+            AccountError("bad key"),
+            "temporarily_unavailable(provider)",
+            {MINI, LUNA, SOL, "openai/gpt-free"},
+        ),
+    ],
+)
+def test_what_is_cooling_down_is_left_out_of_a_selection(
+    error: TransportError, reason: str, models_out: set[str]
+) -> None:
+    """Fails if a failure is forgotten when a config is applied, or its reason is wrong."""
+    models = applied(ScriptedTransport(error), hosts=("openai", "mistral"))
+    models.complete(PROMPT, model=MINI)
+    models.refresh_selection()
+    _, reasons = models.alternative_model(strategy="cheapest", return_reasons=True)
+    assert {name for name, why in reasons.items() if reason in why} == models_out
+    assert not models_out & {mi.name for mi in models.list_candidates()}
+
+
+def test_a_model_left_out_while_cooling_can_stand_in_later() -> None:
+    """Fails if failover offers only what was usable when the config was applied.
+
+    A model that timed out is left alone for 30 s.
+    """
+    now = [1000.0]
+    fake = ScriptedTransport(
+        TransientError("busy", timed_out=True), "ok", RequestRejectedError("no")
+    )
+    models = applied(fake)
+    models._cooldowns = Cooldowns(lambda: now[0])
+    models.complete(PROMPT, model=MINI)
+    models.refresh_selection()
+    assert MINI not in {mi.name for mi in models.list_candidates()}
+
+    now[0] += 31
+    models.complete(PROMPT, model=LUNA)
+    assert fake.models == [MINI, LUNA, LUNA, MINI]
+
+
+def test_the_candidates_are_prepared_once_and_only_when_needed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Fails if a call that needs no failover, or each next model, costs a whole pool."""
+    fake = ScriptedTransport("x", otherwise=RequestRejectedError("no"))
+    models = applied(fake)
+    built: list[str] = []
+    build = models._build_model_info
+
+    def counting(name: str, cfg: LLMConfig) -> ModelInfo:
+        built.append(name)
+        return build(name, cfg)
+
+    monkeypatch.setattr(models, "_build_model_info", counting)
+    models.complete(PROMPT)
+    assert built == []
+    with pytest.raises(FailoverError):
+        models.complete(PROMPT)
+    assert sorted(built) == sorted({MINI, LUNA, SOL, "openai/gpt-free"})
+
+
+def test_a_model_outside_the_catalogue_is_sent_as_given(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Fails if facts are made up for it, or no other model stands in for it."""
+    fake = ScriptedTransport(RequestRejectedError("no"))
+    done = applied(fake).complete(PROMPT, model="bedrock/some-model")
+    assert (done.model, fake.models) == (MINI, ["bedrock/some-model", MINI])
+    assert (fake.requests[0].row, fake.requests[0].host) == (None, None)
+    assert "bedrock/some-model is not in the catalogue" in caplog.text
+
+
+def test_without_a_config_only_the_named_model_is_asked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Fails if models that no config allows stand in for it."""
+    lenient = LLMConfig(only_cleared_models=False, rate_throttle=False)
+    monkeypatch.setattr(llm, "LLMConfig", lambda: lenient)
+    fake = ScriptedTransport(RequestRejectedError("no"))
+    models = LLMs(catalogue=sample_catalogue(), transports=[fake])
+    with pytest.raises(FailoverError):
+        models.complete(PROMPT, model=MINI)
+    assert fake.models == [MINI]
+
+
+def test_the_result_of_a_model_outside_the_catalogue() -> None:
+    """Fails if a host or a cost is made up for it."""
+    fake = ScriptedTransport(Reply("x", None, 10, 10))
+    done = applied(fake).complete(PROMPT, model="bedrock/some-model")
+    assert (done.model, done.host, done.cost) == ("bedrock/some-model", "", None)
+
+
+def test_a_refused_account_outside_the_catalogue_costs_only_that_provider() -> None:
+    """Fails if all models of unknown hosts are taken to share one account."""
+    fake = ScriptedTransport(AccountError("bad key"))
+    models = applied(fake)
+    for name in ("bedrock/a", "vertex/b", "bedrock/c"):
+        models.complete(PROMPT, model=name)
+    assert fake.models == ["bedrock/a", MINI, "vertex/b", MINI]
+
+
+# ---- strict mode ----
+
+
+@pytest.fixture
+def mirrored(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, Any]:
+    """Clear the sample's ``mirror`` host; return the config that uses it."""
+    monkeypatch.setenv("MIRROR_API_KEY", KEY)
+    policy = tmp_path / "policy.toml"
+    policy.write_text(
+        'cleared_hosts = ["openai", "mirror"]\ncleared_labs = ["openai", "anthropic"]\n'
+    )
+    return {
+        "only_cleared_models": True,
+        "policy_path": policy,
+        "hosts": ("openai", "mirror"),
+        "candidate_models": [MINI, "mirror/claude-sonnet-5-6"],
+    }
+
+
+def test_strict_mode_uses_the_cleared_mirror(mirrored: dict[str, Any]) -> None:
+    """Fails if the next test passes only because the mirror is never a candidate."""
+    fake = ScriptedTransport(RequestRejectedError("no"))
+    done = applied(fake, **mirrored).complete(PROMPT)
+    assert done.model == "mirror/claude-sonnet-5-6"
+
+
+@pytest.mark.parametrize(
+    ("error", "variable"),
+    [
+        (RequestRejectedError("no"), "MIRROR_BASE_URL"),  # another model
+        (TransientError("busy"), "OPENAI_BASE_URL"),  # the same one again
+    ],
+)
+def test_strict_mode_is_checked_before_every_request(
+    mirrored: dict[str, Any],
+    naps: list[float],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    error: TransportError,
+    variable: str,
+) -> None:
+    """Fails if only the first request is checked, or a refusal is passed over.
+
+    A refused request must not take up room in the rate limits either.
+    """
+
+    def fail(request: Request) -> Outcome:
+        monkeypatch.setenv(variable, "http://user:hunter2@elsewhere:9/v1")
+        return error
+
+    fake = ScriptedTransport(fail)
+    log = tmp_path / "rate.db"
+    models = applied(fake, **mirrored, rate_throttle=True, rate_db_path=log)
+    with pytest.raises(NotClearedError, match=variable) as caught:
+        models.complete(PROMPT)
+    assert "hunter2" not in str(caught.value)
+    assert fake.models == [MINI]
+    assert [provider for provider, *_ in _throttled(log)] == ["OpenAI"]
+
+
+def test_a_cooling_model_is_still_refused() -> None:
+    """Fails if strict mode passes over the model that was asked for in silence."""
+    uncleared = "mistral/zai-glm-5-4"
+    fake = ScriptedTransport(ModelUnavailableError("gone"))
+    models = applied(fake, hosts=("mistral",))
+    models.complete(PROMPT, model=uncleared)
+    strict = replace(models.get_config(), only_cleared_models=True, candidate_models=[])
+    models.apply_config(strict)
+    fake.requests.clear()
+    with pytest.raises(NotClearedError, match=uncleared):
+        models.complete(PROMPT, model=uncleared)
+    assert fake.requests == []
+
+
+def test_a_prompt_too_long_for_a_cooling_model_is_a_value_error() -> None:
+    """Fails if the same call gives an error or an answer depending on the moment."""
+    fake = ScriptedTransport(
+        ModelUnavailableError("gone"),
+        tokens=lambda request: len(request.messages[0]["content"]),
+    )
+    models = applied(fake, catalogue=changed(mini={"max_input": 100}))
+    models.complete("x" * 100, model=MINI)
+    with pytest.raises(ValueError, match="input limit"):
+        models.complete("x" * 101, model=MINI)
+    assert fake.models == [MINI, LUNA]
+
+
+# ---- the throttle ----
+
+
+def test_every_request_is_throttled(tmp_path: Path, naps: list[float]) -> None:
+    """Fails if a retry or a failover does not count, or what was not asked for does.
+
+    gpt-5-mini has room for 388 tokens beside the 12 of the prompt.
+    """
+    fake = ScriptedTransport(TransientError("busy"), TransientError("busy"), tokens=12)
+    models = applied(
+        fake,
+        catalogue=changed(mini={"context": 400}),
+        hosts=("openai", "mistral"),
+        rate_throttle=True,
+        rate_db_path=tmp_path / "rate.db",
+        retries_per_model=1,
+    )
+    models.complete(PROMPT, model=MINI, max_tokens=500)
+    assert len(fake.requests) == 3
+    rows = [("OpenAI", 12, 388), ("OpenAI", 12, 388), ("Mistral", 12, 500)]
+    assert _throttled(tmp_path / "rate.db") == rows
+
+
+# ---- with and without LiteLLM ----
+
+
+def test_a_prompt_goes_through_the_real_litellm(tmp_path: Path) -> None:
+    """Fails if what `LLMs` asks for is not what LiteLLM sends, or its answer is misread.
+
+    The first answer refuses the key of OpenAI; Mistral's server then answers with
+    3 tokens in and 2 out, at $0.10 and $0.30 a million.
+    """
+    pytest.importorskip("litellm")
+    refusal = {"error": {"message": "Bad key", "code": "invalid_api_key"}}
+    with (
+        serve(Answer(status=401, body=refusal)) as openai,
+        serve(reply("mistral", "In the gyre.")) as mistral,
+    ):
+        addresses = {
+            "openai": openai.address("openai"),
+            "mistral": mistral.address("mistral"),
+        }
+        models = LLMs(
+            catalogue=sample_catalogue(),
+            transports=[LocalTransport(), LiteLLMTransport(addresses=addresses)],
+        )
+        config = LLMConfig(
+            only_cleared_models=True,
+            availability_probe=False,
+            hosts=["openai", "mistral"],
+            rate_db_path=tmp_path / "rate.db",
+        )
+        models.apply_config(config)
+        done = models.complete(PROMPT, SYSTEM, model=MINI, max_tokens=50)
+    assert [made.outcome for made in done.attempts] == ["account refused", "ok"]
+    assert (done.text, done.model, done.finish_reason) == (
+        "In the gyre.",
+        SMALL,
+        "stop",
+    )
+    assert done.cost == pytest.approx(3 * 0.1e-6 + 2 * 0.3e-6)
+    [first], [second] = openai.received, mistral.received
+    assert first.body["model"] == "gpt-5-mini"
+    assert second.body["model"] == "mistral-small-2603"
+    assert second.body["messages"][-1] == {"role": "user", "content": PROMPT}
+
+
+def test_the_offline_fallback_needs_no_litellm(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fails if a local model needs LiteLLM or the internet: to count, probe or send."""
+    monkeypatch.setitem(sys.modules, "litellm", None)  # type: ignore[arg-type]
+    monkeypatch.setattr(llm, "is_internet_available", lambda *a, **k: False)
+    # One server answers both what it serves and the prompt.
+    body = {"data": [{"id": "llama-local"}], **reply("openai", "In the gyre.").body}
+    with serve(Answer(body=body)) as server:
+        box = LocalEndpoint(
+            name="box", base_url=server.url, models={"llama-local": "meta"}
+        )
+        models = applied(None, only_cleared_models=True, local_endpoints=[box])
+        done = models.complete(PROMPT)
+    assert (done.text, done.model) == ("In the gyre.", "local:box/llama-local")
+    assert (done.host, done.cost) == ("local:box", 0.0)
+    assert server.received[-1].path == "/v1/chat/completions"
+
+
+def test_a_remote_model_without_litellm_is_an_import_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Fails if it is blamed on the models, one after another."""
+    monkeypatch.setitem(sys.modules, "litellm", None)  # type: ignore[arg-type]
+    models = applied(None)
+    with pytest.raises(ImportError, match=r"pip install 'emmykit\[llm\]'"):
+        models.complete(PROMPT)
+    models.refresh_selection()
+    assert models.model == MINI
+
+
+# ---- counting ----
+
+
+def _fake_tiktoken(monkeypatch: pytest.MonkeyPatch, encode: Callable[..., Any]) -> None:
+    """Install a stand-in for tiktoken.
+
+    Args:
+        monkeypatch: Undoes it.
+        encode: What every encoding does with a text.
+    """
+    encoding = types.SimpleNamespace(encode=encode)
+    module = types.SimpleNamespace(get_encoding=lambda name: encoding)
+    monkeypatch.setitem(sys.modules, "tiktoken", module)  # type: ignore[arg-type]
+
+
+def test_tokenize_counts_the_text_alone() -> None:
+    """Fails if the tokens around a chat message, 7 here, are counted with the text."""
+
+    def tokens(request: Request) -> int:
+        return 7 + sum(len(m["content"].split()) for m in request.messages)
+
+    fake = ScriptedTransport(tokens=tokens)
+    assert applied(fake).tokenize("some private text", MINI) == 3
+    assert {request.model for request in fake.counted} == {MINI}
+
+
+@pytest.mark.parametrize(("model", "count"), [(MINI, 42), (SMALL, 3)])
+def test_tiktoken_counts_for_openai_only(
+    monkeypatch: pytest.MonkeyPatch, model: str, count: int
+) -> None:
+    """Fails if a model of another lab is measured with OpenAI's tokens.
+
+    When the transport cannot say, a word or a punctuation mark is a token.
+    """
+    _fake_tiktoken(monkeypatch, lambda text: [0] * 42)
+    models = applied(ScriptedTransport(tokens=None), hosts=("openai", "mistral"))
+    assert models.tokenize("Hello, world", model) == count
+
+
+def test_counting_that_fails_shows_no_prompt(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Fails if a counter's error ends the call, or its text is logged."""
+    caplog.set_level(logging.DEBUG)
+
+    def refuse(text: Any) -> Any:
+        raise ValueError(f"cannot count {PROMPT} {SYSTEM}")
+
+    _fake_tiktoken(monkeypatch, refuse)
+    fake = ScriptedTransport(tokens=refuse)
+    models = applied(fake)
+    assert models.complete(PROMPT, SYSTEM).text == "ok"
+    assert models.tokenize(PROMPT) == 7  # six words and a question mark
+    assert "count" in caplog.text
+    assert PROMPT not in caplog.text and SYSTEM not in caplog.text
+
+
+# ---- what the package offers ----
+
+
+def test_the_result_types_are_in_the_package() -> None:
+    """Fails if a caller cannot name the result or the error without knowing where it is."""
+    import emmykit
+    from emmykit.llm import failover
+
+    assert emmykit.Completion is Completion
+    assert emmykit.FailoverError is FailoverError
+    assert emmykit.Attempt is failover.Attempt
+    assert {"Completion", "FailoverError", "Attempt"} <= set(emmykit.__all__)

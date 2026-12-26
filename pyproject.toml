@@ -49,7 +49,7 @@ text       = ["ftfy", "Unidecode"]
 lint       = ["flake8", "autopep8", "flake8-bugbear"]
 # LiteLLM before 1.101.0 sends most current OpenAI models `max_tokens`, which
 # they reject. 1.107.0 was a compromised release.
-llm        = ["litellm>=1.101.0,!=1.107.0", "tenacity", "tiktoken"]
+llm        = ["litellm>=1.101.0,!=1.107.0", "tiktoken"]
 media      = ["opencv-python", "Pillow", "imageio-ffmpeg", "pulsectl"]
 files      = ["filelock", "requests"]
 inflection = ["inflect"]
@@ -59,7 +59,7 @@ all = [
     "numpy", "pandas", "matplotlib", "astropy", "python-dateutil",
     "ftfy", "Unidecode",
     "flake8", "autopep8", "flake8-bugbear",
-    "litellm>=1.101.0,!=1.107.0", "tenacity", "tiktoken",
+    "litellm>=1.101.0,!=1.107.0", "tiktoken",
     "opencv-python", "Pillow", "imageio-ffmpeg", "pulsectl",
     "filelock", "requests",
     "inflect",

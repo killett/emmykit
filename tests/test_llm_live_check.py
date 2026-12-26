@@ -43,13 +43,26 @@ class AuthenticationError(Exception):
     }
 
 
-class Response(dict[str, Any]):
-    """A completion with headers where LiteLLM puts them."""
+class Choice(types.SimpleNamespace):
+    """An answer's choice, read either way."""
+
+    def __getitem__(self, name: str) -> Any:
+        """Read a field as LiteLLM's own objects also allow."""
+        return getattr(self, name)
+
+
+class Response(Choice):
+    """A completion with headers where LiteLLM puts them, read either way."""
 
     _response_headers: ClassVar = {
         "x-ratelimit-remaining-tokens": "199",
         "openai-organization": "org-emmysprivatelab",
     }
+
+
+def _raw(sent: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Return the requests that were not made through `LLMs`: no system message."""
+    return [r for r in sent if len(r["messages"]) == 1]
 
 
 @pytest.fixture
@@ -64,7 +77,7 @@ def sent(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[dict[str, Any]
         if "no-such-model" in kwargs["model"]:
             raise ValueError("no such model")
         usage = {"prompt_tokens": 3, "completion_tokens": 4}
-        choice = {"message": {"content": REPLY}, "finish_reason": "stop"}
+        choice = Choice(message={"content": REPLY}, finish_reason="stop")
         return Response(choices=[choice], usage=usage)
 
     fake = types.SimpleNamespace(completion=completion)
@@ -203,14 +216,14 @@ def test_the_real_key_is_never_passed_with_the_bad_key_case(
 ) -> None:
     """Fails if the case that should be refused is sent with the owner's key."""
     _run()
-    with_key = [r["api_key"] for r in sent if "api_key" in r]
+    with_key = [r["api_key"] for r in _raw(sent) if "api_key" in r]
     assert with_key == [live.BAD_KEY, live.BAD_KEY]
 
 
 def test_raw_requests_are_sent_once(sent: list[dict[str, Any]]) -> None:
     """Fails if LiteLLM's own retries are left on for the recorded cases."""
     _run()
-    raw = [r for r in sent if "num_retries" in r]
+    raw = _raw(sent)
     assert raw
     assert all(r["num_retries"] == 0 and r["max_retries"] == 0 for r in raw)
 
@@ -222,7 +235,7 @@ def test_the_temperature_cases_differ_only_in_drop_params(
     _run()
     pair = [
         r
-        for r in sent
+        for r in _raw(sent)
         if r["model"] == "anthropic/claude-sonnet-5-6" and "temperature" in r
     ]
     assert [r["temperature"] for r in pair] == [0.0, 0.0]
@@ -275,7 +288,7 @@ def test_a_failing_library_call_is_reported_and_the_rest_still_runs(
     works: Callable[..., Any] = sys.modules["litellm"].completion
 
     def broken(**kwargs: Any) -> Any:
-        if kwargs["model"].startswith("openai/") and "num_retries" not in kwargs:
+        if kwargs["model"].startswith("openai/") and not _raw([kwargs]):
             raise ValueError(f"refused for {OPENAI_KEY}")
         return works(**kwargs)
 

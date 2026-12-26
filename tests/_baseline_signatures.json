@@ -42,6 +42,10 @@
   "AnyDateTimeType": {
     "kind": "str"
   },
+  "Attempt": {
+    "kind": "type",
+    "signature": "(model: 'str', outcome: 'str', seconds: 'float', detail: 'str' = '') -> None"
+  },
   "BACKTICK": {
     "kind": "str"
   },
@@ -63,6 +67,10 @@
   "COMPUTER_NAME": {
     "kind": "str"
   },
+  "Completion": {
+    "kind": "type",
+    "signature": "(text: 'str', model: 'str', host: 'str', finish_reason: 'str | None', tokens_in: 'int | None', tokens_out: 'int | None', cost: 'float | None', seconds: 'float', attempts: 'tuple[Attempt, ...]') -> None"
+  },
   "DEFAULT_ENCODING": {
     "kind": "str"
   },
@@ -74,6 +82,10 @@
   },
   "EM_DASH": {
     "kind": "str"
+  },
+  "FailoverError": {
+    "kind": "type",
+    "signature": "(message: 'str', attempts: 'tuple[Attempt, ...]' = ()) -> 'None'"
   },
   "FlushingStreamHandler": {
     "kind": "type",
@@ -126,11 +138,11 @@
   },
   "LLMConfig": {
     "kind": "type",
-    "signature": "(only_cleared_models: 'bool' = False, only_local_models: 'bool' = False, allow_local_models: 'bool' = True, vllm_base_url: 'str | None' = None, local_endpoints: 'list[LocalEndpoint]' = <factory>, hosts: 'Sequence[str] | None' = None, catalogue_refresh: 'str | None' = None, catalogue_max_age: 'timedelta' = datetime.timedelta(days=1), cache_dir: 'Path | None' = None, policy_path: 'Path | None' = None, rate_throttle: 'bool' = True, rate_headroom: 'float' = 0.9, rate_retry_max_attempts: 'int' = 6, rate_retry_max_wait: 'int' = 60, rate_db_path: 'Path' = PosixPath('~/.univ_defs_llms_rate_tracking.db'), availability_probe: 'bool' = True, availability_probe_ttl_sec: 'float' = 60.0, availability_probe_timeout: 'float' = 1.0, availability_probe_allow_costly: 'bool' = False, selection_strategy: 'SelectionStrategy | str' = <SelectionStrategy.CHEAPEST: 'cheapest'>, min_context_tokens: 'int' = 0, assumed_prompt_tokens: 'int' = 1000, assumed_output_tokens: 'int' = 1000, candidate_models: 'list[str]' = <factory>, default_temperature: 'float' = 0.0, max_tokens: 'int' = 1000, model_scores: 'dict[str, float | dict[str, float]]' = <factory>, prefer_code: 'bool' = False, prefer_low_TTFT: 'bool' = False, prefer_local: 'bool' = False, max_estimated_cost: 'float | None' = None, allow_unknown_price: 'bool' = False, speed_floor: 'float | None' = None, model_filter: 'str | Sequence[str] | None' = None, provider_filter: 'str | Sequence[str] | None' = None, weight_price: 'float' = 1.0, weight_code_skill: 'float' = 0.0, weight_general_skill: 'float' = 0.0, weight_TTFT: 'float' = 0.0, weight_speed: 'float' = 0.0, weight_nonlocal_penalty: 'float' = 0.0) -> None"
+    "signature": "(only_cleared_models: 'bool' = False, only_local_models: 'bool' = False, allow_local_models: 'bool' = True, vllm_base_url: 'str | None' = None, local_endpoints: 'list[LocalEndpoint]' = <factory>, hosts: 'Sequence[str] | None' = None, catalogue_refresh: 'str | None' = None, catalogue_max_age: 'timedelta' = datetime.timedelta(days=1), cache_dir: 'Path | None' = None, policy_path: 'Path | None' = None, rate_throttle: 'bool' = True, rate_headroom: 'float' = 0.9, rate_retry_max_wait: 'int' = 60, rate_db_path: 'Path' = PosixPath('~/.univ_defs_llms_rate_tracking.db'), retries_per_model: 'int' = 2, max_failover_candidates: 'int' = 6, request_timeout: 'float' = 600.0, availability_probe: 'bool' = True, availability_probe_ttl_sec: 'float' = 60.0, availability_probe_timeout: 'float' = 1.0, availability_probe_allow_costly: 'bool' = False, selection_strategy: 'SelectionStrategy | str' = <SelectionStrategy.CHEAPEST: 'cheapest'>, min_context_tokens: 'int' = 0, assumed_prompt_tokens: 'int' = 1000, assumed_output_tokens: 'int' = 1000, candidate_models: 'list[str]' = <factory>, default_temperature: 'float' = 0.0, max_tokens: 'int' = 1000, model_scores: 'dict[str, float | dict[str, float]]' = <factory>, prefer_code: 'bool' = False, prefer_low_TTFT: 'bool' = False, prefer_local: 'bool' = False, max_estimated_cost: 'float | None' = None, allow_unknown_price: 'bool' = False, speed_floor: 'float | None' = None, model_filter: 'str | Sequence[str] | None' = None, provider_filter: 'str | Sequence[str] | None' = None, weight_price: 'float' = 1.0, weight_code_skill: 'float' = 0.0, weight_general_skill: 'float' = 0.0, weight_TTFT: 'float' = 0.0, weight_speed: 'float' = 0.0, weight_nonlocal_penalty: 'float' = 0.0) -> None"
   },
   "LLMs": {
     "kind": "type",
-    "signature": "(*, catalogue: 'Catalogue | None' = None, scores: 'ScoresData | None' = None) -> 'None'"
+    "signature": "(*, catalogue: 'Catalogue | None' = None, scores: 'ScoresData | None' = None, transports: 'Sequence[Transport] | None' = None) -> 'None'"
   },
   "LSQUOTE": {
     "kind": "str"

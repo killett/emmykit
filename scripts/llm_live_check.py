@@ -38,6 +38,8 @@ from typing import Any, Final
 
 from emmykit.llm import LLMConfig, LLMs
 from emmykit.llm.catalogue import CatalogueEntry
+from emmykit.llm.litellm_transport import request_arguments
+from emmykit.llm.transport import Request
 
 HOSTS: Final = ("openai", "anthropic", "mistral")
 DEFAULT_OUT: Final = "llm_live_fixtures.json"
@@ -211,22 +213,22 @@ def run_library(
     return {"outcome": "ok" if reply.strip() else "empty reply"}
 
 
-def run_raw(
-    case: Case, call: Mapping[str, Any], litellm: Any, secrets: Sequence[str]
-) -> dict[str, Any]:
+def run_raw(case: Case, litellm: Any, secrets: Sequence[str]) -> dict[str, Any]:
     """Send one request with `litellm.completion`, without any retry."""
+    prompt = " ".join([PROMPT] * case.words)
+    request = Request(
+        model=case.row.name,
+        messages=({"role": "user", "content": prompt},),
+        max_tokens=MAX_TOKENS,
+        temperature=None,
+        timeout=TIMEOUT_SECONDS,
+        row=case.row,
+    )
+    usual = request_arguments(request)
     extra = dict(case.arguments or {})
     if "model" in extra:
-        extra["model"] = f"{str(call['model']).split('/')[0]}/{extra['model']}"
-    arguments = {
-        "messages": [{"role": "user", "content": " ".join([PROMPT] * case.words)}],
-        "max_tokens": MAX_TOKENS,
-        "timeout": TIMEOUT_SECONDS,
-        "num_retries": 0,
-        "max_retries": 0,
-        **call,
-        **extra,
-    }
+        extra["model"] = f"{usual['model'].split('/')[0]}/{extra['model']}"
+    arguments = {**usual, **extra}
     start = time.monotonic()
     try:
         answer = litellm.completion(**arguments)
@@ -364,8 +366,7 @@ def main(
             if "error" in result:
                 print(f"        {result['error']['message']}")
         else:
-            call = llms._litellm_call_args(case.row.name)
-            result = run_raw(case, call, litellm, secrets)
+            result = run_raw(case, litellm, secrets)
             print(f"        {case.row.name}, {case.name}: {result['outcome']}")
         results.append({"case": case.name, "model": case.row.name, **result})
 
