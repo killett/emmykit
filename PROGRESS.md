@@ -23,18 +23,18 @@ They are not released: the version is still 0.7.0.
   get their own plan. Stages 3 and 4 are written against what the live check
   records.
 - Live check: `scripts/llm_live_check.py`. The owner ran it on their own
-  machine on 2026-12-26 (LiteLLM 1.114.2, Python 3.14) with an Anthropic and
-  an OpenAI key. Claude Haiku 4.5 and 5.5, `gpt-6-luna` and `gpt-6.1-sol`
-  all answered through `LLMs`. The results are in the untracked
-  `llm_live_fixtures.json` (Anthropic) and `llm_live_openai.json`. They hold
-  no key, id, prompt or reply, but they do show the accounts' rate limits, so
-  do not commit them as they are; take the shapes from them.
+  machine on 2026-12-26 (LiteLLM 1.114.2, Python 3.14) with a key for each
+  of the three providers. Claude Haiku 4.5 and 5.5, `gpt-6-luna`,
+  `gpt-6.1-sol` and `ministral-3b-2512` all answered through `LLMs`. The
+  results are in the untracked `llm_live_fixtures.json` (Anthropic),
+  `llm_live_openai.json` and `llm_live_mistral.json`. They hold no key, id,
+  prompt or reply, but they do show the accounts' rate limits, so do not
+  commit them as they are; take the shapes from them.
 - Inputs: `src/emmykit/llm/`; `old_conversation/` (untracked, the owner's
   material — read, do not commit or edit without being asked).
 - **Next action:** the owner merges the pull request from `llm-live-check`,
-  then releases 0.8.0 (`RELEASING.md`). Mistral is untested live: say so in
-  the release notes. After that: write the stage 3 plan from the recorded
-  results.
+  then releases 0.8.0 (`RELEASING.md`). After that: write the stage 3 plan
+  from the recorded results.
 
 ## Deferred items
 
@@ -108,13 +108,18 @@ Deferred by the catalogue and policy plan (stages 0 and 1) and its reviews:
 What the providers answered in the live check (2026-12-26), for stages 3
 and 4:
 
-- Errors, as LiteLLM 1.114.2 raises them, the same for both providers: a bad
+- Errors, as LiteLLM 1.114.2 raises them for Anthropic and OpenAI: a bad
   key is `AuthenticationError` 401; an unknown model `NotFoundError` 404; too
   many output tokens `BadRequestError` 400; a prompt that is too long
   `ContextWindowExceededError` 400, whose message gives both counts; a
   timeout `Timeout` 408, without headers. Anthropic's own error type is only
   in the message, as JSON; for OpenAI, `code`, `type` and `param` are
   sometimes set.
+- **Mistral differs.** An unknown model and a prompt that is too long are both
+  a plain `BadRequestError` 400, so the class does not tell them apart; the
+  error's `type` and `code` do (`invalid_model`, 1500;
+  `invalid_request_prompt_too_long`, 3059). `max_tokens` far beyond the
+  model's limit is accepted. A bad key and a timeout are as above.
 - Rate limits, Anthropic: `anthropic-ratelimit-` + `requests`, `tokens`,
   `input-tokens` or `output-tokens` + `-limit`, `-remaining` or `-reset`,
   where `reset` is an ISO time; on successes only. Every refusal carries
@@ -123,16 +128,19 @@ and 4:
   `-requests` or `-tokens`, where `reset` is a duration such as `12ms` or
   `43.312s`; on successes and on some refusals. LiteLLM gives Anthropic's
   limits under these names too, but without `reset`.
+- Rate limits, Mistral: `x-ratelimit-` + `limit` or `remaining` +
+  `-req-minute` or `-tokens-minute`, and `x-ratelimit-tokens-query-cost`, on
+  successes only. No reset time: the names say that the window is a minute.
 - A prompt that OpenAI refuses for its length still counts against the token
   limit.
 - OpenAI's context limit covers input and output together. `gpt-6-luna` is
   listed with 1,050,000 tokens but takes at most 922,000 of input, so a
   prompt between the two passes emmykit's own check and is then refused.
-- `drop_params=True` made a model of each provider that refuses a
+- `drop_params=True` made an Anthropic and an OpenAI model that refuse a
   temperature answer.
-- Not seen: a real rate-limit error (429), anything from Mistral, and what
-  OpenAI does with `max_tokens` on a current model (its documentation says
-  that reasoning models reject it).
+- Not seen: a real rate-limit error (429), and what OpenAI does with
+  `max_tokens` on a current model (its documentation says that reasoning
+  models reject it).
 
 Found while writing the live check (2026-12-26), for stage 3:
 
