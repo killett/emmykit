@@ -294,6 +294,46 @@ def _delta_text(response: Any) -> Any:
     return next((value for value in found if value is not None), None)
 
 
+def _field(owner: Any, name: str) -> Any:
+    """Read a field of a mapping or of an object.
+
+    Args:
+        owner: The mapping or the object.
+        name: The field.
+
+    Returns:
+        Its value.
+    """
+    return owner[name] if isinstance(owner, Mapping) else getattr(owner, name)
+
+
+def _no_content(response: Any) -> str:
+    """Read an answer whose message has no ``content``.
+
+    A model that spends its whole limit on reasoning can answer like that.
+
+    Args:
+        response: A response, in dict or object form.
+
+    Returns:
+        ``""``.
+
+    Raises:
+        TypeError: There is no message.
+        ValueError: The message has content after all, which no reader found.
+    """
+    message = _field(_field(response, "choices")[0], "message")
+    if message is None or isinstance(message, (str, bytes, int, float, list, tuple)):
+        raise TypeError("message")
+    if (
+        "content" in message
+        if isinstance(message, Mapping)
+        else hasattr(message, "content")
+    ):
+        raise ValueError("content")
+    return ""
+
+
 # Where the shapes of a response keep their text, in the order they are tried.
 _READERS: tuple[tuple[str, Callable[[Any], Any]], ...] = (
     ("pydantic-like", lambda r: r.choices[0].message.content),
@@ -303,6 +343,7 @@ _READERS: tuple[tuple[str, Callable[[Any], Any]], ...] = (
     ("completion-style dict", lambda r: r["choices"][0]["text"]),
     ("completion-style object", lambda r: r.choices[0].text),
     ("delta", _delta_text),
+    ("no content", _no_content),
 )
 
 
@@ -313,11 +354,12 @@ def reply_text(response: Any) -> str:
         response: What a provider's library or server returned.
 
     Returns:
-        The reply text: ``""`` if the field holds ``None``, and the segments
-        joined if it holds a list.
+        The reply text: ``""`` if the field holds ``None`` or the message has no
+        such field, and the segments joined if it holds a list.
 
     Raises:
-        RequestRejectedError: The response has no text field in a known place.
+        RequestRejectedError: The response has no choice, or its first choice has
+            neither a message nor a text.
     """
     for shape, read in _READERS:
         try:

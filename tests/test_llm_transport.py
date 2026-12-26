@@ -142,7 +142,7 @@ def test_a_reply_does_not_show_its_text_and_has_its_own_headers() -> None:
     assert first.headers is not second.headers
 
 
-def _chat(content: object) -> dict[str, object]:
+def _chat(content: object) -> dict[str, list[object]]:
     """A dict-shaped chat completion whose first choice holds `content`."""
     return {"choices": [{"message": {"content": content}}]}
 
@@ -181,6 +181,11 @@ def _object(**choice: object) -> types.SimpleNamespace:
         ({"choices": [{"delta": {"content": None}}]}, ""),
         ({"choices": [{"delta": {"content": None, "text": "after"}}]}, "after"),
         ({"choices": [{"delta": {"content": [{"text": "seg"}]}}]}, "seg"),
+        ({"choices": [{"message": {"role": "assistant"}}]}, ""),
+        ({"choices": [{"message": {}}]}, ""),
+        (_object(message=types.SimpleNamespace(role="assistant")), ""),
+        (_object(message={"role": "assistant"}), ""),
+        ({"choices": [{"message": {"role": "assistant"}, "text": "told"}]}, "told"),
     ],
     ids=[
         "string",
@@ -201,6 +206,11 @@ def _object(**choice: object) -> types.SimpleNamespace:
         "delta-none",
         "delta-none-then-text",
         "delta-segments",
+        "message-without-content",
+        "message-empty",
+        "object-message-without-content",
+        "object-dict-message-without-content",
+        "message-without-content-then-text",
     ],
 )
 def test_reply_text_is_always_a_string(resp: object, text: str) -> None:
@@ -218,7 +228,13 @@ def test_reply_text_is_always_a_string(resp: object, text: str) -> None:
         {"choices": []},
         {"other": "private reply"},
         {"choices": [{"delta": {}}]},
-        {"choices": [{"message": {"role": "assistant"}}]},
+        {"choices": [{"finish_reason": "stop"}]},
+        {"choices": [{"message": None}]},
+        {"choices": [{"message": "private reply"}]},
+        {"choices": [{"message": ["private reply"]}]},
+        _object(message=None),
+        _object(finish_reason="stop"),
+        types.SimpleNamespace(choices=[_chat("private reply")["choices"][0]]),
         object(),
         None,
         "<html>private reply</html>",
@@ -228,7 +244,13 @@ def test_reply_text_is_always_a_string(resp: object, text: str) -> None:
         "no-choices",
         "unknown-shape",
         "delta-without-text",
-        "message-without-content",
+        "no-message-and-no-text",
+        "message-none",
+        "message-string",
+        "message-list",
+        "object-message-none",
+        "object-no-message-and-no-text",
+        "content-in-an-unknown-shape",
         "plain-object",
         "none",
         "html",

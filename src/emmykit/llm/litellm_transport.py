@@ -3,7 +3,9 @@
 One request is sent, once, and whatever goes wrong becomes one of the errors of
 :mod:`emmykit.llm.transport`. In strict mode (``Request.pin_address``) a request
 carries its host's own address, so that no variable or setting of LiteLLM can
-take it elsewhere.
+take it elsewhere. While LiteLLM's proxy switch is on it is refused: LiteLLM would
+treat that address as its proxy's, and send it the proxy's key. A redirect that the
+provider's own server answers with is accepted: LiteLLM may follow it.
 
 This is the only module that imports LiteLLM, and only when it is needed: the
 import takes seconds.
@@ -20,7 +22,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any, Final
 
-from emmykit.llm.catalogue import HostInfo, redirect_variables
+from emmykit.llm.catalogue import PROXY_SWITCH, HostInfo, redirect_variables
 from emmykit.llm.transport import (
     AccountError,
     ContextTooLongError,
@@ -44,6 +46,9 @@ HOST_ADDRESS: Final[dict[str, str]] = {
     "anthropic": "https://api.anthropic.com",
     "mistral": "https://api.mistral.ai/v1",
 }
+
+# What an explicit address does not overrule.
+_PROXY_SWITCHES: Final = frozenset({PROXY_SWITCH, "litellm.use_litellm_proxy"})
 
 # LiteLLM 1.73.6 drops max_retries for these providers, and the OpenAI library
 # then makes two retries of its own, unless the argument is allowed by name. For
@@ -169,15 +174,15 @@ class LiteLLMTransport:
                 "The model's host is not known, and only the host's own address "
                 "is allowed; nothing was sent"
             )
-        if host.id in self._addresses:
-            return {"api_base": self._addresses[host.id]}
-        found = redirects(host, os.environ) + library_redirects()
-        if found:  # names only: an address can hold a password
+        if not can_pin(host, os.environ, self._addresses):
+            # Names only: an address can hold a password.
+            found = ", ".join(_obstacles(host, os.environ, self._addresses))
             raise RequestRejectedError(
-                f"Requests for {host.id} would not go to its own address, because "
-                f"{', '.join(found)} is set; nothing was sent"
+                f"Requests for {host.id} cannot be kept at its own address "
+                f"because of {found}; nothing was sent"
             )
-        return {}
+        address = self._addresses.get(host.id)
+        return {} if address is None else {"api_base": address}
 
 
 def request_arguments(request: Request) -> dict[str, Any]:
@@ -236,6 +241,47 @@ def library_redirects() -> list[str]:
         for name in ("api_base", "use_litellm_proxy")
         if getattr(module, name, None)
     ]
+
+
+def can_pin(
+    host: HostInfo,
+    environ: Mapping[str, str],
+    addresses: Mapping[str, str] = HOST_ADDRESS,
+) -> bool:
+    """Say whether requests can be kept at a host's own address.
+
+    Args:
+        host: The host.
+        environ: Environment variables, such as ``os.environ``.
+        addresses: Host id -> the host's own address.
+
+    Returns:
+        ``True`` if nothing redirects the host, or if its address is known and
+        LiteLLM's proxy switch is off.
+    """
+    return not _obstacles(host, environ, addresses)
+
+
+def _obstacles(
+    host: HostInfo, environ: Mapping[str, str], addresses: Mapping[str, str]
+) -> list[str]:
+    """List what keeps requests from a host's own address.
+
+    Args:
+        host: The host.
+        environ: Environment variables.
+        addresses: Host id -> the host's own address.
+
+    Returns:
+        Names of variables and settings; none for a local server, whose requests
+        LiteLLM does not send.
+    """
+    if host.is_local:
+        return []
+    found = redirects(host, environ) + library_redirects()
+    if host.id in addresses:
+        return [name for name in found if name in _PROXY_SWITCHES]
+    return found
 
 
 def classify(
@@ -452,7 +498,7 @@ def _read_reply(response: Any) -> Reply:
     tokens_in = _whole(getattr(usage, "prompt_tokens", None)) or None
     tokens_out = _whole(getattr(usage, "completion_tokens", None))
     return Reply(
-        text=reply_text(response) or "",
+        text=reply_text(response),
         finish_reason=None if reason is None else str(reason),
         tokens_in=tokens_in,
         tokens_out=None if tokens_in is None else tokens_out,

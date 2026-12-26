@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import contextlib
 import itertools
 import json
 import logging
@@ -19,6 +18,7 @@ from emmykit.llm.catalogue import CatalogueEntry, HostInfo
 from emmykit.llm.litellm_transport import (
     HOST_ADDRESS,
     LiteLLMTransport,
+    can_pin,
     classify,
     library_redirects,
     redirects,
@@ -649,6 +649,17 @@ def test_an_empty_text_is_a_reply(provider: str) -> None:
 
 @pytest.mark.usefixtures("litellm")
 @pytest.mark.parametrize("provider", ["openai", "mistral"])
+def test_a_message_without_content_is_an_empty_reply(provider: str) -> None:
+    """Fails if a model that only reasoned, up to its limit, seems to have failed."""
+    answer = reply(provider, finish="length")
+    del answer.body["choices"][0]["message"]["content"]
+    with serve(answer) as server:
+        result = transport_to(server).send(make_request(provider))
+    assert (result.text, result.finish_reason, result.tokens_out) == ("", "length", 2)
+
+
+@pytest.mark.usefixtures("litellm")
+@pytest.mark.parametrize("provider", ["openai", "mistral"])
 def test_usage_that_is_not_stated_is_unknown(provider: str) -> None:
     """Fails if LiteLLM's zeros for a missing usage are reported as a count."""
     answer = reply(provider)
@@ -685,10 +696,7 @@ def redirect_everything(
         monkeypatch.setenv(how, to)
 
 
-@pytest.mark.parametrize(
-    "how",
-    ["variable", "litellm.api_base", "USE_LITELLM_PROXY", "litellm.use_litellm_proxy"],
-)
+@pytest.mark.parametrize("how", ["variable", "litellm.api_base"])
 @pytest.mark.parametrize("provider", PROVIDERS)
 def test_a_pinned_request_goes_to_the_hosts_address(
     provider: str,
@@ -697,23 +705,99 @@ def test_a_pinned_request_goes_to_the_hosts_address(
     elsewhere: Server,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Fails if a redirect takes a strict-mode request, prompt and key, elsewhere.
-
-    With its proxy switch on, LiteLLM talks to that address as if it were its
-    proxy, so Anthropic's answer is not understood; only the address is checked.
-    """
+    """Fails if a redirect takes a strict-mode request, prompt and key, elsewhere."""
     if how == "variable":
         set_address(monkeypatch, provider, elsewhere)
     else:
         redirect_everything(monkeypatch, litellm, how, elsewhere.address(provider))
     with serve(reply(provider)) as server:
-        if "use_litellm_proxy" in how.lower():
-            with contextlib.suppress(RequestRejectedError):
-                transport_to(server).send(make_request(provider))
-        else:
-            assert transport_to(server).send(make_request(provider)).text == "pong"
+        assert transport_to(server).send(make_request(provider)).text == "pong"
     assert len(server.received) == 1
     assert elsewhere.received == []
+
+
+@pytest.mark.parametrize("how", ["USE_LITELLM_PROXY", "litellm.use_litellm_proxy"])
+@pytest.mark.parametrize("provider", PROVIDERS)
+def test_the_proxy_switch_stops_a_pinned_request(
+    provider: str,
+    how: str,
+    litellm: Any,
+    elsewhere: Server,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Fails if LiteLLM may treat a provider as its proxy, and send it the proxy's key."""
+    set_address(monkeypatch, provider, elsewhere)
+    redirect_everything(monkeypatch, litellm, how, elsewhere.address(provider))
+    with (
+        serve(reply(provider)) as server,
+        pytest.raises(RequestRejectedError) as caught,
+    ):
+        transport_to(server).send(make_request(provider))
+    assert how in str(caught.value)
+    # An address the request would have overruled is not what stopped it.
+    assert "BASE" not in str(caught.value)
+    assert server.received == []
+    assert elsewhere.received == []
+
+
+@pytest.mark.usefixtures("litellm")
+def test_a_transport_goes_by_its_own_addresses(
+    elsewhere: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fails if a host is let through for an address that this transport lacks."""
+    set_address(monkeypatch, "openai", elsewhere)
+    with pytest.raises(RequestRejectedError, match="OPENAI_BASE_URL"):
+        LiteLLMTransport(addresses={}).send(make_request("openai"))
+    assert elsewhere.received == []
+
+
+SWITCH = "USE_LITELLM_PROXY"
+OWN = {"openai": "http://own"}
+
+
+@pytest.mark.parametrize(
+    ("host", "environ", "settings", "addresses", "expected"),
+    [
+        ("openai", {}, {}, OWN, True),
+        ("openai", {"OPENAI_BASE_URL": "http://x"}, {}, OWN, True),
+        ("openai", {}, {"api_base": "http://x"}, OWN, True),
+        ("openai", {SWITCH: "True"}, {}, OWN, False),
+        ("openai", {SWITCH: "false"}, {}, OWN, True),
+        ("openai", {}, {"use_litellm_proxy": True}, OWN, False),
+        ("openai", {"OPENAI_BASE_URL": "http://x"}, {}, {}, False),
+        ("google", {}, {}, OWN, True),
+        ("google", {"GEMINI_API_BASE": "http://x"}, {}, OWN, False),
+        ("google", {"OPENAI_BASE_URL": "http://x"}, {}, OWN, True),
+        ("google", {}, {"api_base": "http://x"}, OWN, False),
+        ("google", {SWITCH: "True"}, {}, OWN, False),
+        ("google", {}, {"use_litellm_proxy": True}, OWN, False),
+    ],
+)
+def test_can_pin(
+    host: str,
+    environ: dict[str, str],
+    settings: dict[str, Any],
+    addresses: dict[str, str],
+    expected: bool,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Fails if a redirect that an address overrules counts, or another does not."""
+    module = types.SimpleNamespace(**settings)
+    monkeypatch.setitem(sys.modules, "litellm", module)  # type: ignore[arg-type]
+    assert can_pin(make_host(host), environ, addresses) is expected
+
+
+def test_can_pin_knows_the_providers_and_local_servers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Fails if the default addresses are not used, or a local server is redirected."""
+    module = types.SimpleNamespace(api_base="http://x", use_litellm_proxy=False)
+    monkeypatch.setitem(sys.modules, "litellm", module)  # type: ignore[arg-type]
+    assert all(can_pin(make_host(provider), {}) for provider in PROVIDERS)
+    assert not can_pin(make_host("xai"), {})
+    module.use_litellm_proxy = True
+    box = HostInfo(id="local:box", name="box", is_local=True)
+    assert can_pin(box, {SWITCH: "True"})
 
 
 @pytest.mark.usefixtures("litellm")
