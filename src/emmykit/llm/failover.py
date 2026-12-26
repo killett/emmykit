@@ -165,6 +165,7 @@ def run_failover(
     sleep: Callable[[float], None] = time.sleep,
     clock: Callable[[], float] = time.monotonic,
     rng: Callable[[], float] = random.random,
+    prepare: Callable[[str], None] | None = None,
 ) -> tuple[str, Reply, tuple[Attempt, ...]]:
     """Ask one model after another until one answers.
 
@@ -175,12 +176,15 @@ def run_failover(
             time, and no further than needed.
         attempt: Makes one request to a model.
         cooldowns: What to leave alone. Failures are added to it.
-        max_candidates: Most models to ask; less than 1 counts as 1.
+        max_candidates: Most models to ask; less than 1 counts as 1. A model
+            whose host could not be reached at its last request is not counted.
         retries: Most further requests to a model after its first.
         max_wait: Longest wait before a retry, in seconds.
         sleep: Waits for some seconds.
         clock: Gives the time in seconds, to time the requests.
         rng: Gives a random number from 0 to 1, to spread the retries.
+        prepare: Called with the model before each request, retries included:
+            after any wait, and before the request is timed.
 
     Returns:
         The model that answered, its reply, and every request that was made; the
@@ -188,10 +192,12 @@ def run_failover(
 
     Raises:
         FailoverError: No model answered. Any exception of ``attempt`` that is
-            not a ``TransportError`` is passed on as it is.
+            not a ``TransportError`` is passed on as it is. So is every
+            exception of ``prepare``, a ``TransportError`` included.
     """
     attempts: list[Attempt] = []
     tried: set[str] = set()
+    counted = 0  # of those tried, how many use up a place
     cooling: list[tuple[float, str]] = []
     for model, host in candidates:
         if model in tried:
@@ -203,6 +209,8 @@ def run_failover(
         tried.add(model)
         stated: float | None = None
         for retry in itertools.count():
+            if prepare is not None:
+                prepare(model)
             made, result = _request(model, attempt, clock)
             attempts.append(made)
             if not isinstance(result, TransportError):
@@ -215,7 +223,9 @@ def run_failover(
                 _cool(cooldowns, model, host, result, stated)
                 break
             sleep(wait)
-        if len(tried) >= max_candidates:
+        if not (isinstance(result, TransientError) and result.connection):
+            counted += 1
+        if counted >= max(max_candidates, 1):
             break
     raise FailoverError(_summary(attempts, cooling), tuple(attempts)) from None
 

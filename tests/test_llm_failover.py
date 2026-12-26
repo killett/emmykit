@@ -7,7 +7,7 @@ import math
 import pickle
 import time
 import traceback
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 
 import pytest
 
@@ -109,6 +109,7 @@ class World:
         retries: int = 2,
         max_wait: float = 60.0,
         random: float = 1.0,
+        prepare: Callable[[str], None] | None = None,
     ) -> tuple[str, Reply, tuple[Attempt, ...]]:
         """Run the engine in this world.
 
@@ -118,6 +119,7 @@ class World:
             retries: Passed on.
             max_wait: Passed on.
             random: What the random number generator always gives.
+            prepare: Passed on.
 
         Returns:
             What the engine returns.
@@ -132,6 +134,7 @@ class World:
             sleep=self.sleep,
             clock=self.clock,
             rng=lambda: random,
+            prepare=prepare,
         )
 
 
@@ -391,9 +394,12 @@ def test_a_dead_host_is_not_asked_through_its_other_models() -> None:
     assert world.cooldowns.host_left("one") == 30.0 - TOOK
 
 
-def test_an_outage_reaches_the_local_model_whatever_its_rank() -> None:
-    """Fails if the models of dead hosts use up the places before a local one."""
-    remote = [(f"{host}/{n}", host) for host in ("one", "two", "three") for n in "abc"]
+@pytest.mark.parametrize(("hosts", "models"), [(3, 3), (8, 1), (8, 3)])
+def test_an_outage_reaches_the_local_model_whatever_its_rank(
+    hosts: int, models: int
+) -> None:
+    """Fails if dead hosts, or their models, use up the places before a local one."""
+    remote = [(f"h{h}/{m}", f"h{h}") for h in range(hosts) for m in range(models)]
     script: dict[str, Sequence[BaseException | str]] = {
         model: [TransientError("down", connection=True)] for model, _ in remote
     }
@@ -405,11 +411,50 @@ def test_an_outage_reaches_the_local_model_whatever_its_rank() -> None:
 
     assert model == "local:box/m"
     assert _outcomes(attempts) == [
-        ("one/a", "temporary failure"),
-        ("two/a", "temporary failure"),
-        ("three/a", "temporary failure"),
+        *((f"h{h}/0", "temporary failure") for h in range(hosts)),
         ("local:box/m", "ok"),
     ]
+
+
+@pytest.mark.parametrize(
+    ("connection", "asked"),
+    [([False, True], ["one/a", "one/a", "two/c"]), ([True, False], ["one/a", "one/a"])],
+    ids=["last", "first only"],
+)
+def test_the_last_failure_decides_whether_a_model_takes_a_place(
+    connection: list[bool], asked: list[str]
+) -> None:
+    """Fails if an earlier failure decides, or if the last one is ignored."""
+    errors = [TransientError("down", connection=lost) for lost in connection]
+    world = World({"one/a": errors, "two/c": [AccountError("bad key")]})
+
+    with pytest.raises(FailoverError):
+        world.run(A, C, ("three/d", "three"), max_candidates=1, retries=1)
+
+    assert world.asked == asked
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        RateLimitedError("slow", retry_after=3600.0),
+        AccountError("bad key"),
+        ModelUnavailableError("gone"),
+        ContextTooLongError("long"),
+        TransientError("slow", timed_out=True),
+        TransientError("500"),
+        RequestRejectedError("no"),
+    ],
+    ids=lambda error: f"{error.kind}: {error}",
+)
+def test_every_other_failure_takes_a_place(error: TransportError) -> None:
+    """Fails if a request that reached a provider does not count."""
+    world = World({"one/a": [error]})
+
+    with pytest.raises(FailoverError):
+        world.run(A, C, max_candidates=1, retries=0)
+
+    assert world.asked == ["one/a"]
 
 
 def test_a_bad_key_is_not_tried_again_on_the_next_run() -> None:
@@ -507,6 +552,74 @@ def test_limits_below_the_least_still_ask_the_first_model_once() -> None:
 
     assert _outcomes(caught.value.attempts) == [("one/a", "temporary failure")]
     assert world.slept == []
+
+
+def test_a_limit_of_zero_still_walks_past_an_unreachable_host() -> None:
+    """Fails if zero does not mean the same as one."""
+    world = World(
+        {"one/a": [TransientError("down", connection=True)], "two/c": ["pong"]}
+    )
+
+    model, _, _ = world.run(A, C, max_candidates=0, retries=0)
+
+    assert model == "two/c"
+
+
+# --- Work before a request ---
+
+
+def test_each_request_is_prepared_after_the_wait() -> None:
+    """Fails if a retry is not prepared, or if the work is done before the wait."""
+    world = World({"one/a": [TransientError("500")] * 2, "two/c": ["pong"]})
+    world.cooldowns.cool_model("one/b", 500.0)
+    prepared: list[tuple[str, int, int]] = []
+
+    def prepare(model: str) -> None:
+        prepared.append((model, len(world.asked), len(world.slept)))
+
+    world.run(A, B, C, retries=1, prepare=prepare)
+
+    # The model, and how many requests and waits there had been.
+    assert prepared == [("one/a", 0, 0), ("one/a", 1, 1), ("two/c", 2, 1)]
+
+
+def test_the_work_before_a_request_is_not_timed() -> None:
+    """Fails if a wait for the throttle counts as time of the request."""
+    world = World({"one/a": [TransientError("500"), "pong"]})
+
+    def prepare(model: str) -> None:
+        world.now += 17.0
+
+    _, _, attempts = world.run(A, prepare=prepare)
+
+    assert [attempt.seconds for attempt in attempts] == [TOOK, TOOK]
+
+
+@pytest.mark.parametrize(
+    "error",
+    [ValueError("too long"), RateLimitedError("slow", retry_after=1.0)],
+    ids=["other", "transport"],
+)
+def test_an_error_before_a_request_ends_the_run_unchanged(
+    error: Exception, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Fails if it is taken for a failure of the model, even if it looks like one."""
+    world = World({"one/a": [RequestRejectedError("no")], "one/b": ["pong"]})
+
+    def prepare(model: str) -> None:
+        if model == "one/b":
+            raise error
+
+    with pytest.raises(type(error)) as caught:
+        world.run(A, B, C, prepare=prepare)
+
+    assert caught.value is error
+    assert error.__context__ is None
+    assert world.asked == ["one/a"]
+    assert world.offered == ["one/a", "one/b"]
+    assert world.slept == []
+    assert world.cooldowns.model_left("one/b") == 0.0
+    assert "one/b" not in caplog.text
 
 
 # --- What is reported ---
