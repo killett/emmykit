@@ -32,11 +32,12 @@ They were released as 0.8.0 the same day.
   commit them as they are; take the shapes from them.
 - Inputs: `src/emmykit/llm/`; `old_conversation/` (untracked, the owner's
   material — read, do not commit or edit without being asked).
-- Plan for stage 3 (transport and client), written 2026-12-26, not started:
-  `docs/superpowers/plans/2026-12-26-llm-transport-and-client.md`, with its
-  own `.tasks.json`, on branch `llm-transport`.
-- **Next action:** the owner reviews the stage 3 plan, above all its section
-  "Changes from the approved design". Then carry it out.
+- Plan for stage 3 (transport and client), approved by the owner on
+  2026-12-26: `docs/superpowers/plans/2026-12-26-llm-transport-and-client.md`,
+  with its own `.tasks.json`, on branch `llm-transport`. The execution ledger
+  is the git-ignored
+  `.superpowers/sdd/2026-12-26-llm-transport-and-client/progress.md`.
+- **Next action:** carry out the stage 3 plan. Next: Task 0.
 
 ## Deferred items
 
@@ -216,6 +217,7 @@ Deferred by the scores plan (stage 2) and its reviews:
 
 - **`model_registry/` and the branch (owner, 2026-12-24):** "continue. 1. delete that untracked model_registry directory. 2. stay open" — the directory is deleted, and branch `llm-catalogue-and-policy` stays open, unmerged, until stage 2 (scores) is on it.
 - **Fallback coding metric and the branch (owner, 2026-12-26):** "1. Leave the rule as it is. 2. b" — coding skill stays Terminal-Bench 4.1, else DeepSWE 1.1, with no cap or mark on a DeepSWE score, knowing that on the bundled data four current Gemini 4 models inherit 1.000 from the deprecated Gemini 4 Argon and that `code_skill_then_price` then picks `google/gemini-4-hydrogen` when a Google key is set. "b" is the second integration option: push the branch and open a pull request.
+- **Stage 3 plan (owner, 2026-12-26):** "approved, and start building it that way" — the plan with its changes from the approved design (local servers called without LiteLLM; the provider's own address in strict mode; a rejected request rests a model for a minute, not the session; no retry after a timeout; the cost-map, credential and local token-count items left out), carried out with a subagent for each task and independent reviews.
 - **Scores rule (owner, 2026-12-24):** "I like your recommendations" — the whole reply, to five questions asked together. The recommendations it accepts for scoring: coding skill uses the narrower rule (Terminal-Bench 4.1, else DeepSWE 1.1), not the mean of three benchmarks; Epoch's "Mistral Small 3.1" counts for Mistral's current Small models (general skill 0.316); Epoch's "Mistral 5 Flash Preview" and "Nano Preview" do not count for the released models. General skill stays the percentile on Epoch's capability index. Report: `docs/superpowers/specs/2026-12-24-llm-scores-spike.md`.
 - **Cleared policy file (owner, 2026-12-24):** "I like your recommendations" — the whole reply, to five questions asked together. The recommendations it accepts for this file: add the name patterns a reviewer found missing (`chatglm`, `codeqwen`, `qwq`, `kimi`, `hunyuan`, `ernie`, and Yi written `yi_` or `yi `); keep an override of `true` able to clear a model whose host or lab is not on the allowlists (only the denied lists stop it), and say so in the file's header. The question "Are the four policy lists right as they stand?" carried no recommendation. The owner had the four lists in full in the same message and asked for no change; reading that as acceptance is Claude's interpretation, not the owner's words.
 

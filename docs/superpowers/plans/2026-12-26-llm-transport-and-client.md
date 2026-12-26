@@ -14,7 +14,7 @@
 
 ## Changes from the approved design
 
-For the owner to accept or reject. Each has a reason that was not known when the design was written.
+**Approved by the owner on 2026-12-26** ("approved, and start building it that way"). Each has a reason that was not known when the design was written.
 
 1. **Local servers are called with the standard library, not through LiteLLM.** The design put this in stage 5. Measured on LiteLLM 1.73.6, 1.101.0 and 1.114.2: with `HTTP_PROXY` set, a request to a server on this machine goes to the proxy, with the prompt and the key. LiteLLM also renames some served ids. A direct request has neither problem, and the offline fallback then works without LiteLLM installed.
 2. **In strict mode, requests to OpenAI, Anthropic and Mistral carry the provider's address.** Today a host is left out when a variable such as `OPENAI_BASE_URL` redirects it. All three LiteLLM versions let an explicit address win over that variable, over `litellm.api_base` and over the proxy switch, so the host can stay in use safely. It takes a list of three addresses in the code. Outside strict mode the variable still counts, because someone who sets it means it.
@@ -45,6 +45,7 @@ For the owner to accept or reject. Each has a reason that was not known when the
 - Endpoints: OpenAI, Anthropic and Mistral directly; "I want to use local llama.cpp or vLLM eventually"; "I was hoping to use more soon".
 - Live calls: "I'll run a small script." The owner makes them, on their own machine.
 - Commit identity: "we should always use the no-reply address!"
+- This plan and its changes from the design: "approved, and start building it that way" (2026-12-26). "That way" is a subagent for each task, each independently reviewed, and a review of the whole at the end.
 - Approved with the design: typed errors; LiteLLM's own retries off; `complete()` returns text, model, host, usage, cost and attempts; `send_prompt()` returns its text; cooldowns end by time.
 
 ## Review Focus

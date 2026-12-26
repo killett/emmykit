@@ -386,6 +386,13 @@ schema gains tables; an existing database keeps working.
 
 ### 5.7 Transport
 
+> **Changed on 2026-12-26, approved by the owner.** The stage 3 plan
+> (`docs/superpowers/plans/2026-12-26-llm-transport-and-client.md`, "Changes
+> from the approved design") departs from this section, 5.2, 5.4 and 5.8 in six
+> points, among them: local servers are called with the standard library, not
+> through LiteLLM, and strict mode sends to a provider's own address. Where the
+> two differ, the plan holds.
+
 A transport sends one request to one host through one library. It reports
 whether it can handle a row and whether credentials are present, counts
 tokens if it can, and completes a request.
