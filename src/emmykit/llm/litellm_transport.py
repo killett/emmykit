@@ -2,10 +2,12 @@
 
 One request is sent, once, and whatever goes wrong becomes one of the errors of
 :mod:`emmykit.llm.transport`. In strict mode (``Request.pin_address``) a request
-carries its host's own address, so that no variable or setting of LiteLLM can
-take it elsewhere. While LiteLLM's proxy switch is on it is refused: LiteLLM would
-treat that address as its proxy's, and send it the proxy's key. A redirect that the
-provider's own server answers with is accepted: LiteLLM may follow it.
+carries its host's own address and key, so that no variable or setting of LiteLLM
+can take it elsewhere or give it another provider's key. It is refused while a
+setting is on that is stronger than an address: LiteLLM's proxy switch, with which
+LiteLLM would treat that address as its proxy's, and the fallbacks and aliases that
+replace the model. A redirect that the provider's own server answers with is
+accepted: LiteLLM may follow it.
 
 This is the only module that imports LiteLLM, and only when it is needed: the
 import takes seconds.
@@ -47,8 +49,15 @@ HOST_ADDRESS: Final[dict[str, str]] = {
     "mistral": "https://api.mistral.ai/v1",
 }
 
-# What an explicit address does not overrule.
-_PROXY_SWITCHES: Final = frozenset({PROXY_SWITCH, "litellm.use_litellm_proxy"})
+# What an explicit address does not overrule: the proxy, and other models.
+_STRONGER: Final = frozenset(
+    {
+        PROXY_SWITCH,
+        "litellm.use_litellm_proxy",
+        "litellm.model_fallbacks",
+        "litellm.model_alias_map",
+    }
+)
 
 # LiteLLM 1.73.6 drops max_retries for these providers, and the OpenAI library
 # then makes two retries of its own, unless the argument is allowed by name. For
@@ -64,10 +73,20 @@ _KEY_ENDINGS: Final = ("_API_KEY", "_AUTH_TOKEN")  # of variables that hold a ke
 _BROKEN: Final = ("NetworkError", "RemoteProtocolError", "ProxyError")
 
 # What providers and LiteLLM write in a refusal, in lower case.
+_SPENT_QUOTA: Final = "exceeded your current quota"
 _ACCOUNT_WORDS: Final = (
     "insufficient_quota",
-    "exceeded your current quota",
+    _SPENT_QUOTA,
     "credit balance",
+    "billing_not_active",
+    "account is not active",
+    "billing_hard_limit_reached",
+    "billing hard limit",
+    "used all available credits",
+    "monthly spending limit",
+    "specified api usage limits",
+    "api key not valid",
+    "incorrect api key provided",
 )
 _TOO_LONG_WORDS: Final = (
     "context_length_exceeded",
@@ -75,6 +94,7 @@ _TOO_LONG_WORDS: Final = (
     "prompt is too long",
     "prompt_too_long",
     "maximum context length",
+    "maximum prompt length",
     "exceed the configured limit",
 )
 _NO_MODEL_WORDS: Final = (
@@ -82,6 +102,18 @@ _NO_MODEL_WORDS: Final = (
     "invalid model:",
     "llm provider not provided",
 )
+
+# A delay named in a refusal, such as "retry in 31.5s" or "try again in 6m0s".
+_AMOUNT: Final = (
+    r"(\d+(?:\.\d+)?)\s*"
+    r"(ms|milliseconds?|h|hours?|m|min|minutes?|s|sec|seconds?)(?![a-z])"
+)
+_NAMED_DELAY: Final = re.compile(
+    rf"(?:retry|try again)\D{{0,30}}?((?:{_AMOUNT}[\s,]*)+)"
+)
+# By how a unit begins; the first that fits counts.
+_SECONDS: Final = {"ms": 0.001, "milli": 0.001, "h": 3600.0, "m": 60.0, "s": 1.0}
+_SHORT_QUOTA: Final = re.compile(r"per[\s_-]?(?:minute|second)")
 
 
 class LiteLLMTransport:
@@ -157,14 +189,15 @@ class LiteLLMTransport:
         return _whole(count) or None
 
     def _pinned(self, host: HostInfo | None) -> dict[str, str]:
-        """Find what keeps a strict-mode request at its host's own address.
+        """Find what keeps a strict-mode request with its host.
 
         Args:
             host: The host the request is meant for.
 
         Returns:
-            The address argument; empty for a host whose address is not known
-            here, which LiteLLM then finds itself.
+            The arguments for the host's address and key. An address that is not
+            known here is left out, as is a key that is not set: LiteLLM then looks
+            for them itself.
 
         Raises:
             RequestRejectedError: The request could go elsewhere.
@@ -181,8 +214,14 @@ class LiteLLMTransport:
                 f"Requests for {host.id} cannot be kept at its own address "
                 f"because of {found}; nothing was sent"
             )
-        address = self._addresses.get(host.id)
-        return {} if address is None else {"api_base": address}
+        pinned = {}
+        if host.id in self._addresses:
+            pinned["api_base"] = self._addresses[host.id]
+        keys = (os.environ.get(name, "") for name in host.env)
+        key = next((key for key in keys if key.strip()), None)
+        if key is not None:  # LiteLLM would prefer some other keys to this one
+            pinned["api_key"] = key
+        return pinned
 
 
 def request_arguments(request: Request) -> dict[str, Any]:
@@ -192,8 +231,8 @@ def request_arguments(request: Request) -> dict[str, Any]:
         request: The request.
 
     Returns:
-        The arguments, but for the address of strict mode, which the transport
-        adds.
+        The arguments, but for the address and the key of strict mode, which the
+        transport adds.
     """
     model = request.model
     if request.row is not None:
@@ -232,13 +271,20 @@ def redirects(host: HostInfo, environ: Mapping[str, str]) -> list[str]:
 def library_redirects() -> list[str]:
     """List the settings of LiteLLM itself that send requests elsewhere.
 
+    Two of them replace the model, and with it the host.
+
     Returns:
         The names of those in force; none if LiteLLM is not imported yet.
     """
     module = sys.modules.get("litellm")
     return [
         f"litellm.{name}"
-        for name in ("api_base", "use_litellm_proxy")
+        for name in (
+            "api_base",
+            "use_litellm_proxy",
+            "model_fallbacks",
+            "model_alias_map",
+        )
         if getattr(module, name, None)
     ]
 
@@ -257,7 +303,7 @@ def can_pin(
 
     Returns:
         ``True`` if nothing redirects the host, or if its address is known and
-        LiteLLM's proxy switch is off.
+        nothing that is stronger than an address is set.
     """
     return not _obstacles(host, environ, addresses)
 
@@ -280,7 +326,7 @@ def _obstacles(
         return []
     found = redirects(host, environ) + library_redirects()
     if host.id in addresses:
-        return [name for name in found if name in _PROXY_SWITCHES]
+        return [name for name in found if name in _STRONGER]
     return found
 
 
@@ -296,7 +342,8 @@ def classify(
     has none, such as a refused connection, replaces some statuses that a server
     sent, and takes an answer it cannot read for a rate limit if the text happens
     to hold "429". So a status counts only if a server sent it, or if the
-    exception at the root of the chain has it.
+    exception at the root of the chain has it. A time-out counts only if the HTTP
+    library reports it, or the status is 408.
 
     Args:
         error: What ``completion()`` raised.
@@ -315,11 +362,18 @@ def classify(
         status = _whole(getattr(links[-1], "status_code", None))
     headers = _error_headers(error, links)
     # A text that comes with a guess can quote the reply.
-    text = _outline(links) if status is None else _message(error, answered, request)
+    answer = _answer_text(links)
+    if status is None:
+        text = _outline(links)
+    else:
+        text = _message(error, answered, answer, request)
 
     if any(_is_no_connection(link) for link in links):
         return TransientError(text, headers=headers, connection=True)
-    if _is_named(error, "Timeout") or status == 408:
+    late = answered is None and any(
+        _is_named(link, "TimeoutException") for link in links
+    )
+    if late or status == 408:
         return TransientError(text, headers=headers, timed_out=True)
     if any(_is_named(link, *_BROKEN) for link in links):
         return TransientError(text, headers=headers)
@@ -328,8 +382,8 @@ def classify(
     if status in (403, 404):
         return ModelUnavailableError(text, headers=headers)
     if status in (400, 413, 422, 429):
-        words = _words(error, links)
-        if any(phrase in words for phrase in _ACCOUNT_WORDS):
+        words = _words(error, links, answer)
+        if _is_account(status, words):
             return AccountError(text, headers=headers)
         if any(phrase in words for phrase in _TOO_LONG_WORDS):
             return ContextTooLongError(text, headers=headers)
@@ -339,6 +393,8 @@ def classify(
             return ContextTooLongError(text, headers=headers)
         if status == 429:
             delay = retry_delay(headers, now=datetime.now(UTC))
+            if delay is None:
+                delay = _named_delay(words)
             return RateLimitedError(text, headers=headers, retry_after=delay)
     if status is not None and 400 <= status < 500:
         return RequestRejectedError(text, headers=headers)
@@ -424,21 +480,76 @@ def _whole(value: Any) -> int | None:
     return None
 
 
-def _words(error: BaseException, links: Iterable[BaseException]) -> str:
+def _answer_text(links: Sequence[BaseException]) -> str:
+    """Read the refusal as the server sent it.
+
+    Args:
+        links: The chain of exceptions, which ends with the server's answer.
+
+    Returns:
+        The body; ``""`` if no server answered or the body is not at hand.
+    """
+    try:
+        text = getattr(getattr(links[-1], "response", None), "text", None)
+    except Exception:  # noqa: BLE001 - the HTTP library may not have read it
+        return ""
+    return text if isinstance(text, str) else ""
+
+
+def _words(error: BaseException, links: Iterable[BaseException], answer: str) -> str:
     """Collect what a refusal says.
 
     Args:
         error: What LiteLLM raised.
         links: Its chain; the OpenAI library's errors keep a ``code`` and a
-            ``type`` that LiteLLM may drop.
+            ``type``.
+        answer: What the server sent. LiteLLM may repeat only a part of it.
 
     Returns:
-        The message and every ``code`` and ``type``, in lower case.
+        The message, the answer and every ``code`` and ``type``, in lower case.
     """
-    parts = [str(error)]
+    parts = [str(error), answer]
     for link in links:
         parts += [str(getattr(link, "code", None)), str(getattr(link, "type", None))]
     return "\n".join(parts).lower()
+
+
+def _is_account(status: int, words: str) -> bool:
+    """Say whether a refusal is about the account.
+
+    Google words a limit per minute as OpenAI words a used-up account. A quota
+    that is per minute, or that says when to try again, is not used up.
+
+    Args:
+        status: The status.
+        words: What the refusal says, in lower case.
+
+    Returns:
+        Whether the key, the credit or the quota is the reason.
+    """
+    found = [phrase for phrase in _ACCOUNT_WORDS if phrase in words]
+    if status == 429 and found == [_SPENT_QUOTA]:
+        return _named_delay(words) is None and not _SHORT_QUOTA.search(words)
+    return bool(found)
+
+
+def _named_delay(words: str) -> float | None:
+    """Read a delay from what a refusal says.
+
+    Args:
+        words: What the refusal says, in lower case.
+
+    Returns:
+        Seconds, or ``None`` if no delay is named.
+    """
+    named = _NAMED_DELAY.search(words)
+    if named is None:
+        return None
+    return sum(
+        float(number)
+        * next(size for name, size in _SECONDS.items() if unit.startswith(name))
+        for number, unit in re.findall(_AMOUNT, named[1])
+    )
 
 
 def _error_headers(
@@ -550,13 +661,14 @@ def _outline(links: Sequence[BaseException]) -> str:
 
 
 def _message(
-    error: BaseException, answered: int | None, request: Request | None
+    error: BaseException, answered: int | None, answer: str, request: Request | None
 ) -> str:
     """Word an error's message without keys and without the prompt.
 
     Args:
         error: What LiteLLM raised.
         answered: The status a server sent, if one answered.
+        answer: What the server sent.
         request: The request that failed, if known.
 
     Returns:
@@ -564,6 +676,8 @@ def _message(
     """
     start = "" if answered is None else f"HTTP {answered}: "
     text = str(error)
+    if text.endswith(f"Error code: {answered}"):  # the OpenAI library's last resort
+        text = f"{text}: {answer}"
     for key in _keys(request):  # before the text is cut, which could split a key
         text = text.replace(key, "[key]")
     text = " ".join(text.split())
@@ -580,7 +694,8 @@ def _keys(request: Request | None) -> list[str]:
 
     Returns:
         The request's key, those of its host and of every variable named like
-        one, since LiteLLM knows more names than the catalogue; longest first.
+        one, since LiteLLM knows more names than the catalogue, and those set in
+        LiteLLM itself; longest first.
     """
     names = {name for name in os.environ if name.upper().endswith(_KEY_ENDINGS)}
     values: set[str] = set()
@@ -588,6 +703,12 @@ def _keys(request: Request | None) -> list[str]:
         names |= set(request.host.env if request.host else ())
         values.add(request.api_key or "")
     values |= {os.environ.get(name, "") for name in names}
+    settings = getattr(sys.modules.get("litellm"), "__dict__", {})
+    values |= {
+        value
+        for name, value in list(settings.items())
+        if name.endswith("_key") and isinstance(value, str)
+    }
     stripped = {value.strip() for value in values} - {""}
     return sorted(stripped, key=len, reverse=True)
 
@@ -595,10 +716,9 @@ def _keys(request: Request | None) -> list[str]:
 def _repeats_prompt(text: str, messages: Iterable[Mapping[str, str]]) -> bool:
     """Say whether an error text repeats some of the prompt.
 
-    A short message counts when the text holds all of it, as a word of its own.
-    A provider may cut a long one, so that counts when a piece of 20 characters,
-    of those that may be shown, occurs in it. Pieces start at every tenth
-    character: 29 repeated characters are always noticed.
+    A short message counts when the text holds all of it, as a word of its own. A
+    provider may cut a longer one, so that counts when 20 characters in a row, of
+    those that may be shown, occur in it.
 
     Args:
         text: The whole error text, with its white space reduced.
@@ -607,9 +727,8 @@ def _repeats_prompt(text: str, messages: Iterable[Mapping[str, str]]) -> bool:
     Returns:
         Whether it does.
     """
-    step = _PIECE // 2
-    shown = text[: _MAX_MESSAGE + 2 * _PIECE]
-    pieces = [shown[at : at + _PIECE] for at in range(0, len(shown) - _PIECE + 1, step)]
+    shown = text[: _MAX_MESSAGE + _PIECE]
+    pieces = {shown[at : at + _PIECE] for at in range(len(shown) - _PIECE + 1)}
     for message in messages:
         content = str(message.get("content") or "").strip()
         escaped = (  # as Python or JSON does
@@ -618,7 +737,7 @@ def _repeats_prompt(text: str, messages: Iterable[Mapping[str, str]]) -> bool:
             json.dumps(content, ensure_ascii=False)[1:-1],
         )
         for form in {" ".join(form.split()) for form in (content, *escaped)} - {""}:
-            if len(form) < _PIECE + step:
+            if len(form) < _PIECE:
                 if re.search(rf"(?<!\w){re.escape(form)}(?!\w)", text):
                     return True
             elif any(piece in form for piece in pieces):

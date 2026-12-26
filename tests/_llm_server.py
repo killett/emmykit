@@ -247,6 +247,35 @@ def _mistral(message: str, kind: str, code: str) -> dict[str, Any]:
     }
 
 
+def _google(status: int, message: str, name: str) -> Answer:
+    """Refuse as Google does.
+
+    Args:
+        status: HTTP status, which the body repeats.
+        message: What went wrong.
+        name: Google's name for the status.
+
+    Returns:
+        The answer.
+    """
+    body = {"error": {"code": status, "message": message, "status": name}}
+    return Answer(status, body)
+
+
+def _xai(status: int, message: str, code: str) -> Answer:
+    """Refuse as xAI does: ``error`` holds the message itself.
+
+    Args:
+        status: HTTP status.
+        message: What went wrong.
+        code: xAI's ``code``.
+
+    Returns:
+        The answer.
+    """
+    return Answer(status, {"code": code, "error": message})
+
+
 _WAIT: Final = {"retry-after": "7"}
 _REQUEST: Final = "invalid_request_error"
 
@@ -341,4 +370,63 @@ REFUSALS: Final[dict[tuple[str, str], Answer]] = {
     ("error 529", "anthropic"): Answer(
         529, _anthropic("overloaded_error", "Overloaded"), _WAIT
     ),
+    ("spending limit", "openai"): Answer(
+        400,
+        _openai(
+            "Billing hard limit has been reached",
+            _REQUEST,
+            "billing_hard_limit_reached",
+        ),
+    ),
+    ("spending limit", "anthropic"): Answer(
+        400,
+        _anthropic(
+            _REQUEST,
+            "You have reached your specified API usage limits. You will regain "
+            "access on 2027-01-01 at 00:00 UTC.",
+        ),
+    ),
+    ("spending limit", "xai"): _xai(
+        429,
+        "Your team has either used all available credits or reached its monthly "
+        "spending limit.",
+        "Some resource has been exhausted",
+    ),
+    ("inactive account", "openai"): Answer(
+        429,
+        _openai(
+            "Your account is not active, please check your billing details.",
+            "billing_not_active",
+            "billing_not_active",
+        ),
+        _WAIT,
+    ),
+    ("bad key", "google"): _google(
+        400, "API key not valid. Please pass a valid API key.", "INVALID_ARGUMENT"
+    ),
+    ("bad key", "xai"): _xai(
+        400,
+        "Incorrect API key provided: x.",
+        "Client specified an invalid argument",
+    ),
+    ("too long", "xai"): _xai(
+        400,
+        "This model's maximum prompt length is 131072 but the request contains "
+        "537812 tokens.",
+        "Client specified an invalid argument",
+    ),
+    ("bad value", "xai"): _xai(
+        400, "Invalid temperature: 9.", "Client specified an invalid argument"
+    ),
 }
+
+# Google's limit per minute, in the words OpenAI uses for a used-up account.
+GOOGLE_MINUTE_LIMIT: Final = _google(
+    429,
+    "You exceeded your current quota, please check your plan and billing details. "
+    "For more information on this error, head to: "
+    "https://ai.google.dev/gemini-api/docs/rate-limits.\n* Quota exceeded for "
+    "metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, "
+    "limit: 15\nPlease retry in 31.5s.",
+    "RESOURCE_EXHAUSTED",
+)

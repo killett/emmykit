@@ -34,7 +34,15 @@ from emmykit.llm.transport import (
     TransientError,
     TransportError,
 )
-from tests._llm_server import PROVIDERS, REFUSALS, Answer, Server, reply, serve
+from tests._llm_server import (
+    GOOGLE_MINUTE_LIMIT,
+    PROVIDERS,
+    REFUSALS,
+    Answer,
+    Server,
+    reply,
+    serve,
+)
 
 MODEL = {
     "openai": "gpt-6-luna",
@@ -65,6 +73,8 @@ EXPECTED = {
     "unknown model": ModelUnavailableError,
     "too long": ContextTooLongError,
     "bad value": RequestRejectedError,
+    "spending limit": AccountError,
+    "inactive account": AccountError,
     "rate limit": RateLimitedError,
     "error 500": TransientError,
     "error 503": TransientError,
@@ -83,6 +93,8 @@ def surroundings(monkeypatch: pytest.MonkeyPatch) -> None:
     for variable in KEY_VARIABLE.values():
         monkeypatch.setenv(variable, KEY)
     monkeypatch.setenv("LITELLM_LOCAL_MODEL_COST_MAP", "True")
+    # Newer versions fetch a list from GitHub before the first Anthropic request.
+    monkeypatch.setenv("LITELLM_LOCAL_ANTHROPIC_BETA_HEADERS", "True")
     look_up = socket.getaddrinfo
 
     def only_here(host: Any, *args: Any, **kwargs: Any) -> Any:
@@ -142,10 +154,8 @@ def make_request(name: str, /, **changes: Any) -> Request:
 
 
 def transport_to(server: Server) -> LiteLLMTransport:
-    """Build a transport that takes a server for all three providers."""
-    return LiteLLMTransport(
-        addresses={provider: server.address(provider) for provider in PROVIDERS}
-    )
+    """Build a transport that takes a server for every host."""
+    return LiteLLMTransport(addresses={host: server.address(host) for host in MODEL})
 
 
 def refusal(server: Server, provider: str, **changes: Any) -> TransportError:
@@ -287,6 +297,64 @@ def test_other_statuses(
 
 
 @pytest.mark.usefixtures("litellm")
+@pytest.mark.parametrize("provider", PROVIDERS)
+@pytest.mark.parametrize(
+    ("status", "expected"),
+    [
+        (200, RequestRejectedError),
+        (400, RequestRejectedError),
+        (401, AccountError),
+        (403, ModelUnavailableError),
+        (404, ModelUnavailableError),
+        (429, RateLimitedError),
+        (500, TransientError),
+        (504, TransientError),
+    ],
+)
+def test_a_timeout_guessed_from_the_text_is_not_believed(
+    provider: str, status: int, expected: type[TransportError]
+) -> None:
+    """Fails if words such as "timed out" overrule the status that the server sent."""
+    body = _message("Request timed out. The read operation timed out")
+    with serve(Answer(status, body, {"retry-after": "7"})) as server:
+        error = refusal(server, provider)
+    assert type(error) is expected
+    if isinstance(error, TransientError):
+        assert (error.connection, error.timed_out) == (False, False)
+    if isinstance(error, RateLimitedError):
+        assert error.retry_after == 7.0
+
+
+@pytest.mark.usefixtures("litellm")
+@pytest.mark.parametrize("provider", PROVIDERS)
+def test_a_timeout_that_the_server_reports(provider: str) -> None:
+    """Fails if status 408 is not a time-out, or is sent again."""
+    with serve(Answer(408, _message("too slow"))) as server:
+        error = refusal(server, provider)
+    assert isinstance(error, TransientError)
+    assert (error.connection, error.timed_out) == (False, True)
+    assert len(server.received) == 1
+
+
+@pytest.mark.usefixtures("litellm")
+def test_googles_limit_per_minute_passes() -> None:
+    """Fails if a limit that passes in seconds counts as a used-up account."""
+    with serve(GOOGLE_MINUTE_LIMIT) as server:
+        error = refusal(server, "google")
+    assert isinstance(error, RateLimitedError)
+    assert error.retry_after == 31.5
+    assert len(server.received) == 1
+
+
+@pytest.mark.usefixtures("litellm")
+def test_a_refusal_that_litellm_does_not_repeat_is_shown() -> None:
+    """Fails if a message is "Error code: 400", as 1.73.6 words xAI's refusals."""
+    with serve(REFUSALS["bad value", "xai"]) as server:
+        error = refusal(server, "xai")
+    assert "Invalid temperature: 9." in str(error)
+
+
+@pytest.mark.usefixtures("litellm")
 def test_xai_is_sent_one_request() -> None:
     """Fails if LiteLLM 1.73.6 drops max_retries for xAI and sends three."""
     answer = Answer(500, {"error": {"message": "no"}})
@@ -352,6 +420,15 @@ ACCOUNT_WORDS = [
     "insufficient_quota",
     "exceeded your current quota",
     "credit balance",
+    "billing_not_active",
+    "account is not active",
+    "billing_hard_limit_reached",
+    "billing hard limit",
+    "used all available credits",
+    "monthly spending limit",
+    "specified API usage limits",
+    "API key not valid",
+    "Incorrect API key provided",
 ]
 TOO_LONG_WORDS = [
     "context_length_exceeded",
@@ -359,6 +436,7 @@ TOO_LONG_WORDS = [
     "prompt is too long",
     "prompt_too_long",
     "maximum context length",
+    "maximum prompt length",
     "exceed the configured limit",
 ]
 NO_MODEL_WORDS = ["invalid_model", "Invalid model:", "LLM Provider NOT provided"]
@@ -444,10 +522,77 @@ def test_a_bare_500_is_an_unreadable_answer() -> None:
     assert type(classify(Refused(503))) is TransientError
 
 
-def test_a_guessed_timeout_does_not_quote_the_answer() -> None:
-    """Fails if the text is passed on when LiteLLM read "timed out" in an answer."""
+def test_a_timeout_needs_one_of_the_http_library() -> None:
+    """Fails if the class Timeout alone counts, or a real time-out is missed."""
     guess = type("Timeout", (Refused,), {})(408, "Request timed out, said the reply")
-    assert "the reply" not in str(classify(linked(guess, KeyError("x"))))
+    guessed = classify(linked(guess, KeyError("x")))
+    assert type(guessed) is RequestRejectedError
+    assert "the reply" not in str(guessed)
+    late = type("ReadTimeout", (type("TimeoutException", (Exception,), {}),), {})()
+    real = classify(linked(Refused(500), late, TimeoutError("timed out")))
+    assert isinstance(real, TransientError)
+    assert (real.connection, real.timed_out) == (False, True)
+    # The status came, and only the text after it was late.
+    answer = type("HTTPStatusError", (Exception,), {})()
+    answer.response = types.SimpleNamespace(status_code=401, headers={})
+    assert type(classify(linked(Refused(500), late, answer))) is AccountError
+
+
+QUOTA = "You exceeded your current quota, please check your plan. "
+
+
+@pytest.mark.parametrize(
+    ("text", "delay"),
+    [
+        (QUOTA + "Please retry in 31.5s.", 31.5),
+        (QUOTA + "Please try again in 6m0s.", 360.0),
+        (QUOTA + "Please try again in 120ms.", 0.12),
+        (QUOTA + "Please try again in 250 milliseconds.", 0.25),
+        (QUOTA + "Please try again in 2 min.", 120.0),
+        (QUOTA + "Try again in 1 hour 2 minutes.", 3720.0),
+        (QUOTA + "Retry after 20 seconds", 20.0),
+        (QUOTA + '{"retryDelay": "31s"}', 31.0),
+        (QUOTA + "GenerateRequestsPerMinutePerProjectPerModel", None),
+        (QUOTA + "Limit: 3 requests per second", None),
+        (QUOTA + "tokens_per_minute", None),
+        ("Rate limit reached. Please try again in 1.5s.", 1.5),
+        ("Rate limit reached. Try again in 2 months, or in May.", None),
+    ],
+)
+def test_a_quota_that_comes_back_is_a_rate_limit(
+    text: str, delay: float | None
+) -> None:
+    """Fails if a delay in the text is missed or misread, or the host is rested."""
+    error = classify(Refused(429, text))
+    assert isinstance(error, RateLimitedError)
+    assert error.retry_after == delay
+
+
+def test_a_stated_header_is_preferred_to_the_text() -> None:
+    """Fails if the delay in the text replaces the one in a header."""
+    headers = {"retry-after": "7"}
+    error = classify(
+        Refused(429, QUOTA + "Retry in 31.5s.", litellm_response_headers=headers)
+    )
+    assert isinstance(error, RateLimitedError)
+    assert error.retry_after == 7.0
+
+
+@pytest.mark.parametrize(
+    ("status", "text", "attributes"),
+    [
+        (429, QUOTA, {}),
+        (429, QUOTA + "More: https://example.org/docs/60s-limits", {}),
+        (400, QUOTA + "Please retry in 31.5s.", {}),
+        (429, QUOTA, {"litellm_response_headers": {"retry-after": "7"}}),
+        (429, QUOTA + "Please retry in 31.5s.", {"code": "insufficient_quota"}),
+    ],
+)
+def test_a_used_up_quota_stays_an_account_error(
+    status: int, text: str, attributes: dict[str, Any]
+) -> None:
+    """Fails if a header, or a delay beside OpenAI's own code, hides a used-up account."""
+    assert type(classify(Refused(status, text, **attributes))) is AccountError
 
 
 def test_nothing_before_an_answer_counts() -> None:
@@ -543,6 +688,14 @@ def test_a_key_that_cannot_be_sent(
     assert server.received == []
 
 
+def test_keys_set_in_litellm_are_hidden(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fails if a key that a program gave to LiteLLM itself is shown."""
+    module = types.SimpleNamespace(api_key="the-general-key", groq_key="the-groq-key")
+    monkeypatch.setitem(sys.modules, "litellm", module)  # type: ignore[arg-type]
+    error = classify(Refused(401, "Bad: the-general-key, the-groq-key"))
+    assert str(error) == "Bad: [key], [key]"
+
+
 @pytest.mark.parametrize(
     "prompt",
     [
@@ -567,6 +720,15 @@ def test_a_repeated_prompt_is_recognised(prompt: str) -> None:
         message = str(classify(Refused(422, f"Bad input: {echo}"), request))
         assert "Bad input" not in message
         assert "repeats the prompt" in message
+
+
+@pytest.mark.parametrize("offset", range(12))
+def test_both_ends_of_a_prompt_are_recognised(offset: int) -> None:
+    """Fails if an echo cut to 24 characters a side is missed at some offset."""
+    prompt = "Which of the moorings lost its anchor during the storm of last May?"
+    request = make_request("openai", messages=({"role": "user", "content": prompt},))
+    echo = f"{'.' * offset} input_value='{prompt[:24]}...{prompt[-24:]}'"
+    assert "moorings" not in str(classify(Refused(422, echo), request))
 
 
 def test_a_short_prompt_does_not_hide_the_reason() -> None:
@@ -692,8 +854,24 @@ def redirect_everything(
         monkeypatch.setenv(how, "True")
         monkeypatch.setenv("LITELLM_PROXY_API_BASE", to)
         monkeypatch.setenv("LITELLM_PROXY_API_KEY", KEY)
+    elif how in ("litellm.model_fallbacks", "litellm.model_alias_map"):
+        monkeypatch.setenv("GROQ_API_BASE", to)
+        monkeypatch.setenv("GROQ_API_KEY", KEY)
+        other = "groq/llama-3.3-70b-versatile"
+        prefixes = {"google": "gemini"}
+        aliases = {f"{prefixes.get(h, h)}/{model}": other for h, model in MODEL.items()}
+        value = [other] if how == "litellm.model_fallbacks" else aliases
+        monkeypatch.setattr(litellm, how.removeprefix("litellm."), value)
     else:
         monkeypatch.setenv(how, to)
+
+
+STRONGER = [
+    "USE_LITELLM_PROXY",
+    "litellm.use_litellm_proxy",
+    "litellm.model_fallbacks",
+    "litellm.model_alias_map",
+]
 
 
 @pytest.mark.parametrize("how", ["variable", "litellm.api_base"])
@@ -716,20 +894,20 @@ def test_a_pinned_request_goes_to_the_hosts_address(
     assert elsewhere.received == []
 
 
-@pytest.mark.parametrize("how", ["USE_LITELLM_PROXY", "litellm.use_litellm_proxy"])
+@pytest.mark.parametrize("how", STRONGER)
 @pytest.mark.parametrize("provider", PROVIDERS)
-def test_the_proxy_switch_stops_a_pinned_request(
+def test_what_is_stronger_than_an_address_stops_a_pinned_request(
     provider: str,
     how: str,
     litellm: Any,
     elsewhere: Server,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Fails if LiteLLM may treat a provider as its proxy, and send it the proxy's key."""
+    """Fails if LiteLLM may send a pinned request as its proxy's, or to another model."""
     set_address(monkeypatch, provider, elsewhere)
     redirect_everything(monkeypatch, litellm, how, elsewhere.address(provider))
     with (
-        serve(reply(provider)) as server,
+        serve(REFUSALS["error 500", provider]) as server,  # so that a fallback is used
         pytest.raises(RequestRejectedError) as caught,
     ):
         transport_to(server).send(make_request(provider))
@@ -738,6 +916,59 @@ def test_the_proxy_switch_stops_a_pinned_request(
     assert "BASE" not in str(caught.value)
     assert server.received == []
     assert elsewhere.received == []
+
+
+def sent_key(server: Server) -> str:
+    """Read the key of the only request a server got."""
+    (request,) = server.received
+    bearer = request.headers.get("authorization", "").removeprefix("Bearer ")
+    return request.headers.get("x-api-key") or bearer
+
+
+@pytest.mark.parametrize("provider", PROVIDERS)
+def test_a_pinned_request_carries_its_hosts_key(
+    provider: str, litellm: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fails if LiteLLM picks another provider's key for the address, as it prefers to."""
+    monkeypatch.setenv("MISTRAL_AZURE_API_KEY", "the-azure-key")
+    monkeypatch.setattr(litellm, "api_key", "the-programs-key")
+    with serve(reply(provider)) as server:
+        transport_to(server).send(make_request(provider))
+    assert sent_key(server) == KEY
+
+
+@pytest.mark.parametrize(
+    ("pinned", "environ", "expected"),
+    [
+        (True, {"FIRST": "one", "SECOND": "two"}, "one"),
+        (True, {"FIRST": " ", "SECOND": "two", "THIRD": "three"}, "two"),
+        (True, {}, None),
+        (False, {"FIRST": "one"}, None),
+    ],
+)
+def test_the_key_is_the_hosts_first(
+    pinned: bool,
+    environ: dict[str, str],
+    expected: str | None,
+    litellm: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Fails if a blank or a later variable is taken, or a key goes without a pin."""
+    for name, value in environ.items():
+        monkeypatch.setenv(name, value)
+    calls: list[dict[str, Any]] = []
+
+    def completion(**arguments: Any) -> Any:
+        calls.append(arguments)
+        raise Refused(400)
+
+    monkeypatch.setattr(litellm, "completion", completion)
+    host = HostInfo(id="openai", name="OpenAI", env=("FIRST", "SECOND", "THIRD"))
+    with pytest.raises(RequestRejectedError):
+        LiteLLMTransport().send(make_request("openai", host=host, pin_address=pinned))
+    assert len(calls) == 1
+    assert calls[0].get("api_key", None) == expected
+    assert ("api_key" in calls[0]) == (expected is not None)
 
 
 @pytest.mark.usefixtures("litellm")
@@ -771,6 +1002,11 @@ OWN = {"openai": "http://own"}
         ("google", {}, {"api_base": "http://x"}, OWN, False),
         ("google", {SWITCH: "True"}, {}, OWN, False),
         ("google", {}, {"use_litellm_proxy": True}, OWN, False),
+        ("openai", {}, {"model_fallbacks": ["groq/x"]}, OWN, False),
+        ("openai", {}, {"model_alias_map": {"a": "groq/x"}}, OWN, False),
+        ("openai", {}, {"model_fallbacks": None, "model_alias_map": {}}, OWN, True),
+        ("google", {}, {"model_fallbacks": ["groq/x"]}, OWN, False),
+        ("google", {}, {"model_alias_map": {"a": "groq/x"}}, OWN, False),
     ],
 )
 def test_can_pin(
@@ -836,12 +1072,7 @@ def test_host_addresses() -> None:
 
 @pytest.mark.parametrize(
     "how",
-    [
-        "GEMINI_API_BASE",
-        "litellm.api_base",
-        "USE_LITELLM_PROXY",
-        "litellm.use_litellm_proxy",
-    ],
+    ["GEMINI_API_BASE", "litellm.api_base", *STRONGER],
 )
 def test_a_redirected_host_without_an_address_is_refused(
     how: str,
@@ -908,6 +1139,12 @@ def test_library_redirects(monkeypatch: pytest.MonkeyPatch) -> None:
     assert library_redirects() == ["litellm.api_base"]
     module.use_litellm_proxy = True
     assert library_redirects() == ["litellm.api_base", "litellm.use_litellm_proxy"]
+    module.model_fallbacks = ["groq/x"]
+    module.model_alias_map = {"a": "groq/x"}
+    assert library_redirects()[2:] == [
+        "litellm.model_fallbacks",
+        "litellm.model_alias_map",
+    ]
 
 
 def test_library_redirects_does_not_import(monkeypatch: pytest.MonkeyPatch) -> None:
