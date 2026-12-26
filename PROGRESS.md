@@ -250,8 +250,12 @@ Deferred by the scores plan (stage 2) and its reviews:
     1.101.0. That protects pip installs only: a conda or pixi environment,
     such as this one with 1.73.6, still gets the old behaviour.
   - An explicit `api_base` wins over `OPENAI_BASE_URL`,
-    `ANTHROPIC_BASE_URL`, `MISTRAL_API_BASE`, `litellm.api_base` and
-    `USE_LITELLM_PROXY`, in 1.73.6, 1.101.0 and 1.114.2.
+    `ANTHROPIC_BASE_URL`, `MISTRAL_API_BASE` and `litellm.api_base`, in
+    1.73.6, 1.101.0 and 1.114.2. With `USE_LITELLM_PROXY` on, only the
+    address does: the request still has the proxy's format and its
+    `LITELLM_PROXY_API_KEY`, so strict mode refuses.
+  - LiteLLM 1.101.0 and 1.114.2 follow a redirect (307) that a provider's own
+    server answers with. Accepted: that server is the cleared host.
   - A host that cannot be reached is an `InternalServerError` 500 in all three;
     only the exception's chain of causes shows a `ConnectionError`.
   - Mistral's error `type` and `code` are set by 1.114.2 but not by 1.101.0;
