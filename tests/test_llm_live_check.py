@@ -253,15 +253,16 @@ def test_the_cost_shown_covers_the_long_prompt(
 ) -> None:
     """Fails if the owner is asked to agree to less than it can cost.
 
-    220,000 words cost $0.055 on gpt-5-mini ($0.25 per million) and $0.22 on
-    Haiku ($1 per million), so $0.275 more than without them.
+    A word is two tokens: a real run counted 2,200,057 for 1,100,000 words.
+    So 220,000 words cost $0.11 on gpt-5-mini ($0.25 per million) and $0.44 on
+    Haiku ($1 per million), $0.55 more than without them.
     """
     _run("n")
     without = capsys.readouterr().out
     _run("n", "--long-prompt")
     with_it = capsys.readouterr().out
     cost = [float(text.split("$")[1].split()[0]) for text in (without, with_it)]
-    assert cost[1] - cost[0] == pytest.approx(0.28, abs=0.03)
+    assert cost[1] - cost[0] == pytest.approx(0.55, abs=0.03)
 
 
 def test_a_failing_library_call_is_reported_and_the_rest_still_runs(

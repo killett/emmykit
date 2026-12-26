@@ -22,18 +22,18 @@ They are not released: the version is still 0.7.0.
 - Later stages (3 transport and client, 4 limiter, 5 optional extras) each
   get their own plan. Stages 3 and 4 are written against what the live check
   records.
-- Live check: `scripts/llm_live_check.py`, on branch `llm-live-check`. The
-  owner runs it on their own machine; it writes `llm_live_fixtures.json`,
-  which holds no key, prompt or reply.
+- Live check: `scripts/llm_live_check.py`. The owner ran it on their own
+  machine on 2026-12-26 with an Anthropic key (LiteLLM 1.114.2, Python
+  3.14): both Claude Haiku models answered through `LLMs`. The results are in
+  the untracked `llm_live_fixtures.json`. It holds no key, id, prompt or
+  reply, but it does show the account's rate limits, so do not commit it as
+  it is; take the shapes from it.
 - Inputs: `src/emmykit/llm/`; `old_conversation/` (untracked, the owner's
   material — read, do not commit or edit without being asked).
-- **Next action:** the owner runs the live check again and hands back
-  `llm_live_fixtures.json`. The first run (2026-12-26) tried Anthropic only,
-  and its key was refused because it was not scoped to one workspace. The
-  owner has no OpenAI account, so OpenAI stays untested live: what is known
-  about it comes from its documentation and from offline tests. Then:
-  release 0.8.0 (`RELEASING.md`), and write the stage 3 plan from the
-  recorded results.
+- **Next action:** the owner merges the pull request from `llm-live-check`,
+  then releases 0.8.0 (`RELEASING.md`). OpenAI and Mistral are untested live
+  (the owner has no OpenAI account): say so in the release notes. After that:
+  write the stage 3 plan from the recorded results.
 
 ## Deferred items
 
@@ -103,6 +103,23 @@ Deferred by the catalogue and policy plan (stages 0 and 1) and its reviews:
   the separator folding in `load_policy`'s lab-in-both-lists check; skipping
   a host id that contains `/` in `parse_catalogue_file`; `LocalEndpoint`
   logs a `user:password@` base URL at DEBUG and is not hashable.
+
+What Anthropic answered in the live check (2026-12-26), for stages 3 and 4:
+
+- Errors, as LiteLLM 1.114.2 raises them: a bad key is `AuthenticationError`
+  401; an unknown model `NotFoundError` 404; too many output tokens
+  `BadRequestError` 400; a prompt that is too long
+  `ContextWindowExceededError` 400, whose message gives both counts; a
+  timeout `Timeout` 408, without headers. The provider's own error type is
+  only in the message, as JSON.
+- Every refusal carries `x-should-retry: false`.
+- A success carries `anthropic-ratelimit-{requests,tokens,input-tokens,`
+  `output-tokens}-{limit,remaining,reset}`; `reset` is an ISO time. LiteLLM
+  adds `x-ratelimit-{limit,remaining}-{requests,tokens}` with the same
+  numbers. Refusals carry none of them.
+- `drop_params=True` made a model that refuses a temperature answer.
+- Not seen: a real rate-limit error (429), and anything from OpenAI or
+  Mistral.
 
 Found while writing the live check (2026-12-26), for stage 3:
 

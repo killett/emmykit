@@ -42,6 +42,7 @@ from emmykit.llm.catalogue import CatalogueEntry
 HOSTS: Final = ("openai", "anthropic", "mistral")
 DEFAULT_OUT: Final = "llm_live_fixtures.json"
 PROMPT: Final = "ping"
+TOKENS_PER_WORD: Final = 2  # as Anthropic counted it in a real run
 SYSTEM: Final = "Answer with one word."
 BAD_KEY: Final = "live-check-not-a-key"
 MAX_TOKENS: Final = 1024  # room for a model that reasons before it answers
@@ -191,7 +192,7 @@ def choose_cases(
 def most_it_can_cost(cases: Iterable[Case]) -> float:
     """Return the cost in USD if every request is answered at full length."""
     return sum(
-        (100 + case.words) * (case.row.price_input or 0)
+        (100 + TOKENS_PER_WORD * case.words) * (case.row.price_input or 0)
         + case.max_tokens * (case.row.price_output or 0)
         for case in cases
     )
