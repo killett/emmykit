@@ -32,9 +32,11 @@ They were released as 0.8.0 the same day.
   commit them as they are; take the shapes from them.
 - Inputs: `src/emmykit/llm/`; `old_conversation/` (untracked, the owner's
   material — read, do not commit or edit without being asked).
-- **Next action:** write the plan for stage 3 (transport and client: design
-  sections 5.7 and 5.8) from the results of the live check, on branch
-  `llm-transport`. Nothing in it is started.
+- Plan for stage 3 (transport and client), written 2026-12-26, not started:
+  `docs/superpowers/plans/2026-12-26-llm-transport-and-client.md`, with its
+  own `.tasks.json`, on branch `llm-transport`.
+- **Next action:** the owner reviews the stage 3 plan, above all its section
+  "Changes from the approved design". Then carry it out.
 
 ## Deferred items
 
@@ -50,9 +52,10 @@ They were released as 0.8.0 the same day.
   fails instead of skipping when litellm is not installed.
 
 - The LiteLLM send path honours proxy environment variables, so a local
-  endpoint's key and prompts can pass through a proxy unless `NO_PROXY`
-  covers the host. The fix belongs to the stage 3 transport work. (Local
-  *discovery* already bypasses proxies.)
+  endpoint's key and prompts pass through a proxy unless `NO_PROXY` covers
+  the host: measured on 2026-12-26 with LiteLLM 1.73.6, 1.101.0 and 1.114.2.
+  Task 3 of the stage 3 plan fixes it. (Local *discovery* already bypasses
+  proxies.)
 - LiteLLM also honours provider base-URL variables such as
   `OPENAI_BASE_URL`, because remote models are given no `api_base`. Strict
   mode now refuses a host that one of them (or `litellm.api_base`)
@@ -244,6 +247,13 @@ Deferred by the scores plan (stage 2) and its reviews:
     (1.99.4 and 1.100.5 are patched too). So the `llm` extra requires
     1.101.0. That protects pip installs only: a conda or pixi environment,
     such as this one with 1.73.6, still gets the old behaviour.
+  - An explicit `api_base` wins over `OPENAI_BASE_URL`,
+    `ANTHROPIC_BASE_URL`, `MISTRAL_API_BASE`, `litellm.api_base` and
+    `USE_LITELLM_PROXY`, in 1.73.6, 1.101.0 and 1.114.2.
+  - A host that cannot be reached is an `InternalServerError` 500 in all three;
+    only the exception's chain of causes shows a `ConnectionError`.
+  - Mistral's error `type` and `code` are set by 1.114.2 but not by 1.101.0;
+    the message has the same information in both.
   - The headers of an error are in `error.litellm_response_headers` in both;
     `error.response.headers` is empty in 1.73.6.
 - The owner's old `model_registry/` directory (a script, its March 2026
