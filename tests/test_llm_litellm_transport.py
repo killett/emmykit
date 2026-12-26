@@ -95,6 +95,7 @@ def surroundings(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in list(os.environ):
         if name.upper().endswith(("_PROXY", "BASE_URL", "API_BASE")):
             monkeypatch.delenv(name)
+    monkeypatch.delenv("OPENAI_CUSTOM_HEADERS", raising=False)
     for variable in KEY_VARIABLE.values():
         monkeypatch.setenv(variable, KEY)
     monkeypatch.setenv("LITELLM_LOCAL_MODEL_COST_MAP", "True")
@@ -890,6 +891,9 @@ def set_address(monkeypatch: pytest.MonkeyPatch, provider: str, to: Server) -> N
         monkeypatch.setenv(variable, to.address(provider))
 
 
+FOREIGN = "Bearer another-services-token"
+
+
 def redirect_everything(
     monkeypatch: pytest.MonkeyPatch, litellm: Any, how: str, to: str
 ) -> None:
@@ -912,6 +916,16 @@ def redirect_everything(
         aliases = {f"{prefixes.get(h, h)}/{model}": other for h, model in MODEL.items()}
         value = [other] if how == "litellm.model_fallbacks" else aliases
         monkeypatch.setattr(litellm, how.removeprefix("litellm."), value)
+    elif how == "litellm.headers":
+        monkeypatch.setattr(litellm, "headers", {"Authorization": FOREIGN})
+    elif how == "litellm.proxy_auth":
+        handler = types.SimpleNamespace(
+            get_auth_headers=lambda: {"Authorization": FOREIGN}
+        )
+        # LiteLLM 1.73.6 has no such setting.
+        monkeypatch.setattr(litellm, "proxy_auth", handler, raising=False)
+    elif how == "OPENAI_CUSTOM_HEADERS":
+        monkeypatch.setenv(how, f"Authorization: {FOREIGN}")
     else:
         monkeypatch.setenv(how, to)
 
@@ -921,6 +935,9 @@ STRONGER = [
     "litellm.use_litellm_proxy",
     "litellm.model_fallbacks",
     "litellm.model_alias_map",
+    "litellm.headers",
+    "litellm.proxy_auth",
+    "OPENAI_CUSTOM_HEADERS",
 ]
 
 
@@ -940,7 +957,7 @@ def test_a_pinned_request_goes_to_the_hosts_address(
         redirect_everything(monkeypatch, litellm, how, elsewhere.address(provider))
     with serve(reply(provider)) as server:
         assert transport_to(server).send(make_request(provider)).text == "pong"
-    assert len(server.received) == 1
+    assert_only_key(server, provider)
     assert elsewhere.received == []
 
 
@@ -953,7 +970,7 @@ def test_what_is_stronger_than_an_address_stops_a_pinned_request(
     elsewhere: Server,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Fails if LiteLLM may send a pinned request as its proxy's, or to another model."""
+    """Fails if a pinned request goes as a proxy's, to another model, or with a token."""
     set_address(monkeypatch, provider, elsewhere)
     redirect_everything(monkeypatch, litellm, how, elsewhere.address(provider))
     with (
@@ -964,15 +981,34 @@ def test_what_is_stronger_than_an_address_stops_a_pinned_request(
     assert how in str(caught.value)
     # An address the request would have overruled is not what stopped it.
     assert "BASE" not in str(caught.value)
+    assert FOREIGN not in str(caught.value)
     assert server.received == []
     assert elsewhere.received == []
 
 
-def sent_key(server: Server) -> str:
-    """Read the key of the only request a server got."""
+# Request headers that can carry a credential.
+CREDENTIAL_HEADERS = (
+    "authorization",
+    "proxy-authorization",
+    "x-api-key",
+    "api-key",
+    "x-goog-api-key",
+    "cookie",
+)
+
+
+def assert_only_key(server: Server, provider: str) -> None:
+    """Check that a server's only request carries the host's key and nothing else."""
     (request,) = server.received
-    bearer = request.headers.get("authorization", "").removeprefix("Bearer ")
-    return request.headers.get("x-api-key") or bearer
+    sent = {
+        name: value
+        for name, value in request.headers.items()
+        if name in CREDENTIAL_HEADERS
+    }
+    if provider == "anthropic":
+        assert sent == {"x-api-key": KEY}
+    else:
+        assert sent == {"authorization": f"Bearer {KEY}"}
 
 
 @pytest.mark.parametrize("provider", PROVIDERS)
@@ -984,7 +1020,7 @@ def test_a_pinned_request_carries_its_hosts_key(
     monkeypatch.setattr(litellm, "api_key", "the-programs-key")
     with serve(reply(provider)) as server:
         transport_to(server).send(make_request(provider))
-    assert sent_key(server) == KEY
+    assert_only_key(server, provider)
 
 
 @pytest.mark.parametrize(
@@ -1056,6 +1092,7 @@ def test_a_transport_goes_by_its_own_addresses(
 
 
 SWITCH = "USE_LITELLM_PROXY"
+CUSTOM = "OPENAI_CUSTOM_HEADERS"
 OWN = {"openai": "http://own"}
 
 
@@ -1080,6 +1117,15 @@ OWN = {"openai": "http://own"}
         ("openai", {}, {"model_fallbacks": None, "model_alias_map": {}}, OWN, True),
         ("google", {}, {"model_fallbacks": ["groq/x"]}, OWN, False),
         ("google", {}, {"model_alias_map": {"a": "groq/x"}}, OWN, False),
+        ("openai", {}, {"headers": {"Helicone-Auth": "x"}}, OWN, False),
+        ("openai", {}, {"proxy_auth": object()}, OWN, False),
+        ("openai", {CUSTOM: "X-Any: x"}, {}, OWN, False),
+        ("openai", {}, {"headers": None, "proxy_auth": None}, OWN, True),
+        ("openai", {CUSTOM: " "}, {}, OWN, True),
+        ("google", {}, {"headers": {"Helicone-Auth": "x"}}, OWN, False),
+        ("google", {}, {"proxy_auth": object()}, OWN, False),
+        ("google", {CUSTOM: "X-Any: x"}, {}, OWN, False),
+        ("google", {CUSTOM: "X-Any: x"}, {}, {}, False),
     ],
 )
 def test_can_pin(
@@ -1106,7 +1152,8 @@ def test_can_pin_knows_the_providers_and_local_servers(
     assert not can_pin(make_host("xai"), {})
     module.use_litellm_proxy = True
     box = HostInfo(id="local:box", name="box", is_local=True)
-    assert can_pin(box, {SWITCH: "True"})
+    module.headers = {"Helicone-Auth": "x"}
+    assert can_pin(box, {SWITCH: "True", CUSTOM: "X-Any: x"})
 
 
 @pytest.mark.usefixtures("litellm")
@@ -1196,11 +1243,26 @@ def test_an_unpinned_request_carries_no_address(
     assert len(elsewhere.received) == 1
 
 
+@pytest.mark.parametrize("how", ["litellm.headers", "OPENAI_CUSTOM_HEADERS"])
+def test_an_unpinned_request_is_sent_with_the_headers_set(
+    how: str, litellm: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fails if a gateway's headers stop a request that is not pinned, or are lost."""
+    redirect_everything(monkeypatch, litellm, how, "")
+    with serve(reply("openai")) as server:
+        set_address(monkeypatch, "openai", server)
+        LiteLLMTransport().send(make_request("openai", pin_address=False))
+    (request,) = server.received
+    assert request.headers["authorization"] == FOREIGN
+
+
 def test_redirects_reads_the_prefix_too() -> None:
     """Fails if Gemini's variable, named after LiteLLM's prefix, is not counted."""
     google = make_host("google")
     assert redirects(google, {"GEMINI_API_BASE": "http://x"}) == ["GEMINI_API_BASE"]
     assert redirects(google, {"OPENAI_BASE_URL": "http://x"}) == []
+    # Headers are no address: the command line would call the host redirected.
+    assert redirects(make_host("openai"), {CUSTOM: "X-Any: x"}) == []
 
 
 def test_library_redirects(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1218,6 +1280,9 @@ def test_library_redirects(monkeypatch: pytest.MonkeyPatch) -> None:
         "litellm.model_fallbacks",
         "litellm.model_alias_map",
     ]
+    module.headers = {"Helicone-Auth": "x"}
+    module.proxy_auth = object()
+    assert library_redirects()[4:] == ["litellm.headers", "litellm.proxy_auth"]
 
 
 def test_library_redirects_does_not_import(monkeypatch: pytest.MonkeyPatch) -> None:

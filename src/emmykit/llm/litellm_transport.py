@@ -2,12 +2,14 @@
 
 One request is sent, once, and whatever goes wrong becomes one of the errors of
 :mod:`emmykit.llm.transport`. In strict mode (``Request.pin_address``) a request
-carries its host's own address and key, so that no variable or setting of LiteLLM
-can take it elsewhere or give it another provider's key. It is refused while a
-setting is on that is stronger than an address: LiteLLM's proxy switch, with which
-LiteLLM would treat that address as its proxy's, and the fallbacks and aliases that
-replace the model. A redirect that the provider's own server answers with is
-accepted: LiteLLM may follow it.
+carries its host's own address and key, which overrule LiteLLM's other variables and
+settings for an address or a key. It is refused while a setting is on that they do not
+overrule: LiteLLM's proxy switch, with which LiteLLM would treat that address as its
+proxy's; the fallbacks and aliases that replace the model; and ``litellm.headers``,
+``litellm.proxy_auth`` and ``OPENAI_CUSTOM_HEADERS``, which add headers that can carry
+another service's credential. Code that the program itself hooks into LiteLLM, such as
+an HTTP client of its own, is not checked. A redirect that the provider's own server
+answers with is accepted: LiteLLM may follow it.
 
 This is the only module that imports LiteLLM, and only when it is needed: the
 import takes seconds. Before a process's first request to Anthropic, LiteLLM 1.114.2
@@ -57,13 +59,20 @@ HOST_ADDRESS: Final[dict[str, str]] = {
     "mistral": "https://api.mistral.ai/v1",
 }
 
-# What an explicit address does not overrule: the proxy, and other models.
+# The OpenAI library adds the headers named here to its requests.
+_HEADER_VARIABLE: Final = "OPENAI_CUSTOM_HEADERS"
+
+# What an explicit address and key do not overrule: the proxy, other models, and
+# headers that are added to the request.
 _STRONGER: Final = frozenset(
     {
         PROXY_SWITCH,
         "litellm.use_litellm_proxy",
         "litellm.model_fallbacks",
         "litellm.model_alias_map",
+        "litellm.headers",
+        "litellm.proxy_auth",
+        _HEADER_VARIABLE,
     }
 )
 
@@ -195,7 +204,7 @@ class LiteLLMTransport:
             found = ", ".join(_obstacles(host, os.environ, self._addresses))
             raise RequestRejectedError(
                 f"Requests for {host.id} cannot be kept at its own address "
-                f"because of {found}; nothing was sent"
+                f"with its own key because of {found}; nothing was sent"
             )
         keys = (os.environ.get(name, "") for name in host.env)
         key = next((key for key in keys if key.strip()), None)
@@ -263,9 +272,10 @@ def redirects(host: HostInfo, environ: Mapping[str, str]) -> list[str]:
 
 
 def library_redirects() -> list[str]:
-    """List the settings of LiteLLM itself that send requests elsewhere.
+    """List the settings of LiteLLM itself that change where or how requests go.
 
-    Two of them replace the model, and with it the host.
+    Two of them replace the model, and with it the host. Two add headers, which can
+    carry another service's credential.
 
     Returns:
         The names of those in force; none if LiteLLM is not imported yet.
@@ -278,6 +288,8 @@ def library_redirects() -> list[str]:
             "use_litellm_proxy",
             "model_fallbacks",
             "model_alias_map",
+            "headers",
+            "proxy_auth",
         )
         if getattr(module, name, None)
     ]
@@ -296,8 +308,8 @@ def can_pin(
         addresses: Host id -> the host's own address.
 
     Returns:
-        ``True`` if nothing redirects the host, or if its address is known and
-        nothing that is stronger than an address is set.
+        ``True`` if nothing redirects the host or adds headers, or if its address is
+        known and nothing that is stronger than an address and a key is set.
     """
     return not _obstacles(host, environ, addresses)
 
@@ -305,7 +317,7 @@ def can_pin(
 def _obstacles(
     host: HostInfo, environ: Mapping[str, str], addresses: Mapping[str, str]
 ) -> list[str]:
-    """List what keeps requests from a host's own address.
+    """List what keeps requests from a host's own address and key alone.
 
     Args:
         host: The host.
@@ -319,6 +331,9 @@ def _obstacles(
     if host.is_local:
         return []
     found = redirects(host, environ) + library_redirects()
+    # Not a redirect of the address, so redirects() does not list it.
+    if environ.get(_HEADER_VARIABLE, "").strip():
+        found.append(_HEADER_VARIABLE)
     if host.id in addresses:
         return [name for name in found if name in _STRONGER]
     return found
