@@ -190,13 +190,14 @@ def test_a_rate_limit_without_a_delay_backs_off_and_cools_for_a_minute() -> None
         ([5.0, 8.0, 9.0], [5.0, 8.0], 9.0),
         ([5.0, None, None], [5.0, 2.0], 5.0),
         ([None, None, 9.0], [1.0, 2.0], 9.0),
+        ([9.0, 8.0, 5.0], [9.0, 8.0], 5.0),
     ],
-    ids=["all stated", "first stated", "last stated"],
+    ids=["all stated", "first stated", "last stated", "last is shortest"],
 )
 def test_a_used_up_rate_limit_cools_for_the_last_stated_delay(
     stated: list[float | None], slept: list[float], cooled: float
 ) -> None:
-    """Fails if the first delay, or 60 s, is used although a later one is known."""
+    """Fails if the first or longest delay is used, or 60 s although one is known."""
     errors = [RateLimitedError("slow", retry_after=delay) for delay in stated]
     world = World({"one/a": errors})
 
@@ -205,6 +206,21 @@ def test_a_used_up_rate_limit_cools_for_the_last_stated_delay(
 
     assert world.slept == slept
     assert world.cooldowns.model_left("one/a") == cooled
+
+
+def test_a_stated_delay_outlasts_a_failure_of_another_kind() -> None:
+    """Fails if a 5xx in between makes the engine forget what the provider asked."""
+    errors = [
+        RateLimitedError("slow", retry_after=5.0),
+        TransientError("500"),
+        RateLimitedError("slow"),
+    ]
+    world = World({"one/a": errors})
+
+    with pytest.raises(FailoverError):
+        world.run(A)
+
+    assert world.cooldowns.model_left("one/a") == 5.0
 
 
 def test_an_hour_long_delay_is_not_waited_for() -> None:
@@ -234,6 +250,58 @@ def test_the_longest_delay_that_is_waited_for(delay: float, slept: list[float]) 
     world.run(A, C, max_wait=60.0)
 
     assert world.slept == slept
+
+
+@pytest.mark.parametrize(
+    ("stated", "slept", "cooled"),
+    [
+        ([60.0, 60.0], [60.0], 60.0),
+        ([30.0, 30.0, 30.0], [30.0, 30.0], 30.0),
+        ([40.0, 20.5], [40.0], 20.5),
+        ([58.5, None, None], [58.5, 1.0], 58.5),
+    ],
+    ids=["one", "two", "a longer sum", "with a backoff"],
+)
+def test_the_waits_for_a_model_add_up_to_at_most_the_longest_wait(
+    stated: list[float | None], slept: list[float], cooled: float
+) -> None:
+    """Fails if only each single wait is limited, or if the last one is cut short."""
+    errors = [RateLimitedError("slow", retry_after=delay) for delay in stated]
+    world = World({"one/a": errors})
+
+    with pytest.raises(FailoverError):
+        world.run(A, retries=5, max_wait=60.0, random=0.0)
+
+    assert world.slept == slept
+    assert world.cooldowns.model_left("one/a") == cooled
+
+
+def test_each_model_has_its_own_time_to_wait() -> None:
+    """Fails if the waits for one model leave none for the next."""
+    limited = RateLimitedError("slow", retry_after=60.0)
+    world = World({"one/a": [limited, limited], "two/c": [limited, "pong"]})
+
+    model, _, _ = world.run(A, C, max_wait=60.0)
+
+    assert model == "two/c"
+    assert world.slept == [60.0, 60.0]
+
+
+@pytest.mark.parametrize("max_wait", [-1.0, math.nan])
+def test_a_longest_wait_that_makes_no_sense_counts_as_zero(max_wait: float) -> None:
+    """Fails if a retry waits for a negative time, or if any delay is waited for."""
+    world = World(
+        {
+            "one/a": [TransientError("500"), RateLimitedError("slow", retry_after=1.0)],
+            "two/c": ["pong"],
+        }
+    )
+
+    model, _, _ = world.run(A, C, max_wait=max_wait)
+
+    assert model == "two/c"
+    assert world.asked == ["one/a", "one/a", "two/c"]
+    assert world.slept == [0.0]
 
 
 def test_a_refused_account_cools_the_host() -> None:
@@ -302,6 +370,20 @@ def test_a_timeout_is_not_tried_again() -> None:
     assert world.cooldowns.model_left("one/a") == 30.0 - TOOK
 
 
+def test_a_host_that_lets_connecting_time_out_is_asked_once() -> None:
+    """Fails if minutes of waiting are repeated, or if the host stays in use."""
+    error = TransientError("no answer", connection=True, timed_out=True)
+    world = World({"one/a": [error], "two/c": ["pong"]})
+
+    model, _, _ = world.run(A, B, C, max_candidates=1)
+
+    assert model == "two/c"
+    assert world.asked == ["one/a", "two/c"]
+    assert world.slept == []
+    assert world.cooldowns.model_left("one/a") == 30.0 - TOOK
+    assert world.cooldowns.host_left("one") == 30.0 - TOOK
+
+
 @pytest.mark.parametrize(
     ("connection", "host_left"),
     [([False, True], 30.0), ([True, False], 0.0)],
@@ -360,20 +442,23 @@ def test_the_retries_are_shared_by_all_kinds_of_failure() -> None:
 
 
 @pytest.mark.parametrize(
-    ("random", "slept"),
+    ("random", "max_wait", "slept"),
     [
-        (0.0, [0.5, 1.0, 2.0, 2.5, 2.5]),
-        (0.5, [0.75, 1.5, 3.0, 3.75, 3.75]),
-        (1.0, [1.0, 2.0, 4.0, 5.0, 5.0]),
+        (0.0, 60.0, [0.5, 1.0, 2.0, 4.0, 8.0]),
+        (0.5, 60.0, [0.75, 1.5, 3.0, 6.0, 12.0]),
+        (1.0, 60.0, [1.0, 2.0, 4.0, 8.0, 16.0]),
+        # The third wait is half of three seconds, not of four.
+        (0.0, 3.0, [0.5, 1.0, 1.5]),
     ],
 )
 def test_the_backoff_doubles_up_to_the_longest_wait(
-    random: float, slept: list[float]
+    random: float, max_wait: float, slept: list[float]
 ) -> None:
     """Fails if a wait leaves the range from half the bound to all of it."""
-    world = World({"one/a": [TransientError("500")] * 5 + ["pong"]})
+    world = World({"one/a": [TransientError("500")] * (len(slept) + 1)})
 
-    world.run(A, retries=5, max_wait=5.0, random=random)
+    with pytest.raises(FailoverError):
+        world.run(A, retries=5, max_wait=max_wait, random=random)
 
     assert world.slept == slept
 
@@ -457,6 +542,139 @@ def test_every_other_failure_takes_a_place(error: TransportError) -> None:
     assert world.asked == ["one/a"]
 
 
+@pytest.mark.parametrize(
+    "error",
+    [
+        RateLimitedError("slow", retry_after=60.0),
+        RateLimitedError("slow"),
+        TransientError("503"),
+        TransientError("slow", timed_out=True),
+    ],
+    ids=["delay stated", "no delay", "5xx", "timeout"],
+)
+def test_one_provider_in_trouble_does_not_use_up_the_places(
+    error: TransportError,
+) -> None:
+    """Fails if a second provider waits behind six models of the first."""
+    one = [(f"one/m{n}", "one") for n in range(6)]
+    world = World({"one/m0": [error] * 3, "two/c": ["pong"]})
+
+    model, _, _ = world.run(*one, C, ("local:box/m", "local:box"), max_candidates=6)
+
+    assert model == "two/c"
+    assert set(world.asked) == {"one/m0", "two/c"}
+    assert world.offered == [name for name, _ in one] + ["two/c"]
+
+
+@pytest.mark.parametrize(
+    ("places", "asked"),
+    [
+        (6, ["one/a", "two/c", "three/f", "one/b", "two/e", "one/d"]),
+        (4, ["one/a", "two/c", "three/f", "one/b"]),
+        (3, ["one/a", "two/c", "three/f"]),
+    ],
+)
+def test_candidates_put_off_are_tried_in_their_order_when_nothing_else_is_left(
+    places: int, asked: list[str]
+) -> None:
+    """Fails if they are dropped, sorted by host, put off again or not counted."""
+    world = World(
+        {
+            "one/a": [RateLimitedError("slow")],
+            "one/b": [RateLimitedError("slow")],
+            "one/d": [RequestRejectedError("no")],
+            "two/c": [TransientError("500")],
+            "two/e": [RequestRejectedError("no")],
+            "three/f": [RequestRejectedError("no")],
+        }
+    )
+
+    with pytest.raises(FailoverError):
+        world.run(
+            A,
+            B,
+            C,
+            B,
+            ("two/e", "two"),
+            ("one/d", "one"),
+            ("three/f", "three"),
+            max_candidates=places,
+            retries=0,
+        )
+
+    assert world.asked == asked
+
+
+@pytest.mark.parametrize(
+    "errors",
+    [
+        [RequestRejectedError("no")],
+        [ModelUnavailableError("gone")],
+        [ContextTooLongError("long")],
+        [TransientError("500"), RequestRejectedError("no")],
+    ],
+    ids=["rejected", "unavailable", "too long", "rejected in the end"],
+)
+def test_a_failure_of_the_model_alone_does_not_put_its_host_off(
+    errors: list[TransportError],
+) -> None:
+    """Fails if one bad model costs its host the turn of a better-ranked one."""
+    world = World({"one/a": errors, "one/b": ["pong"]})
+
+    model, _, _ = world.run(A, B, C)
+
+    assert model == "one/b"
+    assert world.offered == ["one/a", "one/b"]
+
+
+def test_a_candidate_of_a_cooling_host_is_skipped_and_not_put_off() -> None:
+    """Fails if it is asked at the end, once the host's cooldown is over."""
+    world = World(
+        {
+            "one/a": [TransientError("down", connection=True)],
+            "two/c": [RequestRejectedError("no")],
+        }
+    )
+
+    def prepare(model: str) -> None:
+        world.now += 40.0
+
+    with pytest.raises(FailoverError):
+        world.run(A, B, C, retries=0, prepare=prepare)
+
+    assert world.cooldowns.host_left("one") == 0.0
+    assert world.asked == ["one/a", "two/c"]
+
+
+def test_a_candidate_put_off_is_skipped_if_it_is_cooling_by_then() -> None:
+    """Fails if cooldowns are looked at only when a candidate is read."""
+    world = World(
+        {
+            "one/a": [RateLimitedError("slow")],
+            "one/b": [AccountError("no credit")],
+            "two/c": [RequestRejectedError("no")],
+        }
+    )
+
+    with pytest.raises(FailoverError):
+        world.run(A, B, ("one/d", "one"), C, retries=0)
+
+    assert world.asked == ["one/a", "two/c", "one/b"]
+
+
+def test_a_host_is_put_off_for_one_run_only() -> None:
+    """Fails if the next run ranks the host's other models last."""
+    world = World({"one/a": [TransientError("500")], "two/c": ["pong"]})
+    world.run(A, B, C, retries=0)
+    world.asked.clear()
+    second = World({"one/b": ["pong"]})
+    second.cooldowns = world.cooldowns
+
+    model, _, _ = second.run(A, B, C)
+
+    assert model == "one/b"
+
+
 def test_a_bad_key_is_not_tried_again_on_the_next_run() -> None:
     """Fails if a run forgets what an earlier one learned about a provider."""
     world = World({"one/a": [AccountError("bad key")], "two/c": ["pong", "pong"]})
@@ -508,12 +726,12 @@ def test_a_candidate_offered_twice_is_tried_once() -> None:
 
 def test_the_limit_counts_models_and_not_requests() -> None:
     """Fails if retries use up the places, or if a third model is tried."""
-    world = World({"one/a": [TransientError("500")] * 3, "one/b": [AccountError("no")]})
+    world = World({"one/a": [TransientError("500")] * 3, "two/c": [AccountError("no")]})
 
     with pytest.raises(FailoverError) as caught:
-        world.run(A, B, C, max_candidates=2, retries=2)
+        world.run(A, C, ("three/d", "three"), max_candidates=2, retries=2)
 
-    assert world.asked == ["one/a"] * 3 + ["one/b"]
+    assert world.asked == ["one/a"] * 3 + ["two/c"]
     assert len(caught.value.attempts) == 4
 
 
@@ -676,20 +894,54 @@ def test_the_error_lists_every_model_and_why() -> None:
         "No model answered: "
         "one/a: temporary failure (bad gateway), 2 times; "
         "one/a: rate limited (slow down); "
-        "one/b: model unavailable; "
-        "two/c: account refused (bad key)"
+        "two/c: account refused (bad key); "
+        "one/b: model unavailable"
     )
     assert _outcomes(error.attempts) == [
         ("one/a", "temporary failure"),
         ("one/a", "rate limited"),
         ("one/a", "temporary failure"),
-        ("one/b", "model unavailable"),
         ("two/c", "account refused"),
+        ("one/b", "model unavailable"),
     ]
 
 
-def test_a_long_detail_is_cut() -> None:
-    """Fails if a provider's page of text goes into the attempt or the message."""
+def test_the_error_counts_the_models_that_were_cooling() -> None:
+    """Fails if the user cannot tell why, say, the local model was not asked."""
+    world = World({"one/a": [TransientError("down", connection=True)]})
+    world.cooldowns.cool_model("two/c", 20.0)
+
+    with pytest.raises(FailoverError) as caught:
+        world.run(A, C, B, C, A, retries=0)
+
+    # ``one/b`` is one of them: its host was found unreachable during this run.
+    assert str(caught.value) == (
+        "No model answered: one/a: temporary failure (down); 2 more were cooling down"
+    )
+
+
+def test_a_model_that_was_asked_after_all_is_not_counted_as_cooling() -> None:
+    """Fails if a model that was offered twice is reported both ways."""
+    world = World(
+        {
+            "one/a": [RequestRejectedError("no")],
+            "one/b": [RequestRejectedError("no")],
+        }
+    )
+    world.cooldowns.cool_model("one/b", TOOK)
+    world.cooldowns.cool_model("two/c", 20.0)
+
+    with pytest.raises(FailoverError) as caught:
+        world.run(B, C, A, B)
+
+    assert str(caught.value) == (
+        "No model answered: one/a: request rejected (no); "
+        "one/b: request rejected (no); 1 more was cooling down"
+    )
+
+
+def test_a_long_detail_is_cut(caplog: pytest.LogCaptureFixture) -> None:
+    """Fails if a provider's page of text goes into the attempt, message or log."""
     world = World({"one/a": [RequestRejectedError("x" * 299 + "yz")]})
 
     with pytest.raises(FailoverError) as caught:
@@ -697,7 +949,9 @@ def test_a_long_detail_is_cut() -> None:
 
     (attempt,) = caught.value.attempts
     assert attempt.detail == "x" * 299 + "y"
-    assert "z" not in str(caught.value)
+    described = f"one/a: request rejected ({attempt.detail})"
+    assert str(caught.value) == f"No model answered: {described}"
+    assert caplog.messages == [described]
 
 
 def test_the_error_says_which_cooling_model_is_usable_first() -> None:
@@ -790,11 +1044,12 @@ def test_the_error_survives_pickling() -> None:
     assert (str(copy), copy.attempts) == ("No model answered", attempts)
 
 
-def test_the_defaults_really_wait() -> None:
-    """Fails if, without a fake clock and sleep, retries follow at once."""
+def test_the_defaults_really_wait_and_measure() -> None:
+    """Fails if, without fakes, retries follow at once or no time is measured."""
     answers: list[Reply | TransportError] = [TransientError("500"), Reply(text="pong")]
 
     def attempt(model: str) -> Reply:
+        time.sleep(0.01)
         answer = answers.pop(0)
         if isinstance(answer, TransportError):
             raise answer
@@ -810,9 +1065,12 @@ def test_the_defaults_really_wait() -> None:
         max_wait=0.04,
     )
 
-    assert time.monotonic() - began >= 0.02  # half of ``max_wait``
+    # Two requests, and a wait of at least half of ``max_wait``. No upper limit:
+    # a busy machine can make everything slower.
+    assert time.monotonic() - began >= 0.01 + 0.02 + 0.01
     assert reply.text == "pong"
-    assert all(0.0 <= made.seconds < 0.02 for made in attempts)
+    assert [made.outcome for made in attempts] == ["temporary failure", "ok"]
+    assert all(made.seconds >= 0.01 for made in attempts)
 
 
 # --- Cooldowns ---

@@ -13,7 +13,14 @@ import logging
 import math
 import random
 import time
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import (
+    Callable,
+    Container,
+    Iterable,
+    Iterator,
+    Mapping,
+    Sequence,
+)
 from dataclasses import dataclass
 
 from emmykit.llm.transport import (
@@ -169,7 +176,10 @@ def run_failover(
 ) -> tuple[str, Reply, tuple[Attempt, ...]]:
     """Ask one model after another until one answers.
 
-    A candidate that is cooling down, or was tried already, is passed over.
+    A candidate that is cooling down, or was tried already, is passed over. After
+    a rate limit or a temporary failure, the other candidates of the same host
+    are put off until no others are left, so that one provider in trouble does
+    not use up every place.
 
     Args:
         candidates: Model and host of each candidate, best first. Read one at a
@@ -179,7 +189,8 @@ def run_failover(
         max_candidates: Most models to ask; less than 1 counts as 1. A model
             whose host could not be reached at its last request is not counted.
         retries: Most further requests to a model after its first.
-        max_wait: Longest wait before a retry, in seconds.
+        max_wait: Longest time to wait for one model, all its retries together,
+            in seconds; a negative one or NaN counts as 0.
         sleep: Waits for some seconds.
         clock: Gives the time in seconds, to time the requests.
         rng: Gives a random number from 0 to 1, to spread the retries.
@@ -195,19 +206,35 @@ def run_failover(
             not a ``TransportError`` is passed on as it is. So is every
             exception of ``prepare``, a ``TransportError`` included.
     """
+    max_wait = max_wait if max_wait > 0 else 0.0
     attempts: list[Attempt] = []
     tried: set[str] = set()
     counted = 0  # of those tried, how many use up a place
-    cooling: list[tuple[float, str]] = []
-    for model, host in candidates:
+    cooling: dict[str, float] = {}  # passed over -> seconds left
+    struggling: set[str] = set()  # hosts
+
+    def usable(model: str, host: str) -> bool:
+        """Say whether a candidate may be asked now, and note it if it is cooling.
+
+        Args:
+            model: The model.
+            host: Its host.
+
+        Returns:
+            Whether it was not tried yet and neither of the two is cooling.
+        """
         if model in tried:
-            continue
+            return False
         left = max(cooldowns.model_left(model), cooldowns.host_left(host))
         if left > 0:
-            cooling.append((left, model))
-            continue
+            cooling[model] = left
+        return left <= 0
+
+    for model, host in _in_turn(candidates, usable, struggling):
         tried.add(model)
+        cooling.pop(model, None)
         stated: float | None = None
+        slept = 0.0
         for retry in itertools.count():
             if prepare is not None:
                 prepare(model)
@@ -219,15 +246,47 @@ def run_failover(
             if isinstance(result, RateLimitedError) and result.retry_after is not None:
                 stated = result.retry_after
             wait = _wait(result, retry, max_wait, rng) if retry < retries else None
-            if wait is None:
+            if wait is None or slept + wait > max_wait:
                 _cool(cooldowns, model, host, result, stated)
                 break
             sleep(wait)
+            slept += wait
+        if isinstance(result, (RateLimitedError, TransientError)):
+            struggling.add(host)
         if not (isinstance(result, TransientError) and result.connection):
             counted += 1
         if counted >= max(max_candidates, 1):
             break
     raise FailoverError(_summary(attempts, cooling), tuple(attempts)) from None
+
+
+def _in_turn(
+    candidates: Iterable[tuple[str, str]],
+    usable: Callable[[str, str], bool],
+    struggling: Container[str],
+) -> Iterator[tuple[str, str]]:
+    """Put off the candidates of struggling hosts until no others are left.
+
+    Args:
+        candidates: Model and host of each candidate, read one at a time.
+        usable: Says whether a candidate may be asked. Those that may not are
+            dropped; those put off are looked at again when their turn comes.
+        struggling: The hosts; the caller adds to them between two candidates.
+
+    Yields:
+        Model and host of the next candidate to ask.
+    """
+    put_off: list[tuple[str, str]] = []
+    for model, host in candidates:
+        if not usable(model, host):
+            continue
+        if host in struggling:
+            put_off.append((model, host))
+        else:
+            yield model, host
+    for model, host in put_off:
+        if usable(model, host):
+            yield model, host
 
 
 def _request(
@@ -263,7 +322,7 @@ def _wait(
     Args:
         error: Why the last request failed.
         retry: Number of the retry, from 0.
-        max_wait: Longest wait, in seconds.
+        max_wait: Longest backoff, in seconds. A stated delay can be longer.
         rng: Gives a random number from 0 to 1.
 
     Returns:
@@ -271,7 +330,7 @@ def _wait(
     """
     if isinstance(error, RateLimitedError):
         if error.retry_after is not None:
-            return error.retry_after if error.retry_after <= max_wait else None
+            return error.retry_after
     elif not isinstance(error, TransientError) or error.timed_out:
         return None
     return min(max_wait, 2**retry) * (1 + rng()) / 2
@@ -320,29 +379,34 @@ def _describe(attempt: Attempt) -> str:
     return f"{attempt.model}: {attempt.outcome}{detail}"
 
 
-def _summary(attempts: Sequence[Attempt], cooling: Sequence[tuple[float, str]]) -> str:
+def _summary(attempts: Sequence[Attempt], cooling: Mapping[str, float]) -> str:
     """Say why there is no answer.
 
     Args:
         attempts: The requests that were made.
-        cooling: Seconds left and model of each candidate that was passed over
-            because it is cooling down.
+        cooling: Seconds left for each model that was passed over because it was
+            cooling down.
 
     Returns:
-        One entry for each model and kind of failure, with the last detail; or,
-        if no request was made, the reason.
+        One entry for each model and kind of failure, with the last detail, and
+        how many models were cooling; or, if no request was made, the reason.
     """
     if attempts:
         alike: dict[tuple[str, str], list[Attempt]] = {}
         for made in attempts:
             alike.setdefault((made.model, made.outcome), []).append(made)
-        return "No model answered: " + "; ".join(
+        parts = [
             _describe(group[-1]) + (f", {len(group)} times" if len(group) > 1 else "")
             for group in alike.values()
-        )
+        ]
+        if cooling:
+            were = "was" if len(cooling) == 1 else "were"
+            parts.append(f"{len(cooling)} more {were} cooling down")
+        return "No model answered: " + "; ".join(parts)
     if not cooling:
         return "No model was tried, as there were no candidates"
-    left, model = min(cooling, key=lambda candidate: candidate[0])  # the first if equal
+    model = min(cooling, key=cooling.__getitem__)  # the first if equal
+    left = cooling[model]
     if math.isinf(left):
         return (
             f"No model was tried, as every candidate, such as {model}, "
