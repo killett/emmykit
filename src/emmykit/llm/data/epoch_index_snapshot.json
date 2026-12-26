@@ -1,8 +1,8 @@
 {
  "format": 1,
  "source": "https://epoch.ai/data/benchmark_data.zip",
- "fetched_at": "2026-12-24T16:10:00+00:00",
- "etag": null,
+ "fetched_at": "2026-12-26T20:53:17.427882+00:00",
+ "etag": "\"0488d0f0d9c3056edce470f06d89b38a\"",
  "scores": {
   "GPT-Ada": 177.25,
   "Claude Opus 5.6": 174.7,
