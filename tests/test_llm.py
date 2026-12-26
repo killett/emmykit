@@ -7,6 +7,7 @@ fails, so a test that reached the network would notice.
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 import socket
@@ -1097,13 +1098,21 @@ def test_the_paid_probe_costs_models_for_the_assumed_tokens() -> None:
     assert fake.models == ["openai/gpt-5-mini"]
 
 
-def test_a_failed_paid_probe_rules_out_the_whole_host(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Fails if the result is applied only to the probed model, or other hosts are ruled out too."""
+@pytest.mark.parametrize("error", [DOWN, ImportError("no library"), TimeoutError("late: hunter2"), ValueError("hunter2")])
+def test_a_failed_paid_probe_rules_out_the_whole_host(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, error: Exception
+) -> None:
+    """Fails if a host's other models are probed and billed too, or it is used although it did not answer.
+
+    A caller's transport may raise anything; what an error of an unknown kind says is not logged.
+    """
+    caplog.set_level(logging.DEBUG)
     monkeypatch.setenv("MISTRAL_API_KEY", "k")
-    fake = ScriptedTransport(otherwise=DOWN)
+    fake = ScriptedTransport(otherwise=error)
     with pytest.raises(RuntimeError, match="No candidates"):
         _llms(fake).apply_config(LLMConfig(**PAID))
     assert sorted(fake.models) == ["mistral/mistral-small-2603", "openai/gpt-5-mini"]
+    assert "hunter2" not in caplog.text
 
 
 def test_the_paid_probe_is_repeated_only_after_its_window(clock: list[float]) -> None:
@@ -1117,6 +1126,17 @@ def test_the_paid_probe_is_repeated_only_after_its_window(clock: list[float]) ->
     time.sleep(2)
     models.refresh_selection()
     assert len(fake.requests) == 2
+
+
+def test_a_paid_probe_slower_than_its_window_is_billed_once(clock: list[float]) -> None:
+    """Fails if the answer is dated from before the request, so that it is too old for the host's next model."""
+    def slow(request: Request) -> str:
+        time.sleep(31)
+        return "ok"
+
+    fake = ScriptedTransport(otherwise=slow)
+    _llms(fake).apply_config(LLMConfig(**PAID, availability_probe_ttl_sec=30.0))
+    assert fake.models == ["openai/gpt-5-mini"]
 
 
 def test_a_host_with_no_known_price_is_available_without_a_probe() -> None:
@@ -1667,6 +1687,22 @@ STRONGER = [("use_litellm_proxy", True), ("model_fallbacks", ["groq/hunter2"]),
             ("model_alias_map", {"gpt-5-mini": "groq/hunter2"}), ("headers", {"Authorization": "hunter2"}),
             ("proxy_auth", types.SimpleNamespace(token="hunter2"))]
 MODULE_SETTINGS = [("api_base", ELSEWHERE), *STRONGER]
+
+
+@pytest.mark.parametrize(("attribute", "value"), MODULE_SETTINGS)
+def test_outside_strict_mode_the_warning_is_true_of_every_setting(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, attribute: str, value: object
+) -> None:
+    """Fails if added headers, or another model, are called another address, or the setting's value is logged."""
+    models = _llms(ScriptedTransport())
+    models.apply_config(LLMConfig(**LENIENT, rate_throttle=False))
+    _module(monkeypatch, **{attribute: value})
+    for _ in range(2):
+        models.send_prompt("hi", "sys", model="gpt-5-mini", temperature=0.0)
+    assert [r.getMessage() for r in caplog.records if "litellm." in r.getMessage()] == [
+        ("Requests for host openai may go to another address or another model, or carry added headers, "
+         f"because litellm.{attribute} is set")]
+    assert "hunter2" not in caplog.text
 
 
 @pytest.mark.parametrize(("attribute", "value"), STRONGER)

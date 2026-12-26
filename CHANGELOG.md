@@ -35,7 +35,8 @@ To upgrade code that uses `LLMs`: remove `rate_retry_max_attempts` from your
   time-out is tried again; everything else goes straight to the next model. A refused key, or
   credit that is used up, also rules out the other models of that host. What
   failed is left alone for a while, across calls and `apply_config()`; before,
-  the next success ended that.
+  the next success ended that. If this rules out the model you asked for, a
+  warning says for how long, and which model is asked instead.
 - **Breaking:** `LLMConfig.rate_retry_max_wait` is now the longest time to wait
   for one model, all its waits together. Retries no longer depend on
   `rate_throttle`.
@@ -52,7 +53,8 @@ To upgrade code that uses `LLMs`: remove `rate_retry_max_attempts` from your
   returned as text.
 - An empty system message is not sent.
 - Requests to a local server go straight to it, never through a proxy, and need
-  no LiteLLM.
+  no LiteLLM. Without it, only asking for a remote model raises `ImportError`:
+  when a local model fails, the other local ones are still asked.
 - With `only_cleared_models`, requests carry the host's own address and key. So a
   variable such as `$OPENAI_BASE_URL`, or `litellm.api_base`, is ignored for
   OpenAI, Anthropic and Mistral; before, it left the host out. Any other host is
@@ -60,7 +62,8 @@ To upgrade code that uses `LLMs`: remove `rate_retry_max_attempts` from your
   LiteLLM's proxy switch is on, as before, and now also while LiteLLM is set to
   use another model or to add headers: `litellm.model_fallbacks`,
   `litellm.model_alias_map`, `litellm.headers`, `litellm.proxy_auth` or
-  `$OPENAI_CUSTOM_HEADERS`.
+  `$OPENAI_CUSTOM_HEADERS`. Without `only_cleared_models`, these settings of
+  `litellm` cause a warning, once per host.
 - `python -m emmykit.llm check` still names a redirect that `only_cleared_models`
   ignores, but no longer exits 1 for it. It now reports
   `$OPENAI_CUSTOM_HEADERS`. `show --strict` calls a host that it leaves out

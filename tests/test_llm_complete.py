@@ -447,6 +447,25 @@ def test_max_tokens_is_cut_for_each_model_on_its_own() -> None:
     assert sent == [(MINI, 100), (LUNA, 300), (SOL, 500)]
 
 
+def test_a_cut_is_reported_once_for_each_model(
+    naps: list[float], caplog: pytest.LogCaptureFixture
+) -> None:
+    """Fails if every retry repeats the warning, or the next model's cut goes untold.
+
+    gpt-5-mini is asked three times. The prompt leaves it 100 tokens.
+    """
+    fake = ScriptedTransport(*[TransientError("busy")] * 3, tokens=900)
+    rows = changed(mini={"context": 1000}, luna={"max_output": 300})
+    models = applied(fake, catalogue=rows)
+    models._cooldowns = Cooldowns(lambda: 0.0)
+    models.complete(PROMPT, max_tokens=500)
+    assert fake.models == [MINI, MINI, MINI, LUNA]
+    assert [line for line in caplog.messages if "max_tokens" in line] == [
+        f"Clamped max_tokens from 500 to 100 to fit {MINI}",
+        f"Clamped max_tokens from 500 to 300 to fit {LUNA}",
+    ]
+
+
 # ---- failover ----
 
 
@@ -574,8 +593,116 @@ def test_the_error_says_which_model_is_usable_first() -> None:
         models.complete(PROMPT)
 
 
+def _passed_over(caplog: pytest.LogCaptureFixture) -> list[str]:
+    """Return the warnings that another model is asked instead.
+
+    Args:
+        caplog: What was logged.
+
+    Returns:
+        Their text, in order.
+    """
+    return [
+        record.getMessage()
+        for record in caplog.records
+        if "instead" in record.getMessage() and record.levelno == logging.WARNING
+    ]
+
+
+@pytest.mark.parametrize(
+    ("error", "period", "stand_in"),
+    [
+        (ModelUnavailableError("gone"), "for the rest of this session", LUNA),
+        # 30 s and 600 s, of which 11.5 s are over.
+        (TransientError("late", timed_out=True), "for the next 19 s", LUNA),
+        (AccountError("bad key"), "for the next 589 s", SMALL),
+    ],
+)
+def test_a_model_that_is_passed_over_is_named(
+    naps: list[float],
+    caplog: pytest.LogCaptureFixture,
+    error: TransportError,
+    period: str,
+    stand_in: str,
+) -> None:
+    """Fails if another model answers in silence, or the warning is wrong or repeated.
+
+    The stand-in is asked twice in the second call. In the first one the requested
+    model was asked, so there is nothing to tell. The strategy picks by name.
+    """
+    now = [1000.0]
+    fake = ScriptedTransport(error, "ok", TransientError("busy"), "ok")
+    order = {LUNA: 0, SMALL: 1}
+    models = applied(
+        fake,
+        hosts=("openai", "mistral"),
+        strategies={
+            "fixed": lambda cands, ctx: min(cands, key=lambda m: order.get(m.name, 2))
+        },
+        selection_strategy="fixed",
+    )
+    models._cooldowns = Cooldowns(lambda: now[0])
+    models.complete(PROMPT, model=MINI)
+    assert _passed_over(caplog) == []
+
+    now[0] += 11.5
+    assert models.complete(PROMPT, model=MINI).model == stand_in
+    assert fake.models.count(MINI) == 1
+    assert fake.models[2:] == [stand_in, stand_in]
+    assert _passed_over(caplog) == [
+        f"Model {MINI} is left alone {period}, because it or its host failed; "
+        f"asking {stand_in} instead"
+    ]
+
+
+def test_a_passed_over_model_without_a_stand_in_is_told_once(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Fails if a warning promises another model when none can be asked."""
+    fake = ScriptedTransport(otherwise=ModelUnavailableError("gone"))
+    models = applied(fake)
+    with pytest.raises(FailoverError):
+        models.complete(PROMPT)
+    with pytest.raises(FailoverError, match="is out for this session"):
+        models.complete(PROMPT)
+    assert len(fake.requests) == 3
+    assert _passed_over(caplog) == []
+
+
+def test_a_config_that_leaves_no_other_model_says_why(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Fails if there is no failover and nobody learns that the price limit is why.
+
+    For 10 tokens in and out, gpt-5-mini costs $0.0000125 and gpt-6-luna $0.000025.
+    That gpt-6-luna is cooling down as well is not the reason.
+    """
+    fake = ScriptedTransport(otherwise=RequestRejectedError("no"))
+    models = applied(fake, max_estimated_cost=0.00002)
+    models._cooldowns.cool_model(LUNA, 60.0)
+    with pytest.raises(FailoverError, match="request rejected"):
+        models.complete(PROMPT)
+    assert fake.models == [MINI]
+    [reason] = [line for line in caplog.messages if "stand in" in line]
+    assert reason.startswith(f"No other model can stand in for {MINI}: ")
+    assert f"max_estimated_cost=2e-05. Cheapest is '{LUNA}'" in reason
+
+
+def test_failing_models_are_not_blamed_on_the_config(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Fails if the warning also comes when the others were asked, or were not needed."""
+    fake = ScriptedTransport("ok", otherwise=RequestRejectedError("no"))
+    models = applied(fake)
+    models.complete(PROMPT)
+    with pytest.raises(FailoverError):
+        models.complete(PROMPT)
+    assert fake.models == [MINI, MINI, LUNA, SOL]
+    assert "stand in" not in caplog.text
+
+
 def test_having_no_other_candidate_does_not_hide_the_failure(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     """Fails if the caller is told of an empty pool, and not of what was tried.
 
@@ -589,6 +716,8 @@ def test_having_no_other_candidate_does_not_hide_the_failure(
     with pytest.raises(FailoverError, match="request rejected") as caught:
         applied(ScriptedTransport(fail)).complete(PROMPT)
     assert [made.model for made in caught.value.attempts] == [MINI]
+    [reason] = [line for line in caplog.messages if "stand in" in line]
+    assert "provider_not_available" in reason
 
 
 def test_the_number_of_models_is_limited_by_the_config() -> None:
@@ -948,6 +1077,77 @@ def test_a_remote_model_without_litellm_is_an_import_error(
         models.complete(PROMPT)
     models.refresh_selection()
     assert models.model == MINI
+
+
+@pytest.fixture
+def two_local(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """Serve the models ``a`` and ``b`` locally; return the config that adds them."""
+    served = {"data": [{"id": "a"}, {"id": "b"}]}
+    monkeypatch.setattr(LLMs, "_http_get_json", lambda *a, **k: served)
+    box = LocalEndpoint(name="box", base_url="http://localhost:1", models={})
+    return {
+        "local_endpoints": [box],
+        "hosts": ("openai", "anthropic", "mistral"),
+        "retries_per_model": 0,
+    }
+
+
+def _only_local(**outcomes: Outcome) -> Callable[[Request], Outcome]:
+    """Answer for local models only, as when LiteLLM is missing.
+
+    Args:
+        **outcomes: Id of a local model -> what comes of a request to it.
+
+    Returns:
+        The script.
+    """
+
+    def answer(request: Request) -> Outcome:
+        if request.host is not None and request.host.is_local:
+            return outcomes[request.model.rpartition("/")[2]]
+        return ImportError("LiteLLM is needed to send to remote models")
+
+    return answer
+
+
+def test_without_litellm_another_local_model_stands_in(
+    two_local: dict[str, Any],
+) -> None:
+    """Fails if a missing library ends the call of a local model, or uses up its places.
+
+    There are two places. ``b`` comes last, as its server is in trouble; before it,
+    each remote host is given up after one model.
+    """
+    late = TransientError("late", timed_out=True)
+    fake = ScriptedTransport(otherwise=_only_local(a=late, b="In the gyre."))
+    models = applied(fake, **two_local, max_failover_candidates=2)
+    done = models.complete(PROMPT, model="local:box/a")
+    assert (done.text, done.model) == ("In the gyre.", "local:box/b")
+    first, *remote, last = done.attempts
+    assert (first.model, last.outcome) == ("local:box/a", "ok")
+    assert sorted(made.model.partition("/")[0] for made in remote) == [
+        "anthropic",
+        "mistral",
+        "openai",
+    ]
+    assert {(made.outcome, made.detail) for made in remote} == {
+        ("temporary failure", "LiteLLM is not installed")
+    }
+
+
+def test_without_litellm_the_error_lists_every_attempt(
+    two_local: dict[str, Any],
+) -> None:
+    """Fails if a caller who asked for a local model learns only that LiteLLM is missing."""
+    no = RequestRejectedError("out of memory")
+    fake = ScriptedTransport(otherwise=_only_local(a=no, b=no))
+    with pytest.raises(FailoverError, match="local:box/a: request rejected") as caught:
+        applied(fake, **two_local).complete(PROMPT, model="local:box/a")
+    asked = [made.model for made in caught.value.attempts]
+    assert asked == fake.models
+    assert {"local:box/a", "local:box/b"} < set(asked)
+    assert len(asked) == 5
+    assert "LiteLLM is not installed" in str(caught.value)
 
 
 # ---- counting ----

@@ -78,7 +78,11 @@ all. What failed is left alone for a while, by later calls and by
 apply_config() too: a model for as long as its provider asks, or for 30 or 60
 seconds; a host that cannot be reached for 30 seconds, and one that refused
 your key or credit for 10 minutes; a model that does not exist or is not open
-to you for as long as the LLMs object lives.
+to you for as long as the LLMs object lives. If that rules out the model you
+asked for, a warning says for how long, and which model is asked instead.
+
+Without LiteLLM, asking for a remote model raises ImportError. If you asked for
+a local model and it fails, the other local ones are still asked.
 
 If no model answers, FailoverError says what was tried, and why each request
 failed. Completion.attempts says the same of a call that did succeed.
@@ -129,6 +133,7 @@ win over model_scores. The show command does not show those skills.
 from __future__ import annotations
 
 import logging
+import math
 import os
 import statistics
 import time
@@ -163,7 +168,7 @@ from emmykit.llm.policy import (
 from emmykit.llm.refresh import SCORES_MAX_AGE, default_cache_dir, load_catalogue, load_scores
 from emmykit.llm.scores import RowScores, ScoreRule, ScoreRuleError, load_rule
 from emmykit.llm.scores_data import MIN_METRIC_MODELS, Benchmarks, EpochIndex, ScoresData
-from emmykit.llm.transport import Reply, Request, RequestRejectedError, Transport, TransportError
+from emmykit.llm.transport import Reply, Request, RequestRejectedError, TransientError, Transport, TransportError
 from emmykit.network import is_internet_available
 
 class SelectionStrategy(str, Enum):
@@ -877,8 +882,9 @@ class LLMs:
         Send a prompt to a model, and to the next best ones if it fails; say who answered and what it cost.
 
         The other candidates are those of the applied config, best first under its strategy. A model
-        whose limits are known to be too small for the prompt is left out. The policy file is not read
-        again, and the selected model stays the same.
+        whose limits are known to be too small for the prompt is left out. If the requested model is being
+        left alone after an earlier failure, a warning says so when another one is asked instead. The policy
+        file is not read again, and the selected model stays the same.
 
         Without an applied config, name a model. It is then the only one asked, by its name as given; where
         only_cleared_models is on by default it is refused.
@@ -899,7 +905,8 @@ class LLMs:
             The reply, and how it was got.
 
         Raises:
-            ImportError:     If a remote model is to be asked and LiteLLM is not installed.
+            ImportError:     If the requested model is remote, it is asked, and LiteLLM is not installed. Another
+                             remote model that would stand in counts as one whose host was not reached.
             NotClearedError: If only_cleared_models is set and a model that is to be asked is not loaded and
                              cleared, or its requests cannot be kept to its cleared host and that host's
                              own key. No other model stands in for it.
@@ -923,8 +930,10 @@ class LLMs:
         messages: tuple[Mapping[str, str], ...] = ({"role": "user", "content": prompt},)
         if system_message:
             messages = ({"role": "system", "content": system_message}, *messages)
+        requested = self._canonical(model)
 
         fitted: dict[str, tuple[int, int]] = {}  # by model, as counting a long prompt takes time
+        prepared:                 set[str] = set()  # models
 
         def fit(name: str) -> tuple[int, int]:
             """Return the prompt's tokens and the room for a reply; ValueError if the prompt does not fit."""
@@ -936,8 +945,12 @@ class LLMs:
             """Make sure that a request may be sent, and wait until the rate limits allow it."""
             self._assert_sendable(name)
             tokens_in, room = fit(name)
-            if room < asked_tokens:
-                logging.warning("Clamped max_tokens from %d to %d to fit %s", asked_tokens, room, name)
+            if name not in prepared:  # not a retry
+                if name != requested and not prepared:  # the engine passes over the first one only if it is cooling
+                    self._warn_passed_over(requested, name)
+                if room < asked_tokens:
+                    logging.warning("Clamped max_tokens from %d to %d to fit %s", asked_tokens, room, name)
+                prepared.add(name)
             self._throttle_if_needed(
                 provider=(self.model_info.get(name, {}) or {}).get("provider", "Unknown"),
                 model=name,
@@ -951,9 +964,14 @@ class LLMs:
                                         temperature=self._temperature_for(name, asked_temp))
             transport = self._transport_for(request.host)
             self._assert_sendable(name)  # again, as the throttle can have waited for a minute
-            return transport.send(request)
+            try:
+                return transport.send(request)
+            except ImportError:
+                if name == requested:
+                    raise
+                # The caller did not ask for this one, and a local model may still answer.
+                raise TransientError("LiteLLM is not installed", connection=True) from None
 
-        requested = self._canonical(model)
         # A refusal and a prompt that does not fit are found before each request too. But the engine passes
         # over a model that is cooling down, and what the caller is told must not depend on that.
         self._assert_sendable(requested)
@@ -1038,10 +1056,14 @@ class LLMs:
         try:
             # The engine passes over what is cooling down, and says which model is usable again first.
             pool, ctx, _ = self._selection_pool(self._config, with_cooling=True)
-        except RuntimeError:  # there is no other candidate
+            pool         = [mi for mi in pool if mi.name != requested]
+            if not pool:  # selecting without the requested model raises what rules out the others
+                others = [name for name in self._config.candidate_models if name != requested]
+                self._selection_pool(replace(self._config, candidate_models=others), with_cooling=True)
+        except RuntimeError as e:
+            logging.warning("No other model can stand in for %s: %s", requested, e)
             return
         strategy = self._strategies.get(self._last_strategy) or self._strategies[SelectionStrategy.CHEAPEST.value]
-        pool     = [mi for mi in pool if mi.name != requested]
         while pool:
             try:
                 winner = strategy(pool, ctx).name
@@ -1058,6 +1080,19 @@ class LLMs:
             except ValueError:
                 continue
             yield winner, self._account_host(winner)
+
+    def _warn_passed_over(self, requested: str, instead: str) -> None:
+        """
+        Warn that the requested model is not asked, as it or its host is cooling down.
+
+        Args:
+            requested: The requested model's canonical name.
+            instead:   The model that is asked instead.
+        """
+        left   = max(self._cooldowns.model_left(requested), self._cooldowns.host_left(self._account_host(requested)))
+        period = "for the rest of this session" if math.isinf(left) else f"for the next {math.ceil(left)} s"
+        logging.warning("Model %s is left alone %s, because it or its host failed; asking %s instead",
+                        requested, period, instead)
 
     def _account_host(self, name: str) -> str:
         """Return the host that a model's failures are held against; outside the catalogue, LiteLLM's provider prefix."""
@@ -1169,7 +1204,7 @@ class LLMs:
         """
         Refuse, in strict mode, a model that is not both loaded and cleared, or whose requests cannot be pinned.
 
-        Outside strict mode, there is only a warning if LiteLLM would send the requests elsewhere.
+        Outside strict mode, there is only a warning if LiteLLM would send the requests elsewhere, or add headers.
 
         Args:
             name: The model's canonical name.
@@ -1214,13 +1249,13 @@ class LLMs:
 
     def _redirect_of(self, name: str) -> str:
         """
-        Name what makes LiteLLM send a loaded model's requests to another address than its host's, outside strict mode.
+        Name what makes LiteLLM redirect a loaded model's requests or add headers to them, outside strict mode.
 
         Args:
             name: The model's canonical name.
 
         Returns:
-            Names only, since an address can hold a password; "" if nothing redirects the model.
+            Names only, since a value can hold a password; "" if there is nothing.
         """
         host = self._hosts[self._entries[name].host]
         if host.is_local:  # requests for it do not go through LiteLLM
@@ -1243,14 +1278,15 @@ class LLMs:
 
     def _warn_redirected(self, host_id: str, redirect: str) -> None:
         """
-        Warn, once per host, that a host's requests go to another address; for use outside strict mode.
+        Warn, once per host, that a host's requests may not go to it as they are; for use outside strict mode.
 
         Args:
             host_id:  The host.
-            redirect: The names of what redirects it; "" if nothing does.
+            redirect: The names of what redirects them or adds headers; "" if nothing does.
         """
         if redirect and host_id not in self._redirects_warned:
-            logging.warning("Requests for host %s go where %s points", host_id, redirect)
+            logging.warning("Requests for host %s may go to another address or another model, or carry added headers, "
+                            "because %s is set", host_id, redirect)
             self._redirects_warned.add(host_id)
 
     def _warn_refused(self, host_id: str, outcome: str, obstacle: str) -> None:
@@ -1524,7 +1560,7 @@ class LLMs:
         Only sent when availability_probe and availability_probe_allow_costly are
         both on; otherwise the host's credentials are taken as enough. It goes to
         the host's cheapest chat model with a known price; a host without one
-        counts as available. Results cached by host for availability_probe_ttl_sec.
+        counts as available. Any failure means "no". Results cached by host for availability_probe_ttl_sec.
         """
         cfg = self._config or LLMConfig()
         if not (cfg.availability_probe and cfg.availability_probe_allow_costly):
@@ -1557,10 +1593,11 @@ class LLMs:
         try:
             self._transport_for(request.host).send(request)  # once: it is billed
             ok = True
-        except (TransportError, ImportError) as e:  # without LiteLLM the host is simply unavailable
-            if logging.getLogger().isEnabledFor(logging.DEBUG): logging.debug("availability probe (1-token completion) failed for %s: %s", model, e)
+        except Exception as e:  # also what a caller's transport lets through: unless cached, each model would be billed
+            why = e if isinstance(e, (TransportError, ImportError)) else type(e).__name__  # others may quote anything
+            if logging.getLogger().isEnabledFor(logging.DEBUG): logging.debug("availability probe (1-token completion) failed for %s: %s", model, why)
             ok = False
-        self._availability_cache[host] = (ok, now)
+        self._availability_cache[host] = (ok, time.time())  # not from before the request, which can outlast the window
         return ok
 
     def _is_provider_available(self, provider: str, model: str) -> bool:
