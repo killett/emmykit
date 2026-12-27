@@ -1578,11 +1578,39 @@ def test_a_quoted_prompt_of_several_lines_is_not_about_the_account(
 
 
 @pytest.mark.parametrize(
-    ("times", "expected"), [(20, RequestRejectedError), (21, AccountError)]
+    ("words", "expected"),
+    [
+        # More places than are looked at, all of them quotes.
+        (" ".join([QUOTED] * 25), RequestRejectedError),
+        # The twentieth place is the provider's own.
+        (" ".join([QUOTED] * 19 + [OWN_WORDS]), AccountError),
+        # The twenty-first is not looked at.
+        (" ".join([QUOTED] * 20 + [OWN_WORDS]), RequestRejectedError),
+    ],
 )
-def test_only_so_many_quoted_places_are_looked_at(
-    times: int, expected: type[TransportError]
+def test_only_so_many_places_of_a_phrase_are_looked_at(
+    words: str, expected: type[TransportError]
 ) -> None:
-    """Fails if the work on a long quote has no bound, or the bound is off by one."""
-    words = " ".join([QUOTED] * times)
+    """Fails if a long quote rests the host, or the work on it has no bound."""
     assert type(classify(Refused(400, words), _asking(CREDIT_PROMPT))) is expected
+
+
+@pytest.mark.usefixtures("litellm")
+@pytest.mark.parametrize("escape", [json.dumps, repr])
+@pytest.mark.parametrize(
+    "prompt",
+    [
+        "Define:\ncredit balance\nThanks a lot.",
+        "Define:\tcredit balance\tThanks a lot.",
+        "Define:\r\ncredit balance\r\nThanks a lot.",
+    ],
+)
+def test_a_server_that_quotes_an_escaped_prompt(
+    prompt: str, escape: Callable[[str], str]
+) -> None:
+    """Fails if a quote escaped again by the response body is not seen as one."""
+    with serve(Answer(400, _message(f"Invalid input: {escape(prompt)}"))) as server:
+        error = refusal(
+            server, "openai", messages=({"role": "user", "content": prompt},)
+        )
+    assert type(error) is RequestRejectedError

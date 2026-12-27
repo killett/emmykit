@@ -26,7 +26,7 @@ _log = logging.getLogger(__name__)
 CONNECT_TIMEOUT: Final = 10.0  # seconds; the answer may take longer
 MAX_MESSAGE: Final = 300  # characters of an error message
 _PIECE: Final = 20  # characters that show that a text repeats a prompt
-_MAX_PLACES: Final = 20  # places of one phrase that are checked for a quote
+_MAX_PLACES: Final = 20  # places of one phrase that are looked at
 
 # What providers write in a refusal, in lower case.
 SPENT_QUOTA: Final = "exceeded your current quota"
@@ -497,8 +497,8 @@ def account_words(words: str, messages: Iterable[Mapping[str, str]]) -> list[str
 
     A phrase of :data:`ACCOUNT_WORDS` that the prompt holds does not count where
     the refusal repeats the prompt around it. It still counts if it also stands
-    elsewhere in the refusal. To bound the work, a phrase that stands in more
-    than 20 places counts.
+    elsewhere in the refusal. To bound the work, only its first 20 places are
+    looked at.
 
     Args:
         words: What the refusal says, in lower case.
@@ -515,18 +515,13 @@ def account_words(words: str, messages: Iterable[Mapping[str, str]]) -> list[str
         {"content": str(message.get("content") or "").lower()} for message in messages
     ]
     reduced = [" ".join(message["content"].split()) for message in prompt]
-    text = " ".join(words.split())
+    # A response body escapes a quote's backslashes once more.
+    text = " ".join(words.replace("\\\\", "\\").split())
     counted = []
     for phrase in found:
-        places = list(
-            itertools.islice(re.finditer(re.escape(phrase), text), _MAX_PLACES + 1)
-        )
-        if (
-            not any(phrase in content for content in reduced)
-            or len(places) > _MAX_PLACES
-            or not all(
-                _is_quoted(text, at.start(), len(phrase), prompt) for at in places
-            )
+        places = itertools.islice(re.finditer(re.escape(phrase), text), _MAX_PLACES)
+        if not any(phrase in content for content in reduced) or not all(
+            _is_quoted(text, at.start(), len(phrase), prompt) for at in places
         ):
             counted.append(phrase)
     return counted

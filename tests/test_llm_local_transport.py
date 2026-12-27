@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import json
 import os
 import socket
 import subprocess
@@ -10,7 +11,7 @@ import sys
 import threading
 import time
 import traceback
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -616,6 +617,26 @@ def test_a_quoted_prompt_of_several_lines_is_not_about_the_account(
 ) -> None:
     """Fails if a quote that the body writes with \\n is not seen as one."""
     body = {"message": f"Invalid input: {prompt}"}
+    with serve(Answer(status=400, body=body)) as server:
+        error = _failure(_request(server.url, prompt=prompt))
+
+    assert type(error) is RequestRejectedError
+
+
+@pytest.mark.parametrize("escape", [json.dumps, repr])
+@pytest.mark.parametrize(
+    "prompt",
+    [
+        "Define:\ncredit balance\nThanks a lot.",
+        "Define:\tcredit balance\tThanks a lot.",
+        "Define:\r\ncredit balance\r\nThanks a lot.",
+    ],
+)
+def test_a_server_that_quotes_an_escaped_prompt(
+    prompt: str, escape: Callable[[str], str]
+) -> None:
+    """Fails if a quote escaped again by the response body is not seen as one."""
+    body = {"message": f"Invalid input: {escape(prompt)}"}
     with serve(Answer(status=400, body=body)) as server:
         error = _failure(_request(server.url, prompt=prompt))
 
