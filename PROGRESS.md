@@ -303,9 +303,6 @@ Deferred by the limiter plan (stage 4) and its reviews:
   emmykit counts each model's requests alone, so together they can go over it
   and be refused.
 - A speed includes the time to the first token, which is not measured.
-- A refusal that LiteLLM's transport makes itself, before it sends ("nothing was
-  sent"), looks like a provider's, so the prompt's tokens stay counted for a
-  minute. It would need a mark on the error.
 - Learned limits never expire; the time stored with them is not read.
 - Short replies take up places among a model's 20 recent calls, so a model used
   mostly for short ones may have a speed from few calls, or none.

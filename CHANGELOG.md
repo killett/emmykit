@@ -28,6 +28,9 @@ All notable changes to `emmykit` are documented here. Format follows
   with it. Only models that were used on this computer have a speed, so
   `fastest` prefers one of those.
 - `python -m emmykit.llm show` has a column `tokens/s`.
+- The errors of a transport, `TransportError` and its kinds, say with `sent`
+  whether the request was sent. A transport of your own that refuses before it
+  sends can raise one with `sent=False`, and nothing then stays counted.
 
 ### Changed
 
@@ -35,7 +38,8 @@ For programs that already used `rate_throttle`:
 
 - The limits of 50 requests, 30,000 tokens in and 8,000 out a minute now hold
   only until a model's own are learned, so a program may wait less, or longer if
-  its account allows less. A learned limit counts the requests of its model
+  its account allows less. The 50 requests stay in force for a model that states
+  only token limits. A learned limit counts the requests of its model
   only. Models with nothing learned yet still share the assumed limits of their
   host.
 - A request counts with the tokens that it used, once that is known, and no
