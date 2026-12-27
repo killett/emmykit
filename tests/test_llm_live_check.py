@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import re
 import sys
 import types
 from collections.abc import Callable
@@ -76,7 +77,7 @@ def sent(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[dict[str, Any]
             raise AuthenticationError(f"Incorrect API key provided: {live.BAD_KEY}.")
         if "no-such-model" in kwargs["model"]:
             raise ValueError("no such model")
-        usage = {"prompt_tokens": 3, "completion_tokens": 4}
+        usage = Choice(prompt_tokens=3, completion_tokens=4)
         choice = Choice(message={"content": REPLY}, finish_reason="stop")
         return Response(choices=[choice], usage=usage)
 
@@ -243,7 +244,7 @@ def test_the_temperature_cases_differ_only_in_drop_params(
 
 
 def test_the_long_prompt_is_only_sent_when_asked_for(
-    sent: list[dict[str, Any]], tmp_path: Path
+    sent: list[dict[str, Any]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Fails if the costly case runs by default, or fits the model's context.
 
@@ -253,6 +254,8 @@ def test_the_long_prompt_is_only_sent_when_asked_for(
     _run()
     assert max(len(r["messages"][-1]["content"].split()) for r in sent) == 1
     sent.clear()
+    # A file of its own, or the second run waits for the rate limits of the first.
+    monkeypatch.setattr(live, "THROTTLE_DB", tmp_path / "second.db")
     _run("y", "--long-prompt")
     long = [r for r in sent if len(r["messages"][-1]["content"].split()) > 200_000]
     assert sorted(r["model"] for r in long) == [
@@ -339,3 +342,168 @@ def test_the_file_is_written_when_no_key_is_in_it(tmp_path: Path) -> None:
     out = tmp_path / "f.json"
     live.write_fixtures(out, {"cases": [{"note": "fine"}]}, [OPENAI_KEY])
     assert json.loads(out.read_text(encoding="utf-8")) == {"cases": [{"note": "fine"}]}
+
+
+WRONG = "wrong key first"
+HAIKU = "anthropic/claude-haiku-5-5"
+MINI = "openai/gpt-5-mini"
+
+
+def _through_llms(sent: list[dict[str, Any]]) -> list[tuple[str, str]]:
+    """Return model and key of the requests made through `LLMs`."""
+    return [(r["model"], r["api_key"]) for r in sent if len(r["messages"]) == 2]
+
+
+def test_a_library_case_records_who_answered_and_what_it_cost(
+    sent: list[dict[str, Any]], tmp_path: Path
+) -> None:
+    """Fails if `complete()` is not used, or its counts or cost are lost or swapped.
+
+    The reply states 3 tokens in and 4 out. At $0.25 and $1 per million that is
+    $0.00000475 on gpt-5-mini.
+    """
+    _run()
+    case = next(
+        c for c in _cases(tmp_path) if c["case"] == "library" and c["model"] == MINI
+    )
+    assert case["outcome"] == "ok"
+    assert case["finish_reason"] == "stop"
+    assert (case["tokens_in"], case["tokens_out"]) == (3, 4)
+    assert case["cost"] == pytest.approx(4.75e-6)
+    assert isinstance(case["seconds"], float) and 0 <= case["seconds"] < 30
+
+
+def test_a_library_case_prints_the_model_the_cost_and_the_time(
+    sent: list[dict[str, Any]], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Fails if the cost or the time is not shown, or the cost is rounded away.
+
+    3 tokens in and 4 out cost $0.000023 on Haiku, at $1 and $5 per million.
+    """
+    _run()
+    out = capsys.readouterr().out
+    assert re.search(rf"worked  {HAIKU}, through LLMs: \$0\.000023, \d+\.\d\d s\n", out)
+
+
+def test_the_file_states_its_new_format(
+    sent: list[dict[str, Any]], tmp_path: Path
+) -> None:
+    """Fails if files of the old and the new shape carry the same number."""
+    _run()
+    data = json.loads((tmp_path / live.DEFAULT_OUT).read_text(encoding="utf-8"))
+    assert data["format"] == 2
+
+
+def test_behind_a_wrong_key_the_other_provider_answers(
+    sent: list[dict[str, Any]], tmp_path: Path
+) -> None:
+    """Fails if a provider lacks the case, or its attempts are not recorded."""
+    assert _run() == 0
+    cases = [c for c in _cases(tmp_path) if c["case"] == WRONG]
+    assert [(c["asked"], c["model"], c["outcome"]) for c in cases] == [
+        (MINI, HAIKU, "ok"),
+        (HAIKU, MINI, "ok"),
+    ]
+    attempts = cases[0]["attempts"]
+    assert [(a["model"], a["outcome"]) for a in attempts] == [
+        (MINI, "account refused"),
+        (HAIKU, "ok"),
+    ]
+    assert all(isinstance(a["seconds"], float) for a in attempts)
+
+
+def test_only_the_first_provider_gets_the_wrong_key(
+    sent: list[dict[str, Any]],
+) -> None:
+    """Fails if the wrong key reaches the second provider or a later case."""
+    _run()
+    assert _through_llms(sent) == [
+        (MINI, OPENAI_KEY),
+        ("anthropic/claude-haiku-5-5", ANTHROPIC_KEY),
+        ("anthropic/claude-sonnet-5-6", ANTHROPIC_KEY),
+        (MINI, live.BAD_KEY),
+        (HAIKU, ANTHROPIC_KEY),
+        (HAIKU, live.BAD_KEY),
+        (MINI, OPENAI_KEY),
+    ]
+
+
+def test_with_one_key_there_is_no_wrong_key_case(
+    sent: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Fails if a wrong key is tried with no provider behind it."""
+    monkeypatch.delenv("ANTHROPIC_API_KEY")
+    assert _run() == 0
+    assert WRONG not in [c["case"] for c in _cases(tmp_path)]
+
+
+def test_the_key_is_restored_when_the_run_is_interrupted(
+    sent: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fails if Ctrl-C during the case leaves the wrong key in the environment."""
+    works: Callable[..., Any] = sys.modules["litellm"].completion
+
+    def interrupted(**kwargs: Any) -> Any:
+        if len(kwargs["messages"]) == 2 and kwargs["api_key"] == live.BAD_KEY:
+            raise KeyboardInterrupt
+        return works(**kwargs)
+
+    monkeypatch.setattr(sys.modules["litellm"], "completion", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        _run()
+    assert os.environ["OPENAI_API_KEY"] == OPENAI_KEY
+
+
+def test_the_details_of_the_attempts_are_redacted(
+    sent: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Fails if what a provider said is saved as it came."""
+    works: Callable[..., Any] = sys.modules["litellm"].completion
+
+    def talkative(**kwargs: Any) -> Any:
+        if kwargs.get("api_key") == live.BAD_KEY:
+            raise AuthenticationError("no such key in org-AbC123xyz")
+        return works(**kwargs)
+
+    monkeypatch.setattr(sys.modules["litellm"], "completion", talkative)
+    _run()
+    case = next(c for c in _cases(tmp_path) if c["case"] == WRONG)
+    detail = case["attempts"][0]["detail"]
+    assert "no such key in [removed]" in detail
+    assert "AbC123xyz" not in (tmp_path / live.DEFAULT_OUT).read_text(encoding="utf-8")
+
+
+def test_a_wrong_key_case_without_an_answer_fails_and_keeps_its_attempts(
+    sent: list[dict[str, Any]],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Fails if a failover that did not work passes, or what was tried is lost."""
+    works: Callable[..., Any] = sys.modules["litellm"].completion
+    broken_keys: list[str] = []
+
+    def nobody_behind(**kwargs: Any) -> Any:
+        if len(kwargs["messages"]) == 2:
+            if kwargs["api_key"] == live.BAD_KEY:
+                broken_keys.append(kwargs["model"])
+            elif broken_keys and broken_keys[-1] == MINI and kwargs["model"] == HAIKU:
+                raise AuthenticationError("refused")
+        return works(**kwargs)
+
+    monkeypatch.setattr(sys.modules["litellm"], "completion", nobody_behind)
+    assert _run() == 1
+    case = next(c for c in _cases(tmp_path) if c["case"] == WRONG)
+    assert case["outcome"] == "error"
+    assert [a["model"] for a in case["attempts"]] == [MINI, HAIKU]
+    assert f"FAILED  {MINI} with a wrong key" in capsys.readouterr().out
+
+
+def test_the_cost_of_a_wrong_key_case_is_that_of_the_model_behind() -> None:
+    """Fails if the refused model is priced instead of the one that answers.
+
+    (100 + 2) tokens in at $1 per million and 1024 out at $5 per million.
+    """
+    rows = sample_catalogue().entries
+    case = live.Case(WRONG, rows[MINI], None, behind=rows[HAIKU])
+    assert live.most_it_can_cost([case]) == pytest.approx(102e-6 + 5120e-6)
