@@ -83,6 +83,8 @@ Inputs the design implies but does not spell out, most likely first. Each has a 
 
 An entry in the config also holds for a local server. A field of `RateLimits` that is 0 is not limited; the entry replaces learned and assumed limits as a whole.
 
+> **Changed while carrying out the plan** (see the rulings at the end): the assumed limits always count the asking model's own requests, also once something is learned for it, and a host's entry also holds for a model outside the catalogue whose name starts with that host's id.
+
 ## What becomes of a reservation
 
 | What happened | Requests | Tokens in | Tokens out |
@@ -416,4 +418,17 @@ def _limits_in_force(name: str, row: CatalogueEntry | None, overrides: Mapping[s
 
 ## Rulings made while carrying out this plan
 
-None yet.
+The controller decided these on 2026-12-26 and 2026-12-27, without asking. Each says what it costs if it was wrong.
+
+1. `speed_source` is `none` for an unknown speed, as the sources of the skills are. If wrong: a rename.
+2. A limit above 0 stays at least 1 after the headroom, because 0 means "not limited". If wrong: nothing.
+3. A failing switch to SQLite's WAL mode does not stop the log from being used in its default mode. Before, programs that started together on a new file lost requests. If wrong: nothing.
+4. **Under assumed limits a request's own model always counts,** also once something is learned for it. The plan's sentence left the asking model out as well, so at the moment of learning, all waiting requests went out at once: up to 120 in one window instead of 45. If wrong: one longer wait.
+5. The waiting loop works out the limits anew on every pass, so that a learned limit takes over while a request waits. If wrong: a small read for each pass.
+6. A host's entry in `rate_limits` also holds for a model that is not in the catalogue, if its name starts with that host's id. A cap on a host must not have a silent exception. If wrong: a few lines.
+7. Calls of models outside the catalogue may be stored. Nothing shows them. If wrong: nothing.
+8. `speed_floor=0` means no floor everywhere, as one part of the code already read it. Otherwise a config that asks for nothing would depend on the log. If wrong: nothing.
+9. Every transport error can say that nothing was sent, and the reservation is then removed, as the plan's table says. Without that, a refusal by emmykit itself kept the prompt's tokens for a minute. If wrong: a few lines.
+10. The live check's `speed` case asks for at most 2,000 tokens instead of 600 and waits up to 120 s, because a cheap model can reason first. It worked if its own reply had at least 50 tokens and a speed was measured, with or without text. If wrong: a cent or two for each run.
+11. The lowest LiteLLM to test with is 1.112.0, which the `llm` extra asks for since 0.9.0; Task 6 names an older one. If wrong: nothing.
+12. Task 5 was done before Task 4, since it shares no code with the others. If wrong: nothing.
