@@ -6,7 +6,8 @@ the :class:`~emmykit.llm.transport.TransportError`. It knows no transport and no
 policy: any other exception ends the run.
 
 A run has two phases. In the first, each candidate that may be asked has its turn.
-If none answers, the second one waits for those that will soon be usable again.
+If none answers, the second one waits for those that will soon be usable again. If
+there was nobody to ask in either, one candidate is asked before its rest is over.
 """
 
 from __future__ import annotations
@@ -31,6 +32,7 @@ from emmykit.llm.transport import (
     ModelUnavailableError,
     RateLimitedError,
     Reply,
+    RequestRejectedError,
     TransientError,
     TransportError,
 )
@@ -48,6 +50,9 @@ _NOT_READY = "not ready"  # the ``kind`` of what keeps a model from being asked
 
 # What ends by itself, so that waiting is of use.
 _PASSING = frozenset({RateLimitedError.kind, TransientError.kind, _NOT_READY})
+
+# For how long to rest after these is a guess of ours, so a model may be usable before.
+_GUESSED = frozenset({TransientError.kind, RequestRejectedError.kind})
 
 _MAX_DETAIL = 300
 
@@ -129,8 +134,8 @@ class Rest:
 class Cooldowns:
     """Models and hosts to leave alone for a while.
 
-    Each cooldown ends by itself. None is ended early or shortened. Of two that
-    overlap, the one that lasts longer is kept, with its reason.
+    Each cooldown ends by itself, unless :meth:`end` ends it. None is shortened. Of two
+    that overlap, the one that lasts longer is kept, with its reason.
     """
 
     def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
@@ -170,6 +175,17 @@ class Cooldowns:
             detail: What the provider said.
         """
         self._cool(self._hosts, host, seconds, kind, detail)
+
+    def end(self, model: str, host: str) -> None:
+        """Forget why a model and its host were left alone.
+
+        Args:
+            model: The model.
+            host: Its host. It is no longer asked last either.
+        """
+        self._models.pop(model, None)
+        self._hosts.pop(host, None)
+        self._hanging.pop(host, None)
 
     def ask_host_last(self, host: str, seconds: float) -> None:
         """Prefer other hosts for a while, but leave this one in use.
@@ -314,11 +330,18 @@ def run_failover(
     at all: if no request reached its host, one after a wait included, and the models
     that could still be waited for rest for that reason too.
 
+    If no request was sent by then, one candidate is asked before its rest is over,
+    once and without retries: the one that is back first of those that rest only for a
+    temporary failure, a time-out included, or for a rejected request. A candidate whose
+    host asked for a pause or refused the key, or that does not exist, is left alone.
+    What comes of the request replaces the old rest.
+
     Args:
         candidates: Model and host of each candidate, best first. Read one at a
             time, and no further than needed.
         attempt: Makes one request to a model.
-        cooldowns: What to leave alone. Failures are added to it.
+        cooldowns: What to leave alone. Failures are added to it, and a request that is
+            made before a rest is over ends that rest.
         max_candidates: Most models to ask in each of the two phases; less than 1
             counts as 1. In the first, a model whose host could not be reached at
             its last request is not counted.
@@ -327,7 +350,8 @@ def run_failover(
             seconds; a negative one or NaN counts as 0. What ``prepare`` waits
             counts too, except before the first request to the first candidate,
             which has no limit. ``max_wait`` is also the longest time to wait in the
-            second phase, for all models together.
+            second phase, for all models together, and what is left of it goes for
+            the request that is made before a rest is over.
         sleep: Waits for some seconds.
         clock: Gives the time in seconds, to time the requests.
         rng: Gives a random number from 0 to 1, to spread the retries.
@@ -411,6 +435,7 @@ class _Run:
         self._counted = 0  # of those tried, how many use up a place
         self._struggling: set[str] = set()  # hosts
         self._unreached: set[str] = set()  # hosts, now or in an earlier run
+        self._sent = False  # whether a request that failed could be sent at all
         self._failed_otherwise = False  # than by not reaching the host
         self._asked_for: str | None = None  # the first candidate
         # Model -> host: passed over because one of the two was cooling, failed in a
@@ -446,16 +471,18 @@ class _Run:
     def wait_for_one(self) -> tuple[str, Reply] | None:
         """Go through the second phase: wait for the models that are back soon.
 
+        If there was no request to send by its end, one model is asked early.
+
         Returns:
             The model that answered and its reply; ``None`` if none did.
         """
         left = self._max_wait
         asked = 0
         while asked < self._places:
-            soonest = self._back_first()
-            if soonest is None or soonest[0] > left:
-                return None
-            wait, model = soonest
+            waits = self._waits(_PASSING)
+            if not waits or waits[0][0] > left:
+                break
+            wait, model = waits[0]
             if wait > 0:
                 _log.warning(
                     "No model answered; waiting %d s until %s can be asked again",
@@ -476,7 +503,41 @@ class _Run:
                 return model, result
             self._failed(host, result, _stated(result))
             if self._seems_offline():
-                return None
+                break
+        return self._ask_early(left)
+
+    def _ask_early(self, left: float) -> tuple[str, Reply] | None:
+        """Ask one model before its rest is over, if no request was sent in this run.
+
+        Args:
+            left: How long a stand-in may be waited for, in seconds. If the request to
+                one cannot be made in that time, the next one is looked at.
+
+        Returns:
+            The model that answered and its reply; ``None`` if it did not, or if there
+            was no model to ask.
+        """
+        if self._sent:
+            return None
+        end = self._clock() + left
+        for _, model in self._waits(_GUESSED):
+            no_limit = model == self._asked_for
+            may_wait = math.inf if no_limit else max(end - self._clock(), 0.0)
+            if self._get_ready(model, may_wait) is None:
+                continue
+            _log.warning(
+                "No model is usable, or back soon enough; asking %s once, before its "
+                "rest is over",
+                model,
+            )
+            host = self._later.pop(model)
+            result = self._ask(model)
+            # First, as a longer old rest would hide the new one from the next run.
+            self._cooldowns.end(model, host)
+            if not isinstance(result, TransportError):
+                return model, result
+            self._failed(host, result, _stated(result))
+            return None
         return None
 
     def summary(self) -> str:
@@ -638,8 +699,10 @@ class _Run:
         self.attempts.append(made)
         if isinstance(result, TransportError):
             _log.warning("%s", _describe(made))
-            if not _is_unreached(result) or result.kind != TransientError.kind:
+            if _is_unsent(result) or not _is_unreached(result):
                 self._failed_otherwise = True
+            if not _is_unsent(result):
+                self._sent = True
         return result
 
     def _failed(self, host: str, error: TransportError, stated: float | None) -> None:
@@ -676,33 +739,38 @@ class _Run:
         )
         return [(name, rest) for name, rest in found if rest is not None]
 
-    def _back_first(self) -> tuple[float, str] | None:
-        """Find the model that is usable again first.
+    def _waits(self, reasons: frozenset[str]) -> list[tuple[float, str]]:
+        """List the models that rest for certain reasons only.
+
+        Args:
+            reasons: The kinds of failure.
 
         Returns:
-            Seconds until then, and the model; ``None`` if there is none that rests
-            only for a reason that passes.
+            Seconds until a model is usable again, and the model; the one that is back
+            first comes first.
         """
         waits = [
             (wait, model)
             for model, host in self._later.items()
-            if (wait := self._time_until(model, host)) is not None
+            if (wait := self._time_until(model, host, reasons)) is not None
         ]
-        return min(waits, key=lambda wait: wait[0], default=None)  # the first if equal
+        return sorted(waits, key=lambda wait: wait[0])  # those that are equal stay put
 
-    def _time_until(self, model: str, host: str) -> float | None:
+    def _time_until(
+        self, model: str, host: str, reasons: frozenset[str] = _PASSING
+    ) -> float | None:
         """Say when a model is usable again.
 
         Args:
             model: The model.
             host: Its host.
+            reasons: Kinds of failure; by default those for which waiting is of use.
 
         Returns:
-            Seconds; ``None`` if waiting is of no use, as it rests for a reason that
-            does not pass.
+            Seconds; ``None`` if it, or its host, rests for any other reason.
         """
         rests = [rest for _, rest in self._rests(model, host)]
-        if any(rest.kind not in _PASSING for rest in rests):
+        if any(rest.kind not in reasons for rest in rests):
             return None
         return max((rest.seconds for rest in rests), default=0.0)
 
@@ -755,6 +823,19 @@ def _is_unreached(error: TransportError) -> bool:
         Whether no connection was made.
     """
     return isinstance(error, TransientError) and error.connection
+
+
+def _is_unsent(error: TransportError) -> bool:
+    """Say whether there was no way to send a request, so that nobody was asked.
+
+    Args:
+        error: Why it failed.
+
+    Returns:
+        Whether no connection was made for a reason of its own, such as a library that
+        is missing.
+    """
+    return _is_unreached(error) and error.kind != TransientError.kind
 
 
 def _hung(error: TransportError) -> bool:

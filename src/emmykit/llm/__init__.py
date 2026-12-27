@@ -138,9 +138,15 @@ soon enough, and asks each of them once more. A warning says for which model
 it waits, and how long. So a connection that is lost for a few seconds costs a
 program some time, but no answer. A model that did not answer in time is not
 asked again in the same call. If no host can be reached at all, the call ends
-after it has waited for one of them, usually within a minute. In the end,
-FailoverError says what was tried, why each request failed, and what was left
-alone, for how long and why.
+after it has waited for one of them, usually within a minute.
+
+If every model is left alone for longer than the call may wait, it still asks
+one of them once, the one that is back first of those that timed out, had a
+temporary failure or rejected an earlier prompt, and if that one answers, it
+is no longer left alone.
+
+In the end, FailoverError says what was tried, why each request failed, and
+what was left alone, for how long and why.
 
 A prompt that by emmykit's own count does not fit the requested model is a
 ValueError, and a model that may not be sent to is a NotClearedError: no other
@@ -1061,8 +1067,9 @@ class LLMs:
         The other candidates are those of the applied config, best first under its strategy. A model
         whose limits are known to be too small for the prompt is left out. If the requested model is being
         left alone after an earlier failure, a warning says so when another one is asked instead. If no model
-        answers, those that are about to be usable again are waited for. The policy file is not read again,
-        and the selected model stays the same.
+        answers, those that are about to be usable again are waited for. If there was none to ask at all, one
+        that is being left alone is asked once. The policy file is not read again, and the selected model stays
+        the same.
 
         Without an applied config, name a model. It is then the only one asked, by its name as given; where
         only_cleared_models is on by default it is refused.

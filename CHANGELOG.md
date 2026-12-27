@@ -62,7 +62,10 @@ To upgrade code that uses `LLMs`: remove `rate_retry_max_attempts` from your
   or a temporary failure keeps out, if they are back within
   `rate_retry_max_wait`, before it raises `FailoverError`. It does not wait for
   a model that timed out in the same call, and if no host can be reached at all,
-  it waits for one of them only.
+  it waits for one of them only. A call that could ask no model at all asks one
+  that is left alone, once: the one that is back first, of those that timed out,
+  had a temporary failure or rejected a request. So a program that names a single
+  model loses one prompt to a time-out, not those that follow too.
 - **Breaking:** `LLMConfig.rate_retry_max_wait` is now the longest time spent
   waiting on one model, all its waits together, except before the first request
   to the model that you asked for. Retries no longer depend on `rate_throttle`.

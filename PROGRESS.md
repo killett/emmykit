@@ -37,9 +37,10 @@ They were released as 0.8.0 the same day.
   with its own `.tasks.json`, on branch `llm-transport`. The execution ledger
   is the git-ignored
   `.superpowers/sdd/2026-12-26-llm-transport-and-client/progress.md`.
-- **Next action:** Tasks 0 to 8 of the stage 3 plan are done, and so is the fix
-  wave after the whole-branch review of the stage. Next: the re-review of that
-  wave, then the owner's live run (Task 9 of the plan).
+- **Next action:** Tasks 0 to 8 of the stage 3 plan are done, and so are the fix
+  wave after the whole-branch review of the stage, the re-review of that wave, and
+  the one fix it asked for before a release. Next: the owner's live run (Task 9 of
+  the plan).
 
 ## Deferred items
 
@@ -186,6 +187,17 @@ Limits that were accepted:
   way that may pass. What is not bounded: a remote answer that trickles, as
   `request_timeout` then limits each silence; and the throttle before the first
   request, if other programs keep filling its window.
+- If other programs on the computer keep taking the room that the throttle leaves,
+  a stand-in can wait for it for up to a minute (`rate_retry_max_wait`) and then
+  not be asked. That takes no place, and the next model of the same provider starts
+  with a fresh minute. So a call can spend a minute on each model of a busy provider
+  before it asks a free one: 540 s at worst in a simulation, and 120 s in the median
+  if the others win the room half the time.
+- In strict mode, declared local servers that come up after `apply_config()` are
+  loaded in one go. If one of them serves a model that contradicts its declared lab,
+  such as `qwen-x` on a server declared as `meta`, none of them is used, and a call
+  can fail although another server is up and could answer. It fails closed, and a
+  warning names the cause. `apply_config()` refuses such a config outright.
 - The formula of `request_timeout` (60 s and 0.1 s for each token) is a
   judgement. It has not been measured against real providers.
 - A program that starts offline keeps using local models when the internet is
@@ -298,7 +310,7 @@ For stage 4 (the limiter):
 
 - **Calls made in the scores plan and its review fixes (Claude, 2026-12-24; the owner can overturn each):** the Epoch index and the benchmark entries are two cached documents beside the catalogue; the benchmarks file keeps scores for the rule's metrics only, and a count for the other metrics of the same benchmarks; `check` has no flagship test, and reports instead a host with no measured skill on a current model, a rule metric with fewer than 8 scores, a newer benchmark version, a dead alias, and stale or missing data; local models get no score from open data; `LLMs(catalogue=...)` without `scores=` loads no scores; the trial script is deleted and a stored ranking of all six default hosts is the regression check; a download in which a rule metric has lost its scores is refused whatever its age; a broken rule file costs only the skills; among equally recent scored parents the lowest value is inherited; scores are refreshed weekly at most. Every ruling is listed at the end of the stage 2 plan.
 
-- **Calls made in the fix wave after the whole-branch review of stage 3 (Claude, 2026-12-26; the owner can overturn each):** the last of a call's places, if there are at least three, is kept for a local model, so that providers in trouble, however many, do not keep it from its turn; after a time-out of more than 30 s, later calls ask the other models of that host last while the model rests, since with a strategy that ranks one provider's models first almost every call hung on another of them; a model whose retry the throttle does not let through in time has used its place and rests for its failure, since otherwise one call went through 60 models and 86 requests (`max_tokens=5000`); a stand-in that lacks LiteLLM fails with a kind of its own, "library missing", so that nothing waits for it; a bare model id keeps its meaning when a local server that comes up late offers it too; a model that hung is not asked again in the second phase of the same call; the second phase ends after its first request if no host could be reached in the whole call, unless a model that could still be waited for rests for another reason, such as a rate limit; a connection that is not made in time counts as "not reached", not as "hung"; the live check deletes its own rate log before it sends, and the reviewer's decoy test is part of the suite.
+- **Calls made in the fix wave after the whole-branch review of stage 3 (Claude, 2026-12-26; the owner can overturn each):** the last of a call's places, if there are at least three, is kept for a local model, so that providers in trouble, however many, do not keep it from its turn; after a time-out of more than 30 s, later calls ask the other models of that host last while the model rests, since with a strategy that ranks one provider's models first almost every call hung on another of them; a model whose retry the throttle does not let through in time has used its place and rests for its failure, since otherwise one call went through 60 models and 86 requests (`max_tokens=5000`); a stand-in that lacks LiteLLM fails with a kind of its own, "library missing", so that nothing waits for it; a bare model id keeps its meaning when a local server that comes up late offers it too; a model that hung is not asked again in the second phase of the same call; the second phase ends after its first request if no host could be reached in the whole call, unless a model that could still be waited for rests for another reason, such as a rate limit; a connection that is not made in time counts as "not reached", not as "hung"; the live check deletes its own rate log before it sends, and the reviewer's decoy test is part of the suite; when a call asks a model before its rest is over, because there is nobody else to ask, what comes of that request replaces the old rest, since a longer old one would hide a new "wait 20 s" from the next call, or make a loop burn through its prompts while a server starts again.
 
 ## Gotchas
 

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
@@ -19,6 +20,14 @@ from emmykit.constants import DEFAULT_ENCODING
 from emmykit.llm.catalogue import CatalogueEntry, HostInfo
 
 _log = logging.getLogger(__name__)
+
+# A scheme, perhaps a user and password, a host and perhaps a port, then the rest. The
+# "?+" keeps the scheme from being read as a host if what follows it is no address.
+_ADDRESS = re.compile(
+    r"([a-z][a-z0-9+.-]*://)?+(?:[^/?#]*@)?"
+    r"([^/?#@:\[\]]*|\[[^/?#@\[\]]*\])(:[0-9]*)?(?=[/?#]|\Z)",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True)
@@ -62,12 +71,11 @@ def _without_secrets(url: str) -> str:
         url: The address of a server.
 
     Returns:
-        The address without user, password, query and fragment, any of which can hold
-        a secret.
+        Its scheme, host and port, as any other part can hold a secret; or that it is
+        not valid.
     """
-    scheme, separator, rest = url.rpartition("://")
-    rest = rest.rpartition("@")[2]  # first, as a password can hold any character
-    return f"{scheme}{separator}{rest.partition('?')[0].partition('#')[0]}"
+    found = _ADDRESS.match(url)
+    return "".join(found.groups(default="")) if found else "an invalid address"
 
 
 def http_get_json(

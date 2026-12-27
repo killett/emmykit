@@ -7,6 +7,7 @@ the bundled catalogue. Settings are the defaults unless a test names them.
 
 from __future__ import annotations
 
+import math
 import os
 import socket
 import time
@@ -22,6 +23,7 @@ from emmykit.llm import LLMConfig, LLMs, LocalEndpoint
 from emmykit.llm.catalogue import Catalogue, CatalogueEntry, HostInfo
 from emmykit.llm.failover import FailoverError
 from emmykit.llm.transport import (
+    AccountError,
     ModelUnavailableError,
     RateLimitedError,
     Request,
@@ -326,6 +328,140 @@ def test_a_provider_that_hangs(
     asked = [name for name in transport.models if name.startswith("openai/")]
     assert asked == [OPENAI] * hangs
     assert world.now - began <= minutes * 60.0
+
+
+# ---- a program that names one model, or a few ----
+
+
+@pytest.mark.parametrize("throttle", [True, False])
+@pytest.mark.parametrize("pause", [0.0, 1.0])
+@pytest.mark.parametrize("model", [OPENAI, LOCAL])
+def test_one_hang_costs_a_program_with_one_model_one_prompt(
+    world: World, tmp_path: Path, model: str, pause: float, throttle: bool
+) -> None:
+    """Fails if every prompt is lost until the model has rested for its time-out.
+
+    The model hangs once and is well again. It rests for 160 s, or for 600 s if it is
+    local, and a call waits for at most 60 s. 0.8.0 answered 99 of 100 prompts, the first
+    versions of failover 9.
+    """
+    world.box_is_up = True
+
+    def answer(request: Request) -> Outcome:
+        world.now += pause
+        if len(transport.requests) == 10:
+            late = TransientError("timed out", timed_out=True)
+            return world.after(request.timeout, late)
+        return world.after(1.0)
+
+    models, transport = applied(
+        tmp_path,
+        answer,
+        candidate_models=[model],
+        local_endpoints=[BOX],
+        rate_throttle=throttle,
+    )
+    seen = loop(models, model, 100, max_tokens=1000)
+    assert seen == {model.rpartition("/")[0]: 99, "failed": 1}
+    assert len(transport.requests) == 100
+
+
+@pytest.mark.parametrize("throttle", [True, False])
+@pytest.mark.parametrize("names", [1, 3])
+def test_a_prompt_that_every_named_model_rejects_costs_only_itself(
+    world: World, tmp_path: Path, names: int, throttle: bool
+) -> None:
+    """Fails if one bad prompt takes the good ones of the next minute with it.
+
+    0.8.0 answered 99 of 100 prompts, the first versions of failover 9.
+    """
+
+    def answer(request: Request) -> Outcome:
+        bad = request.messages[0]["content"] == "bad"
+        return world.after(1.0, RequestRejectedError("HTTP 400") if bad else "ok")
+
+    models, transport = applied(
+        tmp_path,
+        answer,
+        candidate_models=[f"openai/m{n}" for n in range(names)],
+        rate_throttle=throttle,
+    )
+    assert loop(models, OPENAI, 9) == {"openai": 9}
+    with pytest.raises(FailoverError) as caught:
+        models.complete("bad", model=OPENAI)
+    assert len(caught.value.attempts) == names
+    assert loop(models, OPENAI, 90) == {"openai": 90}
+    assert len(transport.requests) == 99 + names
+
+
+def test_a_server_that_hangs_and_is_then_started_again(
+    world: World, tmp_path: Path
+) -> None:
+    """Fails if a loop burns through its prompts while its only server starts.
+
+    The server takes one prompt, never answers it, and is down for 20 s after that. The
+    next call finds it down at once. The one after that has to wait for it, although the
+    rest for the time-out would be too long to wait for.
+    """
+    down_until = [math.inf]
+    world.box_is_up = True
+
+    def answer(request: Request) -> Outcome:
+        if len(transport.requests) == 10:
+            late = TransientError("timed out", timed_out=True)
+            world.now += request.timeout
+            down_until[0] = world.now + 20.0
+            return late
+        if len(transport.requests) > 10 and world.now < down_until[0]:
+            lost = TransientError("could not connect", connection=True)
+            return world.after(0.05, lost)
+        return world.after(1.0)
+
+    models, transport = applied(
+        tmp_path, answer, candidate_models=[LOCAL], local_endpoints=[BOX]
+    )
+    assert loop(models, LOCAL, 100) == {"local:box": 98, "failed": 2}
+
+
+def test_a_local_model_that_hung_is_asked_though_litellm_is_missing(
+    world: World, tmp_path: Path
+) -> None:
+    """Fails if remote models that nothing was sent to keep the local one unasked."""
+    world.box_is_up = True
+
+    def answer(request: Request) -> Outcome:
+        if request.host is None or not request.host.is_local:
+            return ImportError("LiteLLM is needed to send to remote models")
+        local = [name for name in transport.models if name == LOCAL]
+        if len(local) == 10:
+            late = TransientError("timed out", timed_out=True)
+            return world.after(request.timeout, late)
+        return world.after(1.0)
+
+    models, transport = applied(tmp_path, answer, local_endpoints=[BOX])
+    assert loop(models, LOCAL, 100) == {"local:box": 99, "failed": 1}
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        AccountError("HTTP 401: bad key"),
+        ModelUnavailableError("HTTP 404: no such model"),
+        RateLimitedError("HTTP 429: slow down", retry_after=300.0),
+    ],
+    ids=lambda error: error.kind,
+)
+def test_a_provider_that_wants_to_be_left_alone_is_not_asked_again(
+    world: World, tmp_path: Path, error: TransportError
+) -> None:
+    """Fails if a loop goes on asking with a refused key, or during a long pause."""
+
+    def answer(request: Request) -> Outcome:
+        return world.after(1.0, error)
+
+    models, transport = applied(tmp_path, answer, candidate_models=[OPENAI])
+    assert loop(models, OPENAI, 20) == {"failed": 20}
+    assert transport.models == [OPENAI]
 
 
 # ---- a provider, or something before it, that refuses everything ----

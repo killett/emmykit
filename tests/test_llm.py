@@ -333,14 +333,41 @@ def test_each_declared_server_that_does_not_answer_is_named(
     models.apply_config(LLMConfig(**LENIENT, local_endpoints=[PRIVATE, answering, LLAMACPP]))
 
     first, second = _silent_servers(caplog)
-    assert "private" in first and "https://box.example:8443/v1" in first
-    assert "llamacpp" in second and "http://localhost:8080" in second
+    assert "private at https://box.example:8443 does not" in first
+    assert "llamacpp at http://localhost:8080 does not" in second
     for secret in ("hunter2", "hunter3", "hunter4", "bob"):
         assert secret not in caplog.text
 
     caplog.clear()
     models.alternative_model(strategy="cheapest")
     assert _silent_servers(caplog) == []  # nothing was applied
+
+
+@pytest.mark.parametrize(("address", "shown"), [
+    ("http://box:1?key=a@SECRET", "http://box:1"),
+    ("http://box:1/v1#a@SECRET", "http://box:1"),
+    ("http://box:1/v1?next=http://SECRET", "http://box:1"),
+    ("http://box:1/SECRET/v1", "http://box:1"),
+    ("http://SECRET:SEC@RET@box:1/v1?key=a@SECRET", "http://box:1"),
+    ("http://SECRET@[::1]:8080/v1", "http://[::1]:8080"),
+    ("http://[fe80::1%eth0]:1/v1", "http://[fe80::1%eth0]:1"),
+    ("https://box.example", "https://box.example"),
+    ("HTTP://box:1/v1", "HTTP://box:1"),
+    ("SECRET:SECRET@box:1/v1", "box:1"),
+    # Such a password has to be written with %2F or %3F, so this is no address.
+    ("http://SECRET:SEC/RET@box:1", "an invalid address"),
+    ("http://SECRET:SEC?RET@box:1", "an invalid address"),
+])
+def test_only_scheme_host_and_port_of_a_silent_server_are_shown(
+    caplog: pytest.LogCaptureFixture, address: str, shown: str
+) -> None:
+    """Fails if any other part of its address, all of which can hold a secret, is logged."""
+    caplog.set_level(logging.DEBUG)
+    models = _llms()  # every connection is refused
+    models.apply_config(LLMConfig(**LENIENT, local_endpoints=[replace(PRIVATE, base_url=address)]))
+    [warning] = _silent_servers(caplog)
+    assert f" at {shown} does not answer" in warning
+    assert "SEC" not in caplog.text and "RET" not in caplog.text
 
 
 def test_a_server_whose_models_are_refused_has_answered(

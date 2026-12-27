@@ -1041,7 +1041,7 @@ def test_a_rest_from_an_earlier_run_is_waited_for() -> None:
 
 @pytest.mark.parametrize(
     "error",
-    [AccountError("bad key"), RequestRejectedError("no"), ModelUnavailableError("")],
+    [AccountError("bad key"), ModelUnavailableError("")],
     ids=lambda error: error.kind,
 )
 def test_an_earlier_refusal_is_not_waited_for(error: TransportError) -> None:
@@ -1335,6 +1335,304 @@ def test_the_second_phase_is_prepared_like_the_first() -> None:
     assert caught.value is refusal
     assert refusal.__context__ is None
     assert world.asked == ["one/a"]
+
+
+# --- No call ends without a request while a model might answer ---
+
+
+def _rest(world: World, name: str, seconds: float, kind: str) -> None:
+    """Let a model rest since an earlier run.
+
+    Args:
+        world: Where it is.
+        name: The model.
+        seconds: For how long.
+        kind: Why.
+    """
+    world.cooldowns.cool_model(name, seconds, kind, "earlier")
+
+
+@pytest.mark.parametrize(
+    ("seconds", "kind"),
+    [
+        (160.0, "temporary failure"),
+        (60.5, "temporary failure"),
+        (60.0, "request rejected"),
+        (5.0, "request rejected"),
+    ],
+)
+@pytest.mark.parametrize("whole_host", [False, True], ids=["model", "host"])
+def test_the_only_model_is_asked_before_its_rest_is_over(
+    seconds: float, kind: str, whole_host: bool, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Fails if a program with one model loses each prompt until the model is back.
+
+    The longest wait is 60 s, and a rejected request is not waited for at all.
+    """
+    world = World({"one/a": ["pong"]})
+    cool = world.cooldowns.cool_host if whole_host else world.cooldowns.cool_model
+    cool("one" if whole_host else "one/a", seconds, kind, "earlier")
+
+    model, reply, attempts = world.run(A)
+
+    assert (model, reply.text) == ("one/a", "pong")
+    assert _outcomes(attempts) == [("one/a", "ok")]
+    assert world.slept == []
+    [warning] = caplog.messages
+    assert "one/a" in warning and "before its rest is over" in warning
+
+
+def test_only_the_model_that_is_back_first_is_asked_early() -> None:
+    """Fails if the best-ranked one is asked, if a second one is, or if it is retried.
+
+    ``one/a`` rests for 90 s itself, and ``two/c`` for 100 s with its host, which hides
+    behind its own 70 s. ``three/d`` is back after 80 s.
+    """
+    world = World({"three/d": [TransientError("503")]})
+    _rest(world, "one/a", 90.0, "temporary failure")
+    _rest(world, "two/c", 70.0, "request rejected")
+    world.cooldowns.cool_host("two", 100.0, "temporary failure", "down")
+    _rest(world, "three/d", 80.0, "temporary failure")
+
+    with pytest.raises(FailoverError) as caught:
+        world.run(A, C, D)
+
+    assert world.asked == ["three/d"]
+    assert world.slept == []
+    assert _outcomes(caught.value.attempts) == [("three/d", "temporary failure")]
+    assert str(caught.value).startswith(
+        "No model answered: three/d: temporary failure (503). Left alone: one/a for 88 s"
+    )
+
+
+@pytest.mark.parametrize(
+    ("seconds", "kind"),
+    [
+        (61.0, "rate limited"),
+        (600.0, "account refused"),
+        (math.inf, "model unavailable"),
+        (61.0, "library missing"),
+    ],
+)
+@pytest.mark.parametrize("whole_host", [False, True], ids=["model", "host"])
+def test_a_model_that_is_to_be_left_alone_is_not_asked_early(
+    seconds: float, kind: str, whole_host: bool
+) -> None:
+    """Fails if a key that was refused, or a provider that wants a pause, is asked.
+
+    The model or its host also rests for a temporary failure, for longer or for less
+    long; that does not make the other reason go away.
+    """
+    world = World({})
+    if whole_host:
+        world.cooldowns.cool_host("one", seconds, kind, "earlier")
+        world.cooldowns.cool_model("one/a", 70.0, "temporary failure", "503")
+    else:
+        world.cooldowns.cool_model("one/a", seconds, kind, "earlier")
+        world.cooldowns.cool_host("one", 70.0, "temporary failure", "503")
+
+    with pytest.raises(FailoverError, match="No model was tried") as caught:
+        world.run(A)
+
+    assert world.asked == []
+    assert world.slept == []
+    assert caught.value.attempts == ()
+
+
+def test_a_run_that_made_a_request_asks_no_model_early() -> None:
+    """Fails if a call with a healthy stand-in also asks one that is known to hang."""
+    world = World({"two/c": [RequestRejectedError("no")]})
+    _rest(world, "one/a", 160.0, "temporary failure")
+
+    with pytest.raises(FailoverError):
+        world.run(A, C)
+
+    assert world.asked == ["two/c"]
+
+
+def test_a_run_that_waited_for_a_model_asks_no_other_one_early() -> None:
+    """Fails if the second phase counts as a run without a request."""
+    world = World({"one/a": [TransientError("503")]})
+    _rest(world, "one/a", 20.0, "temporary failure")
+    _rest(world, "two/c", 160.0, "temporary failure")
+
+    with pytest.raises(FailoverError):
+        world.run(A, C)
+
+    assert world.asked == ["one/a"]
+    assert world.slept == [20.0]
+
+
+@pytest.mark.parametrize("waited", [0.0, 20.0], ids=["first phase", "second phase"])
+def test_a_request_that_was_never_sent_does_not_count_as_one(waited: float) -> None:
+    """Fails if a stand-in without its library keeps the only usable model unasked.
+
+    With a single place, the second phase ends after it has looked at one model.
+    """
+
+    class LibraryMissingError(TransientError):
+        kind = "library missing"
+
+    missing = LibraryMissingError("no library", connection=True, timed_out=True)
+    world = World({"one/a": ["pong"], "two/c": [missing]})
+    _rest(world, "one/a", 160.0, "temporary failure")
+    if waited:
+        _rest(world, "two/c", waited, "temporary failure")
+
+    model, _, _ = world.run(A, C, max_candidates=1)
+
+    assert model == "one/a"
+    assert world.asked == ["two/c", "one/a"]
+
+
+@pytest.mark.parametrize(
+    ("error", "wait"),
+    [
+        (RateLimitedError("slow", retry_after=20.0), 20.0),
+        (TransientError("could not connect", connection=True), 30.0),
+        (ContextTooLongError("long"), 0.0),
+    ],
+    ids=lambda value: getattr(value, "kind", None),
+)
+def test_a_model_asked_early_rests_for_what_came_of_that(
+    error: TransportError, wait: float
+) -> None:
+    """Fails if the longer, older rest hides the new one from the next call.
+
+    The next call would then ask early again, at once: a provider that wants a pause of
+    20 s, or a server that is about to be back. A loop would burn through its prompts.
+    """
+    world = World({"one/a": [error, "pong"]})
+    _rest(world, "one/a", 160.0, "temporary failure")
+    with pytest.raises(FailoverError):
+        world.run(A)
+
+    assert world.run(A)[0] == "one/a"
+
+    assert world.slept == ([wait] if wait else [])
+
+
+def test_a_model_that_answers_early_is_used_as_usual_again() -> None:
+    """Fails if the rest goes on, so that the next calls get no retries.
+
+    Its host rests as well, and was to be asked last, as after a time-out.
+    """
+    world = World({"one/a": ["pong", TransientError("503"), "pong"], "one/b": ["pong"]})
+    _rest(world, "one/a", 160.0, "temporary failure")
+    world.cooldowns.cool_host("one", 160.0, "temporary failure", "down")
+    world.cooldowns.ask_host_last("one", 160.0)
+    world.run(A)
+
+    assert world.cooldowns.model_rest("one/a") is None
+    assert world.cooldowns.host_rest("one") is None
+    assert not world.cooldowns.is_asked_last("one")
+    assert _outcomes(world.run(A)[2]) == [
+        ("one/a", "temporary failure"),
+        ("one/a", "ok"),
+    ]
+
+
+def test_an_early_request_waits_for_the_throttle_like_any_other() -> None:
+    """Fails if a stand-in may wait without limit, or the requested model may not.
+
+    ``one/a`` is back first, but as a stand-in it may take 60 s and needs 70. The model
+    that was asked for is next, and may wait for as long as it needs.
+    """
+    world = World({"two/c": ["pong"]})
+    _rest(world, "two/c", 160.0, "temporary failure")
+    _rest(world, "one/a", 80.0, "request rejected")
+    told: list[tuple[str, float]] = []
+    not_ready = _not_ready(world, a=world.now + 70.0)
+
+    def prepare(model: str, may_wait: float) -> float:
+        told.append((model, may_wait))
+        return not_ready(model, may_wait)
+
+    model, _, attempts = world.run(C, A, prepare=prepare)
+
+    assert model == "two/c"
+    assert told == [("one/a", 60.0), ("two/c", math.inf)]
+    assert _outcomes(attempts) == [("two/c", "ok")]
+
+
+def test_stand_ins_share_the_time_to_wait_before_an_early_request() -> None:
+    """Fails if each busy stand-in is given a whole minute, one after another.
+
+    The work before a request can use up 45 s and then decline.
+    """
+    world = World({})
+    names = ("one/b", "two/c", "three/d")
+    for seconds, name in enumerate(names, start=200):
+        _rest(world, name, seconds, "request rejected")
+    world.cooldowns.cool_model("one/a", 500.0, "rate limited", "slow down")
+    told: list[tuple[str, float]] = []
+
+    def prepare(model: str, may_wait: float) -> float:
+        told.append((model, may_wait))
+        world.now += 45.0
+        raise NotReadyError("no room", 100.0)
+
+    with pytest.raises(FailoverError, match="No model was tried"):
+        world.run(A, B, C, D, prepare=prepare)
+
+    assert told == [("one/b", 60.0), ("two/c", 15.0), ("three/d", 0.0)]
+    assert world.asked == []
+
+
+def test_an_early_request_has_only_the_time_that_the_second_phase_left() -> None:
+    """Fails if a call can wait for the longest time twice, or prepares in vain.
+
+    ``two/c`` is back after 20 s, but is not free for another 70. So 40 s are left for
+    ``three/d``, and ``two/c`` does not get a second look.
+    """
+    world = World({"three/d": ["pong"]})
+    _rest(world, "one/a", math.inf, "model unavailable")
+    _rest(world, "two/c", 20.0, "temporary failure")
+    _rest(world, "three/d", 200.0, "temporary failure")
+    told: list[tuple[str, float]] = []
+    not_ready = _not_ready(world, c=world.now + 90.0)
+
+    def prepare(model: str, may_wait: float) -> float:
+        told.append((model, may_wait))
+        return not_ready(model, may_wait)
+
+    model, _, _ = world.run(A, C, D, prepare=prepare)
+
+    assert model == "three/d"
+    assert told == [("two/c", 0.0), ("three/d", 40.0)]
+
+
+def test_a_model_that_only_the_throttle_keeps_out_is_prepared_once() -> None:
+    """Fails if a stand-in that is not free in time is tried again with the same limit."""
+    world = World({})
+    world.cooldowns.cool_host("one", 600.0, "account refused", "bad key")
+    told: list[tuple[str, float]] = []
+
+    def prepare(model: str, may_wait: float) -> float:
+        told.append((model, may_wait))
+        raise NotReadyError("no room", 70.0)
+
+    with pytest.raises(FailoverError, match="No model was tried"):
+        world.run(A, C, prepare=prepare)
+
+    assert told == [("two/c", 60.0)]
+
+
+def test_an_early_request_is_checked_like_any_other() -> None:
+    """Fails if a refusal, as in strict mode, is passed over or comes too late."""
+    refusal = PermissionError("not cleared")
+    world = World({})
+    _rest(world, "one/a", 160.0, "temporary failure")
+    _rest(world, "two/c", 170.0, "temporary failure")
+
+    def prepare(model: str, may_wait: float) -> float:
+        raise refusal
+
+    with pytest.raises(PermissionError) as caught:
+        world.run(A, C, prepare=prepare)
+
+    assert caught.value is refusal
+    assert world.asked == []
 
 
 # --- Work before a request ---
@@ -1729,7 +2027,7 @@ def test_the_error_says_why_each_model_and_host_rests() -> None:
     world.cooldowns.cool_model("one/a", 10.0, "temporary failure", "503")
     world.cooldowns.cool_host("one", 600.0, "account refused", "HTTP 401: bad key")
     world.cooldowns.cool_host("two", 5.0, "temporary failure", "down")
-    world.cooldowns.cool_model("two/c", 44.2, "request rejected")
+    world.cooldowns.cool_model("two/c", 61.2, "rate limited")
     world.cooldowns.cool_model("two/d", math.inf, "model unavailable", "gone")
 
     with pytest.raises(FailoverError) as caught:
@@ -1737,7 +2035,7 @@ def test_the_error_says_why_each_model_and_host_rests() -> None:
 
     assert str(caught.value) == (
         "No model was tried, as every candidate is left alone: "
-        "two/c for 45 s (request rejected); "
+        "two/c for 62 s (rate limited); "
         "one for 600 s (account refused: HTTP 401: bad key); "
         "two/d for the rest of this session (model unavailable: gone). "
         "A new LLMs object starts afresh"
@@ -1857,6 +2155,24 @@ def test_a_cooldown_is_never_shortened() -> None:
         cool("x", math.inf)
         cool("x", 30.0)
         assert left("x") == math.inf
+
+
+def test_only_the_rests_of_one_model_and_its_host_are_ended() -> None:
+    """Fails if what one model did is held to be true of others, or ends a rest twice."""
+    world = World({})
+    for name in ("one/a", "one/b"):
+        world.cooldowns.cool_model(name, 10.0)
+    for name in ("one", "two"):
+        world.cooldowns.cool_host(name, 20.0)
+        world.cooldowns.ask_host_last(name, 30.0)
+
+    for _ in range(2):  # the second time there is nothing left to end
+        world.cooldowns.end("one/a", "one")
+
+    left = world.cooldowns
+    assert (left.model_left("one/a"), left.model_left("one/b")) == (0.0, 10.0)
+    assert (left.host_left("one"), left.host_left("two")) == (0.0, 20.0)
+    assert (left.is_asked_last("one"), left.is_asked_last("two")) == (False, True)
 
 
 def test_a_model_and_a_host_of_the_same_name_are_kept_apart() -> None:

@@ -660,15 +660,18 @@ def test_the_strategy_chooses_among_those_that_are_left() -> None:
 def test_the_error_says_which_model_is_usable_first(naps: list[float]) -> None:
     """Fails if the models that are cooling down are not told apart.
 
-    One that timed out is left alone for 30 s, and the two that refused for 60 s.
+    One asks for a pause of 40 s, and the two others for one of no stated length, which
+    counts as 60 s.
     """
-    no = RequestRejectedError("no")
-    late = TransientError("too slow", timed_out=True)
-    models = applied(ScriptedTransport(no, late, no), rate_retry_max_wait=29)
+    no = RateLimitedError("no")
+    soon = RateLimitedError("too fast", retry_after=40.0)
+    models = applied(
+        ScriptedTransport(no, soon, no), rate_retry_max_wait=29, retries_per_model=0
+    )
     with pytest.raises(FailoverError):
         models.complete(PROMPT)
     with pytest.raises(
-        FailoverError, match=f"left alone: {LUNA} for .*too slow.*{MINI}"
+        FailoverError, match=f"left alone: {LUNA} for .*too fast.*{MINI}"
     ):
         models.complete(PROMPT)
 
@@ -1134,6 +1137,33 @@ def test_a_cooling_model_is_still_refused() -> None:
     with pytest.raises(NotClearedError, match=uncleared):
         models.complete(PROMPT, model=uncleared)
     assert fake.requests == []
+
+
+def test_strict_mode_is_checked_before_a_resting_model_is_asked(
+    mirrored: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fails if a model that is asked before its rest is over goes out unchecked.
+
+    The key of the requested model was refused, so only the mirror's model can be asked.
+    Its host has been redirected since the config was applied.
+    """
+    fake = ScriptedTransport()
+    log = tmp_path / "rate.db"
+    models = applied(fake, **mirrored, rate_throttle=True, rate_db_path=log)
+    models._cooldowns.cool_host("openai", 600.0, "account refused", "bad key")
+    models._cooldowns.cool_host("mirror", 160.0, "temporary failure", "late")
+    monkeypatch.setenv("MIRROR_BASE_URL", "http://user:hunter2@elsewhere:9/v1")
+
+    with pytest.raises(NotClearedError, match="MIRROR_BASE_URL") as caught:
+        models.complete(PROMPT)
+
+    assert "hunter2" not in str(caught.value)
+    assert fake.requests == []
+    assert not log.exists()
+
+    monkeypatch.delenv("MIRROR_BASE_URL")
+    assert models.complete(PROMPT).model == "mirror/claude-sonnet-5-6"
+    assert [provider for provider, *_ in _throttled(log)] == ["Mirror"]
 
 
 def test_a_prompt_too_long_for_a_cooling_model_is_a_value_error() -> None:

@@ -4209,9 +4209,15 @@ soon enough, and asks each of them once more. A warning says for which model
 it waits, and how long. So a connection that is lost for a few seconds costs a
 program some time, but no answer. A model that did not answer in time is not
 asked again in the same call. If no host can be reached at all, the call ends
-after it has waited for one of them, usually within a minute. In the end,
-FailoverError says what was tried, why each request failed, and what was left
-alone, for how long and why.
+after it has waited for one of them, usually within a minute.
+
+If every model is left alone for longer than the call may wait, it still asks
+one of them once, the one that is back first of those that timed out, had a
+temporary failure or rejected an earlier prompt, and if that one answers, it
+is no longer left alone.
+
+In the end, FailoverError says what was tried, why each request failed, and
+what was left alone, for how long and why.
 
 A prompt that by emmykit's own count does not fit the requested model is a
 ValueError, and a model that may not be sent to is a NotClearedError: no other
@@ -4322,7 +4328,7 @@ Attributes:
 
 **Fields:** `text`, `model`, `host`, `finish_reason`, `tokens_in`, `tokens_out`, `cost`, `seconds`, `attempts`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L414)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L420)
 
 </details>
 
@@ -4337,7 +4343,7 @@ Configuration for LLM selection and usage. Data only.
 
 **Fields:** `only_cleared_models`, `only_local_models`, `allow_local_models`, `vllm_base_url`, `local_endpoints`, `hosts`, `catalogue_refresh`, `catalogue_max_age`, `cache_dir`, `policy_path`, `rate_throttle`, `rate_headroom`, `rate_retry_max_wait`, `rate_db_path`, `retries_per_model`, `max_failover_candidates`, `request_timeout`, `availability_probe`, `availability_probe_ttl_sec`, `availability_probe_timeout`, `availability_probe_allow_costly`, `selection_strategy`, `min_context_tokens`, `assumed_prompt_tokens`, `assumed_output_tokens`, `candidate_models`, `default_temperature`, `max_tokens`, `model_scores`, `prefer_code`, `prefer_low_TTFT`, `prefer_local`, `max_estimated_cost`, `allow_unknown_price`, `speed_floor`, `model_filter`, `provider_filter`, `weight_price`, `weight_code_skill`, `weight_general_skill`, `weight_TTFT`, `weight_speed`, `weight_nonlocal_penalty`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L283)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L289)
 
 </details>
 
@@ -4363,7 +4369,7 @@ Choose an LLM by cost, skill and availability, and send it prompts.
 
 **Public methods:** `alternative_model`, `apply_config`, `complete`, `describe_selection`, `get_config`, `list_candidates`, `refresh_selection`, `register_strategy`, `send_prompt`, `tokenize`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L514)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L520)
 
 </details>
 
@@ -4380,7 +4386,7 @@ Information about a candidate Large Language Model (LLM).
 
 **Public methods:** `estimate_cost`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L366)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L372)
 
 </details>
 
@@ -4398,7 +4404,7 @@ Context passed to strategy functions; extras["config"] is the LLMConfig being se
 
 **Fields:** `tokens_in`, `tokens_out`, `min_context_tokens`, `require_local`, `require_cleared`, `extras`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L402)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L408)
 
 </details>
 
@@ -4416,7 +4422,7 @@ Enumeration of selection strategies for model selection.
 
 **Public methods:** `capitalize`, `casefold`, `center`, `count`, `encode`, `endswith`, `expandtabs`, `find`, `format`, `format_map`, `index`, `isalnum`, `isalpha`, `isascii`, `isdecimal`, `isdigit`, `isidentifier`, `islower`, `isnumeric`, `isprintable`, `isspace`, `istitle`, `isupper`, `join`, `ljust`, `lower`, `lstrip`, `maketrans`, `partition`, `removeprefix`, `removesuffix`, `replace`, `rfind`, `rindex`, `rjust`, `rpartition`, `rsplit`, `rstrip`, `split`, `splitlines`, `startswith`, `strip`, `swapcase`, `title`, `translate`, `upper`, `zfill`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L272)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L278)
 
 </details>
 
@@ -4428,7 +4434,7 @@ Enumeration of selection strategies for model selection.
 StrategyFn: TypeAlias = collections.abc.Callable[[collections.abc.Sequence[emmykit.llm.ModelInfo], emmykit.llm.SelectionContext], emmykit.llm.ModelInfo]
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L411)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L417)
 
 </details>
 
@@ -4459,7 +4465,7 @@ Attributes:
 
 **Fields:** `model`, `outcome`, `seconds`, `detail`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/failover.py#L56)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/failover.py#L61)
 
 </details>
 
@@ -4480,7 +4486,7 @@ Attributes:
 
 **Public methods:** `add_note`, `with_traceback`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/failover.py#L72)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/failover.py#L77)
 
 </details>
 
@@ -4511,7 +4517,7 @@ Attributes:
 
 **Fields:** `name`, `base_url`, `models`, `api_key`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/local.py#L25)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/local.py#L34)
 
 </details>
 
