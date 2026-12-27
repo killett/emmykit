@@ -70,6 +70,7 @@ SYSTEM: Final = "Answer with one word."
 BAD_KEY: Final = "live-check-not-a-key"
 MAX_TOKENS: Final = 1024  # room for a model that reasons before it answers
 TIMEOUT_SECONDS: Final = 60.0
+SPEED_TIMEOUT_SECONDS: Final = 120.0  # a slow model needs longer for its reply
 # Not the throttle's usual file, so that this run leaves no trace in it.
 THROTTLE_DB: Path = Path(tempfile.gettempdir()) / "emmykit_llm_live_check.db"
 _MESSAGE_LIMIT: Final = 600
@@ -336,7 +337,10 @@ def _observed(case: Case, done: Completion | None) -> dict[str, Any]:
     if case.behind is not None:
         return {}
     if case.name == "speed":
-        speed = None if done is None else RateLog(THROTTLE_DB).speeds().get(model)
+        speed = None
+        # The log's figure can come from an earlier reply, so this one has to count.
+        if done is not None and (done.tokens_out or 0) >= MIN_SPEED_TOKENS:
+            speed = RateLog(THROTTLE_DB).speeds().get(model)
         return {
             "tokens_out": None if done is None else done.tokens_out,
             "speed": None if speed is None else round(speed, 1),
@@ -368,7 +372,9 @@ def run_library(
                 candidate_models=[row.name for row in rows],
                 retries_per_model=0,
                 rate_retry_max_wait=0,
-                request_timeout=TIMEOUT_SECONDS,
+                request_timeout=(
+                    SPEED_TIMEOUT_SECONDS if case.name == "speed" else TIMEOUT_SECONDS
+                ),
             )
         )
         wrong = llms._hosts[case.row.host].env if case.behind is not None else ()
@@ -460,8 +466,8 @@ def _print_observed(result: Mapping[str, Any]) -> None:
     line = f"        learned: {learned}"
     if result["outcome"] != "error":
         counted = {
-            True: "counted as used",
-            False: "NOT counted as used",
+            True: "the rate log counted the tokens used",
+            False: "the rate log did NOT count the tokens used",
             None: "the reply states no token counts",
         }[result["counted_as_used"]]
         line += f"; {counted}"

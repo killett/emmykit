@@ -1359,6 +1359,9 @@ def test_short_replies_do_not_hold_up_the_next_request(
         (RateLimitedError("slow down"), [(MINI, 12, 0)]),
         (RequestRejectedError("no"), [(MINI, 12, 0)]),
         (ImportError("no library"), []),
+        (AccountError("no key", sent=False), []),
+        (RequestRejectedError("nowhere to send", sent=False), []),
+        (TransientError("not sent", timed_out=True, sent=False), []),
         (KeyboardInterrupt(), [(MINI, 12, 500)]),
     ],
     ids=[
@@ -1371,6 +1374,9 @@ def test_short_replies_do_not_hold_up_the_next_request(
         "a rate limit",
         "a refusal",
         "a missing library",
+        "an account refused before sending",
+        "a request refused before sending",
+        "not sent, though it counts as timed out",
         "an interruption",
     ],
 )
@@ -1395,6 +1401,27 @@ def test_what_becomes_of_a_reservation(
         models.complete(PROMPT, max_tokens=500)
     assert fake.models == [MINI]
     assert _reserved(log) == left
+
+
+def test_a_request_that_strict_mode_does_not_send_takes_up_no_room(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fails if the real transport's own refusal is counted as the provider's.
+
+    The key is removed after the config is applied, so nothing can be sent.
+    """
+    log = tmp_path / "rate.db"
+    models = applied(
+        None,
+        candidate_models=[MINI],
+        only_cleared_models=True,
+        rate_throttle=True,
+        rate_db_path=log,
+    )
+    monkeypatch.delenv("OPENAI_API_KEY")
+    with pytest.raises(FailoverError, match="nothing was sent"):
+        models.complete(PROMPT, model=MINI)
+    assert _reserved(log) == []
 
 
 def test_a_stand_in_whose_library_is_missing_takes_up_no_room(tmp_path: Path) -> None:

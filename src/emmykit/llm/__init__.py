@@ -116,9 +116,10 @@ With rate_throttle on, the default, a request counts against the limits for a
 minute. When it is sent, it counts with the tokens of its prompt and, for the
 reply, with max_tokens, or with the model's longest recent reply if that is
 shorter (of its last 20 replies of the last 30 days). Once it is answered, it
-counts with the tokens that it used. One that never reached the provider does
-not count, one that timed out keeps what was counted for it, and one that
-failed in another way counts with its prompt only.
+counts with the tokens that the reply states; a count that it does not state
+stays as it was. One that never reached the provider does not count, one that
+timed out keeps what was counted for it, and one that failed in another way
+counts with its prompt only.
 
 A limit that was learned from a model's responses, refusals included, counts
 that model's requests only, and all your programs that share the rate log
@@ -1588,7 +1589,7 @@ class LLMs:
         if row.is_local:
             return 0.0
         # A caller's own transport can give anything, and the reply is paid for.
-        if not all(isinstance(count, (int, float)) for count in (reply.tokens_in, reply.tokens_out)):
+        if not isinstance(reply.tokens_in, (int, float)) or not isinstance(reply.tokens_out, (int, float)):
             return None
         return reply.tokens_in * (row.price_input or 0.0) + reply.tokens_out * (row.price_output or 0.0)
 
@@ -2328,7 +2329,7 @@ class LLMs:
         limits = {}
         for name, row in rows.items():
             if row is not None:
-                host_id = row.host
+                host_id: str | None = row.host
             else:
                 host    = self._host_with_an_entry(name, cfg.rate_limits)
                 host_id = None if host is None else host.id
@@ -2408,7 +2409,9 @@ class LLMs:
         cfg = self._config or LLMConfig()
         if not cfg.rate_throttle:
             return
-        if isinstance(result, TransientError) and result.connection:  # look at this first: it can have timed out too
+        # Look at these first: such a failure can count as timed out too.
+        if isinstance(result, TransportError) and (not result.sent or (isinstance(result, TransientError)
+                                                                        and result.connection)):
             self._release(reservation)
             return
         # A caller's own transport can give anything, and bookkeeping must not cost a reply that has been paid for.

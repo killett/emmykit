@@ -993,6 +993,7 @@ def test_what_is_stronger_than_an_address_stops_a_pinned_request(
     ):
         transport_to(server).send(make_request(provider))
     assert how in str(caught.value)
+    assert caught.value.sent is False
     # An address the request would have overruled is not what stopped it.
     assert "BASE" not in str(caught.value)
     assert FOREIGN not in str(caught.value)
@@ -1278,9 +1279,31 @@ def test_a_host_without_an_address_or_a_redirect_is_sent_to(
 @pytest.mark.usefixtures("litellm")
 def test_a_pinned_request_needs_a_known_host(looked_up: list[str]) -> None:
     """Fails if strict mode sends without knowing whose address is right."""
-    with pytest.raises(RequestRejectedError):
+    with pytest.raises(RequestRejectedError) as caught:
         LiteLLMTransport().send(make_request("openai", host=None))
+    assert caught.value.sent is False
     assert looked_up == []
+
+
+@pytest.mark.usefixtures("litellm")
+@pytest.mark.parametrize("provider", PROVIDERS)
+def test_a_pinned_request_without_a_key_is_marked_as_not_sent(
+    provider: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fails if a request that was never made looks like the provider's refusal."""
+    monkeypatch.delenv(KEY_VARIABLE[provider], raising=False)
+    with serve(reply(provider)) as server:
+        error = refusal(server, provider)
+    assert (type(error), error.sent) == (AccountError, False)
+    assert server.received == []
+
+
+@pytest.mark.usefixtures("litellm")
+@pytest.mark.parametrize("provider", PROVIDERS)
+def test_a_providers_refusal_is_marked_as_sent(provider: str) -> None:
+    """Fails if a request that reached the provider would be taken off the log."""
+    with serve(REFUSALS["error 500", provider]) as server:
+        assert refusal(server, provider).sent is True
 
 
 @pytest.mark.usefixtures("litellm")

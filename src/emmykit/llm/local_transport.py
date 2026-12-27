@@ -233,7 +233,7 @@ class LocalTransport:
         """
         if request.host is None or not request.host.api:
             raise RequestRejectedError(
-                "The server's address is not known; nothing was sent"
+                "The server's address is not known; nothing was sent", sent=False
             )
         exchange = _Exchange(time.monotonic() + request.timeout)
         # An empty ProxyHandler replaces the one that reads the environment.
@@ -255,7 +255,8 @@ class LocalTransport:
             raise _broken(error, exchange.connected, request.timeout) from None
         except ValueError as error:
             raise RequestRejectedError(
-                f"The request could not be made ({type(error).__name__})"
+                f"The request could not be made ({type(error).__name__})",
+                sent=exchange.connected,  # nothing goes out before the connection
             ) from None
         return _reply(body, headers)
 

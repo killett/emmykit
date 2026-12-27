@@ -109,22 +109,32 @@ class TransportError(RuntimeError):
     Attributes:
         kind: Short name of the kind of failure.
         headers: Headers of the refusal, under lower-case names; may be empty.
+        sent: Whether the request was sent. A transport that refuses before it
+            sends says ``False``, so that nothing stays counted against the
+            rate limits.
     """
 
     kind: ClassVar[str]
     headers: Mapping[str, str]
+    sent: bool
 
     def __init__(
-        self, message: str, *, headers: Mapping[str, str] | None = None
+        self,
+        message: str,
+        *,
+        headers: Mapping[str, str] | None = None,
+        sent: bool = True,
     ) -> None:
         """Describe a failure.
 
         Args:
             message: What went wrong, without keys, prompt or reply text.
             headers: Headers of the refusal.
+            sent: Whether the request was sent.
         """
         super().__init__(message)
         self.headers = {name.lower(): value for name, value in (headers or {}).items()}
+        self.sent = sent
 
 
 class RateLimitedError(TransportError):
@@ -142,6 +152,7 @@ class RateLimitedError(TransportError):
         *,
         headers: Mapping[str, str] | None = None,
         retry_after: float | None = None,
+        sent: bool = True,
     ) -> None:
         """Describe a rate limit.
 
@@ -149,8 +160,9 @@ class RateLimitedError(TransportError):
             message: What went wrong, without keys, prompt or reply text.
             headers: Headers of the refusal.
             retry_after: Seconds the provider asks to wait.
+            sent: Whether the request was sent.
         """
-        super().__init__(message, headers=headers)
+        super().__init__(message, headers=headers, sent=sent)
         self.retry_after = retry_after
 
 
@@ -189,6 +201,7 @@ class TransientError(TransportError):
         headers: Mapping[str, str] | None = None,
         connection: bool = False,
         timed_out: bool = False,
+        sent: bool = True,
     ) -> None:
         """Describe a temporary failure.
 
@@ -197,8 +210,9 @@ class TransientError(TransportError):
             headers: Headers of the refusal.
             connection: Whether the host was not reached at all.
             timed_out: Whether the request timed out.
+            sent: Whether the request was sent.
         """
-        super().__init__(message, headers=headers)
+        super().__init__(message, headers=headers, sent=sent)
         self.connection = connection
         self.timed_out = timed_out
 
@@ -216,7 +230,8 @@ class Transport(Protocol):
     it to ``request.host``. It sends the request to that host's own address with that
     host's own key, whatever a variable or a setting of its library says, and adds no
     other service's credential. If it cannot be sure of that, it sends nothing and
-    raises a :class:`TransportError`. ``LLMs`` relies on this: it checks what is known
+    raises a :class:`TransportError` with ``sent=False``, as for any failure before
+    it sends. ``LLMs`` relies on this: it checks what is known
     to be in LiteLLM's way, and not what another transport does.
     """
 

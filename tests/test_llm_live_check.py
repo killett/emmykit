@@ -535,7 +535,9 @@ def test_a_case_through_llms_is_one_request_with_the_scripts_time_limit(
     # Three library cases, two timed ones, and two with a wrong key that ask two
     # models each.
     assert len(through) == 3 + 2 + 2 * 2
-    assert {r["timeout"].read for r in through} == {live.TIMEOUT_SECONDS}
+    assert {r["timeout"].read for r in through if not _timed(r)} == {60.0}
+    # A slow model needs longer for 2,000 tokens.
+    assert [r["timeout"].read for r in through if _timed(r)] == [120.0, 120.0]
 
 
 def test_a_second_run_does_not_wait_for_the_first(
@@ -647,10 +649,13 @@ def test_a_library_case_names_the_learned_limits_and_not_their_values(
     assert library[MINI]["limits_learned"] == ["rpm", "tpm_sum"]
     assert library[HAIKU]["limits_learned"] == ["rpm", "tpm_in", "tpm_out"]
     out = capsys.readouterr().out
-    assert "        learned: requests and tokens a minute; counted as used\n" in out
+    assert (
+        "        learned: requests and tokens a minute; the rate log counted the tokens used\n"
+        in out
+    )
     assert (
         "        learned: requests, tokens in and tokens out a minute; "
-        "counted as used\n"
+        "the rate log counted the tokens used\n"
     ) in out
     cases = _cases(tmp_path)
     new = [{k: c.get(k) for k in ("limits_learned", "speed")} for c in cases]
@@ -666,7 +671,10 @@ def test_a_provider_that_states_no_limit_has_nothing_learned(
     """Fails if assumed limits are passed off as learned ones."""
     _run()
     assert [c["limits_learned"] for c in _library(tmp_path).values()] == [[], [], []]
-    assert "        learned: nothing; counted as used\n" in capsys.readouterr().out
+    assert (
+        "        learned: nothing; the rate log counted the tokens used\n"
+        in capsys.readouterr().out
+    )
 
 
 def test_only_library_cases_without_a_wrong_key_say_what_was_learned(
@@ -701,7 +709,10 @@ def test_a_reservation_that_was_not_corrected_is_not_counted_as_used(
     monkeypatch.setattr(RateLog, "finish", forgets)
     _run()
     assert _library(tmp_path)[MINI]["counted_as_used"] is False
-    assert "learned: nothing; NOT counted as used\n" in capsys.readouterr().out
+    assert (
+        "learned: nothing; the rate log did NOT count the tokens used\n"
+        in capsys.readouterr().out
+    )
 
 
 def test_another_models_row_does_not_count_for_a_request_that_was_not_logged(
@@ -934,3 +945,35 @@ def test_the_cost_of_the_timed_case_is_that_of_2000_tokens() -> None:
     row = sample_catalogue().entries[MINI]
     [case] = [c for c in live.choose_cases([row]) if c.name == "speed"]
     assert live.most_it_can_cost([case]) == pytest.approx(25.5e-6 + 2000e-6)
+
+
+def test_a_long_ping_reply_does_not_stand_in_for_a_short_timed_one(
+    sent: list[dict[str, Any]],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Fails if the speed of the ping is shown for a timed reply that was too short."""
+    now = [1000.0]
+    monkeypatch.setattr(time, "monotonic", lambda: now[0])
+
+    def lengths(kwargs: dict[str, Any], answer: Any) -> None:
+        now[0] += 2.0
+        count = 49 if _timed(kwargs) else 60
+        answer.usage = Choice(prompt_tokens=3, completion_tokens=count)
+
+    _answering(monkeypatch, lengths)
+    assert _run() == 1
+    assert _speed(tmp_path)[MINI]["speed"] is None
+    out = capsys.readouterr().out
+    assert f"FAILED  {MINI}, timed through LLMs: " in out
+    assert "speed: not measured; the reply had 49 tokens, fewer than 50\n" in out
+
+
+def test_a_timed_reply_of_just_enough_tokens_works(
+    sent: list[dict[str, Any]], slow: list[int], tmp_path: Path
+) -> None:
+    """Fails if the 50th token is not enough."""
+    slow[0] = 50
+    assert _run() == 0
+    assert _speed(tmp_path)[MINI]["speed"] == 21.3

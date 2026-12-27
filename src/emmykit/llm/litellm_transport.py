@@ -209,20 +209,24 @@ class LiteLLMTransport:
         if host is None:
             raise RequestRejectedError(
                 "The model's host is not known, and only the host's own address "
-                "is allowed; nothing was sent"
+                "is allowed; nothing was sent",
+                sent=False,
             )
         if not can_pin(host, os.environ, self._addresses):
             # Names only: an address can hold a password.
             found = ", ".join(obstacles(host, os.environ, self._addresses))
             raise RequestRejectedError(
                 f"Requests for {host.id} cannot be kept at its own address "
-                f"with its own key because of {found}; nothing was sent"
+                f"with its own key because of {found}; nothing was sent",
+                sent=False,
             )
         keys = (os.environ.get(name, "") for name in host.env)
         key = next((key for key in keys if key.strip()), None)
         if key is None:
             names = " or ".join(host.env) or "no variable known for it"
-            raise AccountError(f"{host.id} has no key ({names}); nothing was sent")
+            raise AccountError(
+                f"{host.id} has no key ({names}); nothing was sent", sent=False
+            )
         pinned = {"api_key": key}
         if host.id in self._addresses:
             pinned["api_base"] = self._addresses[host.id]

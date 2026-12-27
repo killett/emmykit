@@ -502,6 +502,23 @@ def test_a_request_that_cannot_be_made(url: str, api_key: str | None) -> None:
     error = _failure(_request(url, api_key=api_key))
 
     assert KEY not in "".join(traceback.format_exception(error))
+    # Nothing was connected to, so nothing may stay counted.
+    assert error.sent is False or getattr(error, "connection", False)
+
+
+def test_a_key_that_cannot_go_in_a_header_means_that_nothing_was_sent() -> None:
+    """Fails if a request that was not made looks like one that was refused."""
+    with serve(Answer(200, {})) as server:
+        error = _failure(_request(server.url, api_key=f"{KEY}\nsecond line"))
+
+    assert (type(error), error.sent) == (RequestRejectedError, False)
+    assert server.received == []
+
+
+def test_a_servers_refusal_is_marked_as_sent() -> None:
+    """Fails if a request that reached the server would be taken off the log."""
+    with serve(Answer(400, {})) as server:
+        assert _failure(_request(server.url)).sent is True
 
 
 def test_an_answer_that_is_not_http() -> None:
@@ -519,7 +536,9 @@ def test_a_host_without_an_address(api: str | None) -> None:
     host = HostInfo(id="local:box", name="box", api=api, is_local=True)
     request = Request("m", (), 1, None, 1.0, host=host)
 
-    assert type(_failure(request)) is RequestRejectedError
+    error = _failure(request)
+
+    assert (type(error), error.sent) == (RequestRejectedError, False)
 
 
 def test_a_model_without_a_row_is_sent_by_its_name() -> None:
