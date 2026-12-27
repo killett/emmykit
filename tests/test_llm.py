@@ -470,6 +470,18 @@ def test_a_config_that_rules_a_late_model_out_is_kept(late: Callable[..., Any], 
     assert not any(name.startswith("local:") for name in fake.models)
 
 
+def test_a_late_model_that_the_config_finds_too_small_is_not_asked(late: Callable[..., Any]) -> None:
+    """Fails if it is asked all the same, or if the caller learns only of an empty pool.
+
+    The server does not state its context, and a context of 100,000 tokens is asked for.
+    """
+    models, fake = late("llama-local", min_context_tokens=100_000)
+    with pytest.raises(FailoverError, match="could not connect"):
+        models.complete("hi")
+    assert LOCAL in models.model_info
+    assert not any(name.startswith("local:") for name in fake.models)
+
+
 def test_no_server_is_looked_for_without_need(monkeypatch: pytest.MonkeyPatch) -> None:
     """Fails if a call asks around for servers when none is declared, or all of them answered."""
     for endpoints in ([], [LLAMACPP]):

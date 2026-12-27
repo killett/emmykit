@@ -4226,8 +4226,8 @@ These settings of LLMConfig bound a call:
                              them together
     max_failover_candidates  most models asked for one prompt, the requested
                              one included (6). One whose host could not be
-                             reached does not count. The last place is kept for
-                             a local model, if there is one
+                             reached does not count. Of three or more places,
+                             the last is kept for a local model, if there is one
     request_timeout          seconds to wait for one answer. None, the default,
                              means 60 and 0.1 more for each token of max_tokens,
                              at most 600, and 600 for a local model

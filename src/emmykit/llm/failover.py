@@ -298,8 +298,8 @@ def run_failover(
     them. The first candidate is never put off for that.
 
     The last resort has its turn when the other candidates have run out, before those
-    that were put off, or earlier if a single place is left. So providers in trouble,
-    however many, do not keep it from its turn.
+    that were put off, or earlier if a single place is left of three or more. So
+    providers in trouble, however many, do not keep it from its turn.
 
     A request has to be prepared, which can take a wait of its own. If a retry, or a
     request to any candidate but the first one, would have to wait for longer than the
@@ -496,12 +496,12 @@ class _Run:
             candidates: Model and host of each candidate.
 
         Yields:
-            Model and host of the next candidate. All of them, if there is only one
-            place in the first place: that one is not kept for others.
+            Model and host of the next candidate. All of them, if there are only one
+            or two places: the best stand-in is to have the second.
         """
         for candidate in candidates:
             yield candidate
-            if self._counted and self._places - self._counted <= 1:
+            if self._places > 2 and self._places - self._counted <= 1:
                 return
 
     def _in_turn(

@@ -297,7 +297,7 @@ def test_a_provider_that_rejects_every_request(world: World, tmp_path: Path) -> 
     ],
     ids=["403", "sign-in page"],
 )
-@pytest.mark.parametrize("places", [6, 3, 2])
+@pytest.mark.parametrize("places", [6, 3])
 def test_a_firewall_in_front_of_every_provider(
     world: World, tmp_path: Path, error: TransportError, places: int
 ) -> None:

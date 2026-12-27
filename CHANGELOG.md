@@ -52,7 +52,7 @@ To upgrade code that uses `LLMs`: remove `rate_retry_max_attempts` from your
   other models of that host. After any failure but a prompt that is too long, the models of
   other hosts are asked before the rest of that host's. At most
   `max_failover_candidates` models are asked, not counting one whose host could
-  not be reached, and the last place is kept for a local model.
+  not be reached; of three or more, the last place is kept for a local model.
 - **Breaking:** what failed is left alone for a while, across calls and
   `apply_config()`: a model that timed out for as long as that took, up to ten
   minutes. Before, the next success ended that, and the model you asked for was

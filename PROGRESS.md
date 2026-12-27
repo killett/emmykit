@@ -176,8 +176,8 @@ Limits that were accepted:
   with the prompt, to wherever it points.
 - Failover asks at most `max_failover_candidates` models (6). If as many hosts
   are in trouble at once, a healthy remote host further down is not asked. A
-  local model is, as the last place is kept for it, and a host that cannot be
-  reached at all does not count.
+  local model is, as the last place is kept for it if there are at least three,
+  and a host that cannot be reached at all does not count.
 - With default settings and `max_tokens=1000`, a call takes 160 s longer if one
   provider hangs, and 32 minutes if all three do: six models hang, and then,
   being back by that time, each once more. The worst case is about 72 minutes
@@ -297,7 +297,7 @@ For stage 4 (the limiter):
 
 - **Calls made in the scores plan and its review fixes (Claude, 2026-12-24; the owner can overturn each):** the Epoch index and the benchmark entries are two cached documents beside the catalogue; the benchmarks file keeps scores for the rule's metrics only, and a count for the other metrics of the same benchmarks; `check` has no flagship test, and reports instead a host with no measured skill on a current model, a rule metric with fewer than 8 scores, a newer benchmark version, a dead alias, and stale or missing data; local models get no score from open data; `LLMs(catalogue=...)` without `scores=` loads no scores; the trial script is deleted and a stored ranking of all six default hosts is the regression check; a download in which a rule metric has lost its scores is refused whatever its age; a broken rule file costs only the skills; among equally recent scored parents the lowest value is inherited; scores are refreshed weekly at most. Every ruling is listed at the end of the stage 2 plan.
 
-- **Calls made in the fix wave after the whole-branch review of stage 3 (Claude, 2026-12-26; the owner can overturn each):** the last of a call's places is kept for a local model, so that providers in trouble, however many, do not keep it from its turn; after a time-out of more than 30 s, later calls ask the other models of that host last while the model rests, since with a strategy that ranks one provider's models first almost every call hung on another of them; a model whose retry the throttle does not let through in time has used its place and rests for its failure, since otherwise one call went through 60 models and 86 requests (`max_tokens=5000`); a stand-in that lacks LiteLLM fails with a kind of its own, "library missing", so that nothing waits for it; a bare model id keeps its meaning when a local server that comes up late offers it too; the live check deletes its own rate log before it sends, and the reviewer's decoy test is part of the suite.
+- **Calls made in the fix wave after the whole-branch review of stage 3 (Claude, 2026-12-26; the owner can overturn each):** the last of a call's places, if there are at least three, is kept for a local model, so that providers in trouble, however many, do not keep it from its turn; after a time-out of more than 30 s, later calls ask the other models of that host last while the model rests, since with a strategy that ranks one provider's models first almost every call hung on another of them; a model whose retry the throttle does not let through in time has used its place and rests for its failure, since otherwise one call went through 60 models and 86 requests (`max_tokens=5000`); a stand-in that lacks LiteLLM fails with a kind of its own, "library missing", so that nothing waits for it; a bare model id keeps its meaning when a local server that comes up late offers it too; the live check deletes its own rate log before it sends, and the reviewer's decoy test is part of the suite.
 
 ## Gotchas
 

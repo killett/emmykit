@@ -882,9 +882,12 @@ def test_the_last_place_is_kept_for_the_last_resort() -> None:
 @pytest.mark.parametrize(
     ("outcome", "asked"),
     [
-        (None, ["one/a", "two/c"]),
-        (RequestRejectedError("no"), ["one/a", "local:box/m"]),
-        (TransientError("down", connection=True), ["one/a", "local:box/m", "two/c"]),
+        (None, ["one/a", "two/c", "three/d"]),
+        (RequestRejectedError("no"), ["one/a", "two/c", "local:box/m"]),
+        (
+            TransientError("down", connection=True),
+            ["one/a", "two/c", "local:box/m", "three/d"],
+        ),
     ],
     ids=["none", "rejected", "not reached"],
 )
@@ -893,7 +896,9 @@ def test_a_last_place_that_is_not_used_goes_to_the_next_candidate(
 ) -> None:
     """Fails if the kept place is lost when there is no last resort, or is used twice."""
     no = RequestRejectedError("no")
-    script: dict[str, Sequence[BaseException | str]] = {"one/a": [no], "two/c": [no]}
+    script: dict[str, Sequence[BaseException | str]] = {
+        model: [no] for model in ("one/a", "two/c", "three/d")
+    }
     if outcome is not None:
         script["local:box/m"] = [outcome]
     world = World(script)
@@ -903,7 +908,8 @@ def test_a_last_place_that_is_not_used_goes_to_the_next_candidate(
             A,
             C,
             ("three/d", "three"),
-            max_candidates=2,
+            ("four/e", "four"),
+            max_candidates=3,
             retries=0,
             max_wait=SHORT,
             last_resort=[] if outcome is None else [BOX],
@@ -912,14 +918,20 @@ def test_a_last_place_that_is_not_used_goes_to_the_next_candidate(
     assert world.asked == asked
 
 
-def test_a_single_place_is_not_kept() -> None:
-    """Fails if a caller who allows one model gets two, or not the best that is left."""
-    world = World({"one/a": [RequestRejectedError("no")], "two/c": ["pong"]})
+def test_one_or_two_places_are_not_kept() -> None:
+    """Fails if a caller who allows one model gets two, or not the best that is left.
+
+    With two places, the only stand-in would always be the last resort.
+    """
+    world = World({"one/a": [RequestRejectedError("no")], "two/c": ["pong"] * 2})
     with pytest.raises(FailoverError):
         world.run(A, C, max_candidates=1, last_resort=[BOX])
     assert world.offered == ["one/a"]
-
+    # Now ``one/a`` rests.
     assert world.run(A, C, max_candidates=1, last_resort=[BOX])[0] == "two/c"
+
+    world = World({"one/a": [RequestRejectedError("no")], "two/c": ["pong"]})
+    assert world.run(A, C, max_candidates=2, last_resort=[BOX])[0] == "two/c"
 
 
 def test_the_last_resort_answers_at_once_while_all_others_rest() -> None:
