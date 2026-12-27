@@ -4211,10 +4211,10 @@ program some time, but no answer. A model that did not answer in time is not
 asked again in the same call. If no host can be reached at all, the call ends
 after it has waited for one of them, usually within a minute.
 
-If every model is left alone for longer than the call may wait, it still asks
-one of them once, the one that is back first of those that timed out, had a
-temporary failure or rejected an earlier prompt, and if that one answers, it
-is no longer left alone.
+If every model is left alone, and there is none that the call may wait for, it
+still asks one of them once: one that timed out, had a temporary failure or
+rejected an earlier prompt. Such models take turns from call to call, and one
+that answers is no longer left alone.
 
 In the end, FailoverError says what was tried, why each request failed, and
 what was left alone, for how long and why.

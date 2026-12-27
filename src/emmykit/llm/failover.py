@@ -149,6 +149,7 @@ class Cooldowns:
         self._models: dict[str, tuple[float, str, str]] = {}
         self._hosts: dict[str, tuple[float, str, str]] = {}
         self._hanging: dict[str, float] = {}  # host -> until when to ask it last
+        self._ended: dict[str, float] = {}  # model -> when end() was last called
 
     def cool_model(
         self, model: str, seconds: float, kind: str = "", detail: str = ""
@@ -177,7 +178,7 @@ class Cooldowns:
         self._cool(self._hosts, host, seconds, kind, detail)
 
     def end(self, model: str, host: str) -> None:
-        """Forget why a model and its host were left alone.
+        """Forget why a model and its host were left alone, but note when that was.
 
         Args:
             model: The model.
@@ -186,6 +187,18 @@ class Cooldowns:
         self._models.pop(model, None)
         self._hosts.pop(host, None)
         self._hanging.pop(host, None)
+        self._ended[model] = self._clock()
+
+    def ended_at(self, model: str) -> float:
+        """Say when :meth:`end` was last called for a model.
+
+        Args:
+            model: The model.
+
+        Returns:
+            The time on the clock; ``-math.inf`` if it never was.
+        """
+        return self._ended.get(model, -math.inf)
 
     def ask_host_last(self, host: str, seconds: float) -> None:
         """Prefer other hosts for a while, but leave this one in use.
@@ -331,10 +344,11 @@ def run_failover(
     that could still be waited for rest for that reason too.
 
     If no request was sent by then, one candidate is asked before its rest is over,
-    once and without retries: the one that is back first of those that rest only for a
-    temporary failure, a time-out included, or for a rejected request. A candidate whose
-    host asked for a pause or refused the key, or that does not exist, is left alone.
-    What comes of the request replaces the old rest.
+    once and without retries. It is one of those that rest only for a temporary failure,
+    a time-out included, or for a rejected request: the one that was asked like this
+    longest ago, or never, and of several such the one that is back first. A candidate
+    that rests for a rate limit, that does not exist, or whose host refused the key is
+    left alone. What comes of the request replaces the old rest.
 
     Args:
         candidates: Model and host of each candidate, best first. Read one at a
@@ -509,6 +523,8 @@ class _Run:
     def _ask_early(self, left: float) -> tuple[str, Reply] | None:
         """Ask one model before its rest is over, if no request was sent in this run.
 
+        The models take turns, from run to run.
+
         Args:
             left: How long a stand-in may be waited for, in seconds. If the request to
                 one cannot be made in that time, the next one is looked at.
@@ -520,7 +536,11 @@ class _Run:
         if self._sent:
             return None
         end = self._clock() + left
-        for _, model in self._waits(_GUESSED):
+        # In turn, or a model that fails each time would be back first, and asked, on
+        # every call. Those that are equal, as they never had a turn, stay in order.
+        for _, model in sorted(
+            self._waits(_GUESSED), key=lambda wait: self._cooldowns.ended_at(wait[1])
+        ):
             no_limit = model == self._asked_for
             may_wait = math.inf if no_limit else max(end - self._clock(), 0.0)
             if self._get_ready(model, may_wait) is None:

@@ -38,9 +38,9 @@ They were released as 0.8.0 the same day.
   is the git-ignored
   `.superpowers/sdd/2026-12-26-llm-transport-and-client/progress.md`.
 - **Next action:** Tasks 0 to 8 of the stage 3 plan are done, and so are the fix
-  wave after the whole-branch review of the stage, the re-review of that wave, and
-  the one fix it asked for before a release. Next: the owner's live run (Task 9 of
-  the plan).
+  wave after the whole-branch review of the stage, its re-review, and the two small
+  fixes that followed before a release. Next: the owner's live run (Task 9 of the
+  plan).
 
 ## Deferred items
 
@@ -198,6 +198,26 @@ Limits that were accepted:
   such as `qwen-x` on a server declared as `meta`, none of them is used, and a call
   can fail although another server is up and could answer. It fails closed, and a
   warning names the cause. `apply_config()` refuses such a config outright.
+- A declared local server that does not answer counts as a model that was asked,
+  although nothing is sent to it. So if a program names a model of such a server
+  first, and second a remote model that hung once, some calls fail although the
+  remote model could be asked before its rest is over: 4 of 100 with
+  `max_tokens=1000`, 14 with 4000. Each takes about 30 s, so a loop does not burn
+  through its prompts.
+- If the first of two named models fails with a 500 on every call, and the second
+  hung once, calls fail until the second is back soon enough to be waited for. Each
+  has sent a request, so it asks nobody before a rest is over. Of 100 prompts, 5 are
+  lost with `max_tokens=1000`, and 14 with 4000.
+- A call can fail without a request if its model has rested long enough and only the
+  throttle is in the way. With the default `rate_retry_max_wait` this needs other
+  programs on the computer that keep taking the room: it happened in none of 20,000
+  simulated calls without them, and in 1.7 % if they took each free place half the
+  time. The next call asks the requested model without a limit on the wait. With a
+  `rate_retry_max_wait` of 0 or 10 s, several calls in a row can fail like this.
+- A program whose only model hangs for good waits for a whole time-out on every call
+  before the call fails, since no call ends without asking a model that might answer:
+  4.5 hours for 100 prompts with `max_tokens=1000`. A shorter `request_timeout`
+  shortens that.
 - The formula of `request_timeout` (60 s and 0.1 s for each token) is a
   judgement. It has not been measured against real providers.
 - A program that starts offline keeps using local models when the internet is

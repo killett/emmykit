@@ -1405,6 +1405,29 @@ def test_only_the_model_that_is_back_first_is_asked_early() -> None:
     )
 
 
+def test_early_requests_take_turns() -> None:
+    """Fails if the model that is always back first is the only one that is ever asked.
+
+    ``one/a`` rejects everything and rests for 60 s each time, ``two/c`` for 160 s and
+    then for 30 s, and ``three/d`` for 200 s. Each has a turn, the one that is back
+    first going first. After that it is the turn of the one that had its turn longest
+    ago, although ``two/c`` is back before it by then.
+    """
+    no = RequestRejectedError("no")
+    late = TransientError("late", timed_out=True)
+    world = World({"one/a": [no] * 2, "two/c": [late] * 2, "three/d": [no]})
+    _rest(world, "one/a", 60.0, "request rejected")
+    _rest(world, "two/c", 160.0, "temporary failure")
+    _rest(world, "three/d", 200.0, "temporary failure")
+
+    for _ in range(5):
+        with pytest.raises(FailoverError) as caught:
+            world.run(A, C, D, max_wait=SHORT)
+        assert len(caught.value.attempts) == 1
+
+    assert world.asked == ["one/a", "two/c", "three/d", "one/a", "two/c"]
+
+
 @pytest.mark.parametrize(
     ("seconds", "kind"),
     [
@@ -2167,12 +2190,14 @@ def test_only_the_rests_of_one_model_and_its_host_are_ended() -> None:
         world.cooldowns.ask_host_last(name, 30.0)
 
     for _ in range(2):  # the second time there is nothing left to end
+        world.now += 1.0
         world.cooldowns.end("one/a", "one")
 
     left = world.cooldowns
-    assert (left.model_left("one/a"), left.model_left("one/b")) == (0.0, 10.0)
-    assert (left.host_left("one"), left.host_left("two")) == (0.0, 20.0)
+    assert (left.model_left("one/a"), left.model_left("one/b")) == (0.0, 8.0)
+    assert (left.host_left("one"), left.host_left("two")) == (0.0, 18.0)
     assert (left.is_asked_last("one"), left.is_asked_last("two")) == (False, True)
+    assert (left.ended_at("one/a"), left.ended_at("one/b")) == (world.now, -math.inf)
 
 
 def test_a_model_and_a_host_of_the_same_name_are_kept_apart() -> None:

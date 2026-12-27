@@ -394,6 +394,34 @@ def test_a_prompt_that_every_named_model_rejects_costs_only_itself(
     assert len(transport.requests) == 99 + names
 
 
+@pytest.mark.parametrize("max_tokens", [1000, 4000])
+def test_a_model_that_rejects_everything_does_not_keep_a_healthy_one_out(
+    world: World, tmp_path: Path, max_tokens: int
+) -> None:
+    """Fails if the early request goes to the same model on call after call.
+
+    Of two named models, the first rejects each prompt, and the second hangs once, on
+    the first prompt. Three calls fail: that one; the next, as the first model is usable
+    again by then; and one whose early request goes to the first model, which is back
+    sooner. Then it is the turn of the second. Before, no call was answered.
+    """
+
+    def answer(request: Request) -> Outcome:
+        world.now += 1.0
+        if request.model == OPENAI:
+            return RequestRejectedError("HTTP 400: missing header")
+        if transport.models.count(MISTRAL) == 1:
+            late = TransientError("timed out", timed_out=True)
+            return world.after(request.timeout, late)
+        return "ok"
+
+    models, transport = applied(
+        tmp_path, answer, candidate_models=[OPENAI, MISTRAL], rate_throttle=False
+    )
+    seen = loop(models, OPENAI, 100, max_tokens=max_tokens)
+    assert seen == {"mistral": 97, "failed": 3}
+
+
 def test_a_server_that_hangs_and_is_then_started_again(
     world: World, tmp_path: Path
 ) -> None:
