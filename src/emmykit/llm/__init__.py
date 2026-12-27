@@ -90,46 +90,90 @@ returns a Completion: the text, the model and the host that answered, why the
 model stopped (finish_reason), the tokens, the cost in USD (0.0 for a local
 model, None if unknown), the seconds that the call took, and every request
 that was made (attempts). send_prompt() returns only the text. Without an
-applied config, name a model; no other is asked then.
+applied config, name a model; no other is asked then, and on NASA computers
+that one is refused too.
 
 A call can come back from another model than the one you asked for: one of the
-next best candidates of the applied config. Each failed request is logged as a
-warning, a warning also says so when the requested model is not asked because
-it is being left alone, and Completion.model names who answered.
+next best candidates of the applied config, which can be much weaker. To limit
+the choice, name the models that will do in LLMConfig.candidate_models.
+Completion.model says who answered; send_prompt() cannot. Each failed request
+is logged as a warning, and a warning also says so when the requested model is
+not asked because it is being left alone.
+
+max_tokens includes what a model thinks before it answers. If an answer ended
+at that limit, finish_reason is "length", and a warning says whether the text
+is cut off or empty.
+
+Use one LLMs object in one thread only; give each thread its own.
+
+A program that starts without the internet uses its local models only, and
+complete() stays with them when the internet is back. Call
+refresh_selection() to choose among all models again.
 
 Failures:
 
 What happens depends on the kind of failure, which each attempt states:
 
     rate limited       wait and ask again, then the next; left alone as asked, or 60 s
-    temporary failure  ask again unless it timed out, then the next; left alone 30 s
+    temporary failure  ask again unless it timed out, then the next; left alone for
+                       30 s, or for as long as a time-out took, up to 10 min
     account refused    bad key or no credit: the whole host is left alone for 10 min
     model unavailable  next model; this one is out as long as the LLMs object lives
     prompt too long    next model; nothing is left alone
+    library missing    LiteLLM, which this stand-in needs, is not installed: next
+                       model; left alone 30 s
     request rejected   any other failure: next model; left alone 60 s
 
-A host that could not be reached is left alone for 30 seconds too. After a rate
-limit or a temporary failure, the models of other hosts are asked before the
-rest of that host's. What is left alone stays so for later calls, and when you
-apply a config again. If no model answers, FailoverError says what was tried,
-and why each request failed. A prompt that does not fit the requested model is
-a ValueError, and a model that may not be sent to is a NotClearedError: no
-other model stands in then.
+A host that could not be reached is left alone for as long as the model. After
+any failure but a prompt that is too long, the models of other hosts are asked
+before the rest of that host's. After a time-out of more than 30 seconds, later
+calls do so too, while the model is left alone. What is left alone stays so for
+later calls, and when you apply a config again; only a new LLMs object starts
+afresh. If nothing else is left, apply_config() selects among the models that
+are left alone.
 
-Four settings of LLMConfig bound a call:
+If no model answers, the call does not give up at once. It waits for the
+models that a rate limit or a temporary failure keeps out, if they are back
+soon enough, and asks each of them once more. A warning says for which model
+it waits, and how long. So a connection that is lost for a few seconds costs a
+program some time, but no answer. In the end, FailoverError says what was
+tried, why each request failed, and what was left alone, for how long and why.
+
+A prompt that by emmykit's own count does not fit the requested model is a
+ValueError, and a model that may not be sent to is a NotClearedError: no other
+model stands in then.
+
+These settings of LLMConfig bound a call:
 
     retries_per_model        most further requests to one model (2)
     rate_retry_max_wait      longest time spent waiting on one model, all its
-                             waits together, in seconds (60); a longer wait
-                             that a provider asks for is not waited out
+                             waits together, in seconds (60), except before the
+                             first request to the model that you asked for. A
+                             longer wait that a provider asks for is not waited
+                             out. If no model answers, the call waits as long
+                             again for those that are back soon, for all of
+                             them together
     max_failover_candidates  most models asked for one prompt, the requested
-                             one included (6); one whose host could not be
-                             reached does not count
-    request_timeout          seconds to wait for one answer (600)
+                             one included (6). One whose host could not be
+                             reached does not count. The last place is kept for
+                             a local model, if there is one
+    request_timeout          seconds to wait for one answer. None, the default,
+                             means 60 and 0.1 more for each token of max_tokens,
+                             at most 600, and 600 for a local model
+    rate_throttle            keep to assumed rate limits (True), which all your
+                             programs on this computer share: 50 requests,
+                             30,000 tokens in and 8,000 out a minute for each
+                             remote host, less a tenth. The first request to the
+                             model that you asked for waits as long as it needs.
+                             Another request that would have to wait for longer
+                             than rate_retry_max_wait allows is not made, and
+                             the next model is asked. A warning announces a wait
+                             of more than 5 seconds
 
 Connecting is given up after 10 seconds, for a remote host with LiteLLM 1.112.0
-or later. Without LiteLLM, asking for a remote model raises ImportError. If you
-asked for a local model and it fails, the other local ones are still asked.
+or later; a warning says so if yours is older. Without LiteLLM, asking for a
+remote model raises ImportError. If you asked for a local model and it fails,
+the other local ones are still asked.
 
 Local endpoints:
 
@@ -148,11 +192,17 @@ each model it serves:
 Its models are named local:box/my-model. Give api_key if the server wants
 one. Requests go straight to the server, never through a proxy, and need no
 LiteLLM. A redirect is not followed. A model with no declared lab is not
-cleared, unless an override says true. For one vLLM server,
-LLMConfig.vllm_base_url or $VLLM_BASE_URL is enough without
-only_cleared_models. Its models have no declared lab, so they are not cleared:
-with only_cleared_models, declare a LocalEndpoint named "vllm" with the lab of
-each model.
+cleared, unless an override says true.
+
+A server that does not answer when you apply a config is named in a warning.
+Before a call gives up, it is looked for again, at most once a minute
+(LLMConfig.availability_probe_ttl_sec). What it serves by then is checked
+against the cleared policy like everything else, and can be used from then on.
+
+For one vLLM server, LLMConfig.vllm_base_url or $VLLM_BASE_URL is enough
+without only_cleared_models. Its models have no declared lab, so they are not
+cleared: with only_cleared_models, declare a LocalEndpoint named "vllm" with
+the lab of each model.
 
 Skills:
 
@@ -467,6 +517,7 @@ class LLMs:
     - Builds ModelInfo list, filters by availability/context
     - Applies registered/built-in selection strategy
     - Asks the next best model when one fails, and leaves the failed one alone for a while
+    - Belongs to one thread: it must not be shared between threads
     - Exposes complete(...), and send_prompt(...), which returns only the text
     """
     def __init__(self, *, catalogue: Catalogue | None = None, scores: ScoresData | None = None,
@@ -546,6 +597,9 @@ class LLMs:
     def apply_config(self, config: LLMConfig) -> None:
         """
         Store config, hydrate defaults, compute candidates, select a model.
+
+        A warning names each declared local server that does not answer. Models that are being left alone
+        after a failure are candidates only if no others are left.
 
         Raises:
             PolicyConflictError: only_cleared_models is set and the cleared policy contradicts itself.
@@ -1003,8 +1057,9 @@ class LLMs:
 
         The other candidates are those of the applied config, best first under its strategy. A model
         whose limits are known to be too small for the prompt is left out. If the requested model is being
-        left alone after an earlier failure, a warning says so when another one is asked instead. The policy
-        file is not read again, and the selected model stays the same.
+        left alone after an earlier failure, a warning says so when another one is asked instead. If no model
+        answers, those that are about to be usable again are waited for. The policy file is not read again,
+        and the selected model stays the same.
 
         Without an applied config, name a model. It is then the only one asked, by its name as given; where
         only_cleared_models is on by default it is refused.
@@ -1031,10 +1086,11 @@ class LLMs:
             NotClearedError: If only_cleared_models is set and a model that is to be asked is not loaded and
                              cleared, or its requests cannot be kept to its cleared host and that host's
                              own key. No other model stands in for it.
-            FailoverError:   If no model answered (a RuntimeError). It lists every request.
+            FailoverError:   If no model answered (a RuntimeError). It lists every request, and says what was
+                             left alone and why.
             RuntimeError:    If no model is named and none is selected.
-            ValueError:      If the prompt is empty, if it does not fit the requested model, or if several
-                             active hosts offer the bare model id.
+            ValueError:      If the prompt is empty, if by emmykit's own count it does not fit the requested
+                             model, or if several active hosts offer the bare model id.
         """
         began = time.monotonic()
         if prompt is None:

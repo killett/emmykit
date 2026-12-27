@@ -51,7 +51,17 @@ entry is changed to match.
    unset LITELLM_LOCAL_MODEL_COST_MAP
    ```
 
-   When the lowest allowed version changes in `pyproject.toml`, change it here.
+   When the lowest allowed version changes in `pyproject.toml`, change it here and
+   in `MINIMUM_LITELLM` in `src/emmykit/llm/litellm_transport.py`.
+
+   Among those tests is the decoy test of strict mode,
+   `tests/test_llm_strict_decoy.py`: every known redirect is set, and a decoy
+   server must not receive a single request. It cannot know of a new redirect. So
+   if LiteLLM has had a release since the last time, look through its release
+   notes for a new variable or setting that sends requests to another address or
+   model, or adds headers or keys. Add each to the test and, if the decoy then
+   receives something, to `library_redirects()` in `litellm_transport.py` or
+   `redirect_variables()` in `catalogue.py`.
 2. Refresh the bundled model catalogue:
    `pixi run -q python -m emmykit.llm refresh --snapshot`, which writes three
    files: the catalogue, Epoch's index and the benchmarks. Then run

@@ -37,9 +37,9 @@ They were released as 0.8.0 the same day.
   with its own `.tasks.json`, on branch `llm-transport`. The execution ledger
   is the git-ignored
   `.superpowers/sdd/2026-12-26-llm-transport-and-client/progress.md`.
-- **Next action:** Tasks 0 to 8 of the stage 3 plan are done. Next: the
-  whole-branch review of the stage, then the owner's live run (Task 9 of the
-  plan).
+- **Next action:** Tasks 0 to 8 of the stage 3 plan are done, and so is the fix
+  wave after the whole-branch review of the stage. Next: the re-review of that
+  wave, then the owner's live run (Task 9 of the plan).
 
 ## Deferred items
 
@@ -87,8 +87,8 @@ Deferred by the catalogue and policy plan (stages 0 and 1) and its reviews:
 - Small items to fold into the next edit of each file: the `required_hosts`
   docstring of `validate_catalogue_file`; a test and a docstring phrase for
   the separator folding in `load_policy`'s lab-in-both-lists check; skipping
-  a host id that contains `/` in `parse_catalogue_file`; `LocalEndpoint`
-  logs a `user:password@` base URL at DEBUG and is not hashable.
+  a host id that contains `/` in `parse_catalogue_file`; `LocalEndpoint` is
+  not hashable.
 
 What the providers answered in the live check (2026-12-26), for stages 3
 and 4:
@@ -174,9 +174,21 @@ Limits that were accepted:
   Strict mode decides about models, not about what the program does itself.
 - A redirect that a cleared provider's own server answers with is followed,
   with the prompt, to wherever it points.
-- Failover asks at most `max_failover_candidates` models (6). If six hosts are
-  in trouble at once, the call ends before a local model further down is
-  asked. A host that cannot be reached at all does not count.
+- Failover asks at most `max_failover_candidates` models (6). If as many hosts
+  are in trouble at once, a healthy remote host further down is not asked. A
+  local model is, as the last place is kept for it, and a host that cannot be
+  reached at all does not count.
+- With default settings and `max_tokens=1000`, a call takes 160 s longer if one
+  provider hangs, and 32 minutes if all three do: six models hang, and then,
+  being back by that time, each once more. The worst case is about 72 minutes
+  and 24 requests: every request takes almost its whole time and then fails in a
+  way that may pass. What is not bounded: a remote answer that trickles, as
+  `request_timeout` then limits each silence; and the throttle before the first
+  request, if other programs keep filling its window.
+- The formula of `request_timeout` (60 s and 0.1 s for each token) is a
+  judgement. It has not been measured against real providers.
+- A program that starts offline keeps using local models when the internet is
+  back, until `refresh_selection()`. Documented; as in 0.8.0.
 - LiteLLM 1.73.6, which this environment has and the `llm` extra no longer
   allows, prints the first few characters of a reply in a pydantic warning.
 - 0.8.0 and later versions that share a cache folder overwrite each other's
@@ -192,10 +204,14 @@ Limits that were accepted:
 
 Gaps, none of them urgent:
 
-- `litellm.num_retries`, if a program sets it, makes the first failing request
-  up to three requests.
+- `litellm.num_retries`, if a program sets it, makes the first failing OpenAI
+  request `1 + num_retries` requests (6 for `num_retries = 5`).
+- Outside strict mode, the paid availability probe goes through a redirect made
+  by a setting of `litellm`, such as `litellm.api_base`, without a warning
+  first; a later real request warns.
 - A refusal that repeats part of the prompt can be classed by the prompt's
-  words, for example as a refused account for "credit balance".
+  words, for example as a refused account for "credit balance", which rests the
+  host for ten minutes.
 - `LITELLM_ANTHROPIC_DISABLE_URL_SUFFIX` breaks the pinned Anthropic address:
   every request gets a 404, which drops each Claude model for the session.
 - On LiteLLM 1.73.6, a client that LiteLLM cached while
@@ -210,9 +226,21 @@ Gaps, none of them urgent:
   loses its status and reads as a temporary failure; the 64 MiB cap on an
   answer does not bound the time to parse it; no test makes a successful
   HTTPS exchange.
-- `obstacles()` in `litellm_transport.py` keeps, for a pinned host, only the
-  names listed in `_STRONGER`. A new setting added to `library_redirects()`
-  and not to that list would be ignored without a word.
+- A new variable or setting of LiteLLM that redirects requests is not noticed
+  until it is added to `redirect_variables()` or `library_redirects()`; it is an
+  obstacle for strict mode from then on. So repeat
+  `tests/test_llm_strict_decoy.py` with each new LiteLLM at release time, and
+  look for new ones in its release notes (`RELEASING.md` step 1).
+- By hand, too: the three addresses in `HOST_ADDRESS`, `PROVIDER_PREFIX`, the
+  words by which refusals are told apart, and the lowest LiteLLM. Changed words
+  degrade gently, to "request rejected" with the provider's text. A changed
+  address breaks strict mode only, and reads as a lost connection.
+- `python -m emmykit.llm check` blames a variable for a host that is not cleared
+  in the first place, and a deprecated model that is refused is told to "apply
+  the config again", where only the next refusal says what to do. For the next
+  edit of `__main__.py` and of `_assert_sendable()`.
+- A model name with a typo is answered by the cheapest model, with warnings. A
+  "did you mean" would help.
 - A `LiteLLMTransport` made with other `addresses` can disagree with `LLMs`: a
   redirected host is then loaded and shown, but every send to it fails.
 - A cooldown learnt while a gateway was in use, such as ten minutes for a
@@ -225,6 +253,18 @@ Gaps, none of them urgent:
   no test filters.
 - Small test gap: the check of `max_input` when a catalogue file is read is
   untested.
+
+For stage 4 (the limiter):
+
+- `complete()`'s `attempt()` sees `Reply.headers` and `TransportError.headers`.
+  `prepare` can decline a request and say when it could be made
+  (`NotReadyError`), but the throttle returns no row to correct or release: a
+  request that failed keeps its reservation of `max_tokens`.
+- `Attempt.seconds` includes counting tokens and the first import of LiteLLM,
+  which takes seconds, so observed speed has to be timed around
+  `transport.send()`.
+- Ignore an account phrase that the prompt itself holds, such as "credit
+  balance", when a refusal that repeats the prompt is classed.
 
 ## Cross-cutting decisions
 
@@ -256,6 +296,8 @@ Gaps, none of them urgent:
 - **Calls made while fixing the whole-branch review (Claude, 2026-12-24; the owner can overturn each):** in strict mode a remote host whose address a base-URL variable redirects (`OPENAI_BASE_URL` and the like) is left out with a warning, where the alternative was to stop the program; only `openai`, `anthropic`, `mistral`, `google`, `xai` and `groq` become active from their keys alone, and any other host must be named in `LLMConfig.hosts`; a failed catalogue refresh is not retried for an hour and none is tried offline; a temperature is not sent to a model that models.dev marks as not accepting one. Every ruling is listed at the end of the stage 1 plan. (Since stage 3, a redirect no longer leaves out OpenAI, Anthropic or Mistral: strict mode sends to their own addresses.)
 
 - **Calls made in the scores plan and its review fixes (Claude, 2026-12-24; the owner can overturn each):** the Epoch index and the benchmark entries are two cached documents beside the catalogue; the benchmarks file keeps scores for the rule's metrics only, and a count for the other metrics of the same benchmarks; `check` has no flagship test, and reports instead a host with no measured skill on a current model, a rule metric with fewer than 8 scores, a newer benchmark version, a dead alias, and stale or missing data; local models get no score from open data; `LLMs(catalogue=...)` without `scores=` loads no scores; the trial script is deleted and a stored ranking of all six default hosts is the regression check; a download in which a rule metric has lost its scores is refused whatever its age; a broken rule file costs only the skills; among equally recent scored parents the lowest value is inherited; scores are refreshed weekly at most. Every ruling is listed at the end of the stage 2 plan.
+
+- **Calls made in the fix wave after the whole-branch review of stage 3 (Claude, 2026-12-26; the owner can overturn each):** the last of a call's places is kept for a local model, so that providers in trouble, however many, do not keep it from its turn; after a time-out of more than 30 s, later calls ask the other models of that host last while the model rests, since with a strategy that ranks one provider's models first almost every call hung on another of them; a model whose retry the throttle does not let through in time has used its place and rests for its failure, since otherwise one call went through 60 models and 86 requests (`max_tokens=5000`); a stand-in that lacks LiteLLM fails with a kind of its own, "library missing", so that nothing waits for it; a bare model id keeps its meaning when a local server that comes up late offers it too; the live check deletes its own rate log before it sends, and the reviewer's decoy test is part of the suite.
 
 ## Gotchas
 
