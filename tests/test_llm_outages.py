@@ -1,0 +1,280 @@
+"""Programs that call `send_prompt()` in a loop while something is wrong.
+
+A fake clock runs: a scripted request, and a sleep, move it. The catalogue has three
+hosts with eight models each, and the eight cheapest models are all Mistral's, as in
+the bundled catalogue. Settings are the defaults unless a test names them.
+"""
+
+from __future__ import annotations
+
+import os
+import socket
+import time
+from collections import Counter
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from emmykit import llm
+from emmykit.llm import LLMConfig, LLMs, LocalEndpoint
+from emmykit.llm.catalogue import Catalogue, CatalogueEntry, HostInfo
+from emmykit.llm.failover import FailoverError
+from emmykit.llm.transport import (
+    ModelUnavailableError,
+    RateLimitedError,
+    Request,
+    RequestRejectedError,
+    TransientError,
+    TransportError,
+)
+from tests._llm_fakes import Outcome, ScriptedTransport
+
+HOSTS = {"mistral": 1.0, "openai": 10.0, "anthropic": 100.0}  # and a price
+OPENAI = "openai/m0"
+MISTRAL = "mistral/m0"
+BOX = LocalEndpoint(
+    name="box", base_url="http://localhost:8080", models={"llama": "meta"}
+)
+LOCAL = "local:box/llama"
+
+
+class World:
+    """A clock, and a server that may be up.
+
+    Attributes:
+        now: The time.
+        box_is_up: Whether the local server answers.
+    """
+
+    def __init__(self) -> None:
+        """Start with the local server down."""
+        self.now = 1_000_000.0
+        self.box_is_up = False
+
+    def sleep(self, seconds: float) -> None:
+        """Move the clock instead of waiting.
+
+        Args:
+            seconds: How far.
+        """
+        self.now += seconds
+
+    def get_json(self, url: str, *args: Any) -> Any:
+        """Say what the local server serves.
+
+        Args:
+            url: The address that is asked.
+            *args: Ignored.
+
+        Returns:
+            The answer, or ``None`` if there is none.
+        """
+        listed = self.box_is_up and url.endswith("/models")
+        return {"data": [{"id": "llama"}]} if listed else None
+
+    def after(self, seconds: float, outcome: Outcome = "ok") -> Outcome:
+        """Let a request take some time.
+
+        Args:
+            seconds: How long.
+            outcome: What comes of it.
+
+        Returns:
+            The outcome.
+        """
+        self.now += seconds
+        return outcome
+
+
+@pytest.fixture
+def world(monkeypatch: pytest.MonkeyPatch) -> World:
+    """Fake the clock, three keys and the internet; refuse every connection."""
+
+    def refuse(*args: object) -> None:
+        raise OSError("tests must not touch the network")
+
+    made = World()
+    monkeypatch.setattr(socket.socket, "connect", refuse)
+    monkeypatch.setattr(time, "monotonic", lambda: made.now)
+    monkeypatch.setattr(time, "time", lambda: made.now)
+    monkeypatch.setattr(time, "sleep", made.sleep)
+    monkeypatch.setattr(llm, "is_internet_available", lambda *a, **k: True)
+    monkeypatch.setattr(LLMs, "_http_get_json", lambda self, *a: made.get_json(*a))
+    for name in list(os.environ):
+        if name.endswith(("_API_KEY", "BASE_URL", "API_BASE")):
+            monkeypatch.delenv(name)
+    for host in HOSTS:
+        monkeypatch.setenv(f"{host.upper()}_API_KEY", "a key")
+    return made
+
+
+def applied(
+    path: Path, answer: Callable[[Request], Outcome], **config: Any
+) -> tuple[LLMs, ScriptedTransport]:
+    """Make an ``LLMs`` with a config applied.
+
+    Args:
+        path: A folder for the rate log.
+        answer: What comes of each request.
+        **config: Settings.
+
+    Returns:
+        The object, and its transport.
+    """
+    hosts = {
+        name: HostInfo(id=name, name=name.title(), env=(f"{name.upper()}_API_KEY",))
+        for name in HOSTS
+    }
+    rows = [
+        CatalogueEntry(
+            host=host,
+            model_id=f"m{n}",
+            display_name=f"{host} {n}",
+            lab=host,
+            context=200_000,
+            price_input=(price + n) * 1e-7,
+            price_output=(price + n) * 1e-7,
+        )
+        for host, price in HOSTS.items()
+        for n in range(8)
+    ]
+    catalogue = Catalogue(
+        hosts=hosts, entries={row.name: row for row in rows}, family_labs={}
+    )
+    transport = ScriptedTransport(otherwise=answer, tokens=10)
+    models = LLMs(catalogue=catalogue, transports=[transport])
+    settings = {"only_cleared_models": False, "rate_db_path": path / "rate.db"}
+    models.apply_config(LLMConfig(**{**settings, **config}))
+    return models, transport
+
+
+def loop(
+    models: LLMs, model: str | None, prompts: int, *, max_tokens: int = 100
+) -> Counter[str]:
+    """Send many prompts, one after another.
+
+    Args:
+        models: What to send with.
+        model: The model to ask for; ``None`` for the selected one.
+        prompts: How many.
+        max_tokens: The longest reply.
+
+    Returns:
+        How many prompts each host answered, and how many calls ``"failed"``.
+    """
+    seen: Counter[str] = Counter()
+    for _ in range(prompts):
+        try:
+            seen[models.complete("hi", model=model, max_tokens=max_tokens).host] += 1
+        except FailoverError:
+            seen["failed"] += 1
+    return seen
+
+
+# ---- a provider that is back within a minute ----
+
+
+@pytest.mark.parametrize("throttle", [True, False])
+def test_a_limit_per_minute_without_a_stated_delay(
+    world: World, tmp_path: Path, throttle: bool
+) -> None:
+    """Fails if a call gives up while the only model is about to be back.
+
+    Mistral takes 20 requests a minute and says of the next one only that it is too
+    many. 0.8.0 answered 96 of 100 prompts; the first version of failover 20.
+    """
+    sent: list[float] = []
+
+    def limited(request: Request) -> Outcome:
+        world.now += 1.0
+        if len([at for at in sent if at > world.now - 60.0]) >= 20:
+            return RateLimitedError("HTTP 429: Requests rate limit exceeded")
+        sent.append(world.now)
+        return "ok"
+
+    models, _ = applied(
+        tmp_path, limited, candidate_models=[MISTRAL], rate_throttle=throttle
+    )
+    began = world.now
+    assert loop(models, MISTRAL, 100) == {"mistral": 100}
+    assert world.now - began < 600.0  # five windows of a minute, and some slack
+
+
+@pytest.mark.parametrize("throttle", [True, False])
+@pytest.mark.parametrize("max_tokens", [100, 1000, 8000])
+def test_a_connection_that_is_lost_for_five_seconds(
+    world: World, tmp_path: Path, throttle: bool, max_tokens: int
+) -> None:
+    """Fails if a short loss costs a program its prompts for half a minute.
+
+    0.8.0 answered 26 of 60 prompts, the first version of failover 11.
+    """
+    start = world.now
+
+    def blip(request: Request) -> Outcome:
+        if 10.0 < world.now - start < 15.0:
+            return world.after(
+                0.05, TransientError("could not connect", connection=True)
+            )
+        return world.after(1.0)
+
+    models, _ = applied(
+        tmp_path, blip, candidate_models=[OPENAI], rate_throttle=throttle
+    )
+    assert loop(models, OPENAI, 60, max_tokens=max_tokens) == {"openai": 60}
+
+
+# ---- a provider, or something before it, that refuses everything ----
+
+
+def test_a_provider_that_rejects_every_request(world: World, tmp_path: Path) -> None:
+    """Fails if the eight cheapest models, all of one provider, use up the call.
+
+    A call every 5 s for ten minutes, so that the models are usable again and again.
+    """
+
+    def answer(request: Request) -> Outcome:
+        if request.model.startswith("mistral/"):
+            return world.after(0.2, RequestRejectedError("HTTP 400: missing header"))
+        return world.after(5.0)
+
+    models, _ = applied(tmp_path, answer, rate_throttle=False)
+    assert models.model == MISTRAL
+    assert loop(models, None, 120) == {"openai": 120}
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        ModelUnavailableError("HTTP 403: blocked by policy"),
+        RequestRejectedError("unreadable answer"),
+    ],
+    ids=["403", "sign-in page"],
+)
+def test_a_firewall_in_front_of_every_provider(
+    world: World, tmp_path: Path, error: TransportError
+) -> None:
+    """Fails if the local model has to wait until every remote one has been refused.
+
+    It has no skill of its own, so it ranks last.
+    """
+    world.box_is_up = True
+    skills = {f"{host}/m{n}": {"general": 0.9} for host in HOSTS for n in range(8)}
+
+    def answer(request: Request) -> Outcome:
+        local = request.host is not None and request.host.is_local
+        return world.after(5.0, "ok" if local else error)
+
+    models, transport = applied(
+        tmp_path,
+        answer,
+        local_endpoints=[BOX],
+        rate_throttle=False,
+        selection_strategy="general_skill_then_price",
+        model_scores=skills,
+    )
+    assert loop(models, OPENAI, 100) == {"local:box": 100}
+    # Each provider is asked at most once in a call.
+    assert len(transport.requests) <= 100 * (len(HOSTS) + 1)

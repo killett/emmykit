@@ -377,6 +377,14 @@ class Completion:
     seconds:             float
     attempts: tuple[Attempt, ...]
 
+class _LibraryMissingError(TransientError):
+    """
+    A model that would stand in needs a library that is not installed.
+
+    It has a kind of its own, so that failover does not wait for the model: waiting installs nothing.
+    """
+    kind = "library missing"
+
 def _as_names(value: str | Sequence[str] | None) -> set[str]:
     """Return a setting that is one name or several as a set; one string is one name."""
     if value is None:
@@ -454,7 +462,7 @@ class LLMs:
         self._base_config:                      LLMConfig | None = None  # re-apply after failure/reconnect
         self._transports:                   tuple[Transport, ...] = (
             (LocalTransport(), LiteLLMTransport()) if transports is None else tuple(transports))
-        self._cooldowns:                                Cooldowns = Cooldowns()  # what failed; kept when a config is applied
+        self._cooldowns:                                Cooldowns = Cooldowns(time.monotonic)  # what failed; kept when a config is applied
         self._selected:                         ModelInfo | None = None
         self._candidates_after_filter:           list[ModelInfo] = []
         self._strategies:                  dict[str, StrategyFn] = {}
@@ -739,7 +747,8 @@ class LLMs:
         """
         Build the effective candidate pool and SelectionContext for a given config.
 
-        Models that are cooling down after a failure are left out, unless with_cooling is set.
+        Models that are cooling down after a failure are left out, unless with_cooling is set or no other is
+        left. The reasons then still say that they are cooling down.
         """
         raw_candidates = [self._build_model_info(m, cfg) for m in cfg.candidate_models]
         ctx = SelectionContext(
@@ -752,6 +761,25 @@ class LLMs:
             # by alternative_model rather than the applied config.
             extras={"config": cfg},
         )
+        try:
+            eff, reasons_map = self._pool_of(raw_candidates, ctx, cfg, with_cooling=with_cooling)
+        except RuntimeError as nothing_left:
+            try:
+                eff, reasons_map = self._pool_of(raw_candidates, ctx, cfg, with_cooling=True)
+            except RuntimeError:
+                raise nothing_left from None
+            _, resting  = self._filter_candidates(raw_candidates, ctx)
+            reasons_map = {name: list(dict.fromkeys(resting[name] + why)) for name, why in reasons_map.items()}
+        return eff, ctx, reasons_map
+
+    def _pool_of(self, raw_candidates: list[ModelInfo], ctx: SelectionContext, cfg: LLMConfig, *,
+                 with_cooling: bool) -> tuple[list[ModelInfo], dict[str, list[str]]]:
+        """
+        Return the candidates that a config leaves, and the reasons per model name.
+
+        Raises:
+            RuntimeError: None is left.
+        """
         eff, reasons_map = self._filter_candidates(raw_candidates, ctx, with_cooling=with_cooling)
         # An unknown price is not a price of zero: leave the model out, or cost it at the highest
         # known prices. A local model's zero price says nothing about what a remote one costs.
@@ -796,7 +824,7 @@ class LLMs:
                 f"candidates={len(raw_candidates)}; reasons_sample={sample}. "
                 "Check allow_local_models, min_context_tokens, assumed_prompt_tokens, assumed_output_tokens, candidate_models, and provider availability."
             )
-        return eff, ctx, reasons_map
+        return eff, reasons_map
 
     # Use overloads to indicate the different return types based on return_reasons to appease mypy.
     @overload
@@ -1033,9 +1061,9 @@ class LLMs:
             except ImportError:
                 if name == requested:
                     raise
-                # The caller did not ask for this one, and a local model may still answer. As after a time-out,
-                # it is not asked again: waiting does not install a library.
-                raise TransientError("LiteLLM is not installed", connection=True, timed_out=True) from None
+                # The caller did not ask for this one, and a local model may still answer. Nothing was sent, so it
+                # takes no place among the models that are asked.
+                raise _LibraryMissingError("LiteLLM is not installed", connection=True, timed_out=True) from None
 
         # A refusal and a prompt that does not fit are found before each request too. But the engine passes
         # over a model that is cooling down, and what the caller is told must not depend on that.
@@ -1055,6 +1083,7 @@ class LLMs:
             retries=cfg.retries_per_model,
             max_wait=cfg.rate_retry_max_wait,
             sleep=time.sleep,
+            clock=time.monotonic,
             prepare=prepare,
         )
         row = self._row_of(name)

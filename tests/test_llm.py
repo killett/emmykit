@@ -43,7 +43,7 @@ from emmykit.llm import scores as scores_module
 from emmykit.llm.failover import FailoverError
 from emmykit.llm.litellm_transport import LiteLLMTransport
 from emmykit.llm.scores_data import MetricId, ScoresData
-from emmykit.llm.transport import AccountError, Reply, Request, RequestRejectedError
+from emmykit.llm.transport import AccountError, ContextTooLongError, Reply, Request, RequestRejectedError
 from tests._llm_fakes import ScriptedTransport
 from tests._llm_samples import FETCHED, sample_catalogue, sample_rule, sample_scores
 from tests._llm_server import reply, serve
@@ -84,7 +84,7 @@ def _refuse(request: Request) -> str:
     pytest.fail(f"{request.model} must not be sent to")
 
 
-# What every request is answered with when the model is at fault: no retry, and no other model held back.
+# What every request is answered with when the model is at fault: no retry, but other models are asked.
 DOWN = RequestRejectedError("down")
 
 
@@ -2245,7 +2245,7 @@ def test_strict_mode_checks_every_failover_attempt(failures: int) -> None:
     A custom strategy stands in for the bug: once `failures` requests have
     failed, the candidate it returns is no longer cleared.
     """
-    fake = ScriptedTransport(otherwise=DOWN)
+    fake = ScriptedTransport(otherwise=ContextTooLongError("too long"))  # which holds no other model back
     models = _llms(fake)
 
     def buggy(cands: Any, ctx: Any) -> Any:

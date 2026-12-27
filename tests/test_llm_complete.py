@@ -579,14 +579,14 @@ def test_the_strategy_chooses_among_those_that_are_left() -> None:
     assert offered == [{MINI, SOL}, {MINI}]
 
 
-def test_the_error_says_which_model_is_usable_first() -> None:
+def test_the_error_says_which_model_is_usable_first(naps: list[float]) -> None:
     """Fails if the models that are cooling down are not told apart.
 
     One that timed out is left alone for 30 s, and the two that refused for 60 s.
     """
     no = RequestRejectedError("no")
     late = TransientError("too slow", timed_out=True)
-    models = applied(ScriptedTransport(no, late, no))
+    models = applied(ScriptedTransport(no, late, no), rate_retry_max_wait=29)
     with pytest.raises(FailoverError):
         models.complete(PROMPT)
     with pytest.raises(FailoverError, match=f"usable again is {LUNA}, in "):
@@ -842,6 +842,63 @@ def test_what_is_cooling_down_is_left_out_of_a_selection(
     _, reasons = models.alternative_model(strategy="cheapest", return_reasons=True)
     assert {name for name, why in reasons.items() if reason in why} == models_out
     assert not models_out & {mi.name for mi in models.list_candidates()}
+
+
+@pytest.mark.parametrize(
+    ("error", "reason"),
+    [
+        (RateLimitedError("slow", retry_after=99.0), "temporarily_unavailable(model)"),
+        (ModelUnavailableError("gone"), "temporarily_unavailable(model)"),
+        (AccountError("bad key"), "temporarily_unavailable(provider)"),
+    ],
+    ids=lambda value: getattr(value, "kind", ""),
+)
+def test_selecting_does_not_fail_while_every_model_rests(
+    error: TransportError, reason: str
+) -> None:
+    """Fails if a program cannot apply a config until a rest is over.
+
+    gpt-6-luna and gpt-6-sol are candidates, the first is cheaper, and both rest.
+    """
+    models = applied(
+        ScriptedTransport(otherwise=error), candidate_models=[SOL, LUNA], max_tokens=5
+    )
+    with pytest.raises(FailoverError):
+        models.complete(PROMPT)
+    models.refresh_selection()
+    assert models.model == LUNA
+    assert [mi.name for mi in models.list_candidates()] == [SOL, LUNA]
+    models.apply_config(replace(models.get_config(), candidate_models=[SOL]))
+    assert models.model == SOL
+    other, reasons = models.alternative_model(
+        strategy="cheapest", candidate_models=[SOL, LUNA], return_reasons=True
+    )
+    assert other.name == LUNA
+    assert reasons == {SOL: [reason], LUNA: [reason]}  # so a caller can still tell
+
+
+def test_a_resting_model_is_selected_only_if_it_is_all_that_is_left() -> None:
+    """Fails if other settings no longer rule a model out, or a usable one loses.
+
+    For 10 tokens in and out, gpt-6-luna costs $0.000025 and gpt-6-sol $0.00025.
+    """
+    models = applied(ScriptedTransport(), candidate_models=[MINI, LUNA, SOL])
+    models._cooldowns.cool_model(MINI, 60.0)
+    assert models.alternative_model(strategy="cheapest").name == LUNA
+    models._cooldowns.cool_model(LUNA, 60.0)
+    assert models.alternative_model(strategy="cheapest").name == SOL
+    # The price limit leaves out the only one that does not rest.
+    capped = models.alternative_model(strategy="cheapest", max_estimated_cost=0.00003)
+    assert capped.name == MINI
+
+
+def test_a_pool_that_is_empty_for_good_still_says_why() -> None:
+    """Fails if resting hides what rules every candidate out, or nothing is raised."""
+    models = applied(ScriptedTransport(), candidate_models=[MINI, LUNA])
+    models._cooldowns.cool_model(MINI, 60.0)
+    with pytest.raises(RuntimeError, match="context_too_small.*temporarily") as caught:
+        models.alternative_model(strategy="cheapest", min_context_tokens=10**8)
+    assert caught.value.__context__ is None or caught.value.__suppress_context__
 
 
 def test_a_model_left_out_while_cooling_can_stand_in_later() -> None:
@@ -1163,7 +1220,7 @@ def test_without_litellm_another_local_model_stands_in(
         "openai",
     ]
     assert {(made.outcome, made.detail) for made in remote} == {
-        ("temporary failure", "LiteLLM is not installed")
+        ("library missing", "LiteLLM is not installed")
     }
 
 
@@ -1208,9 +1265,12 @@ def test_without_litellm_the_request_that_was_asked_for_is_not_logged(
 
 
 def test_without_litellm_the_error_lists_every_attempt(
-    two_local: dict[str, Any],
+    two_local: dict[str, Any], naps: list[float]
 ) -> None:
-    """Fails if a caller who asked for a local model learns only that LiteLLM is missing."""
+    """Fails if a caller who asked for a local model learns only that LiteLLM is missing.
+
+    No library appears while the caller waits, so nothing is waited for either.
+    """
     no = RequestRejectedError("out of memory")
     fake = ScriptedTransport(otherwise=_only_local(a=no, b=no))
     with pytest.raises(FailoverError, match="local:box/a: request rejected") as caught:
@@ -1219,6 +1279,7 @@ def test_without_litellm_the_error_lists_every_attempt(
     assert asked == fake.models
     assert {"local:box/a", "local:box/b"} < set(asked)
     assert len(asked) == 5
+    assert naps == []
     assert "LiteLLM is not installed" in str(caught.value)
 
 

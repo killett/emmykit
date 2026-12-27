@@ -4309,7 +4309,7 @@ Choose an LLM by cost, skill and availability, and send it prompts.
 
 **Public methods:** `alternative_model`, `apply_config`, `complete`, `describe_selection`, `get_config`, `list_candidates`, `refresh_selection`, `register_strategy`, `send_prompt`, `tokenize`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L427)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L435)
 
 </details>
 
@@ -4405,7 +4405,7 @@ Attributes:
 
 **Fields:** `model`, `outcome`, `seconds`, `detail`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/failover.py#L48)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/failover.py#L52)
 
 </details>
 
@@ -4426,7 +4426,7 @@ Attributes:
 
 **Public methods:** `add_note`, `with_traceback`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/failover.py#L64)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/failover.py#L68)
 
 </details>
 
