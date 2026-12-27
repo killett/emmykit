@@ -504,15 +504,17 @@ def _check_rate_limits(config: LLMConfig) -> None:
     Refuse a config whose rate limits cannot be used.
 
     Raises:
-        TypeError: rate_limits is not a mapping, or a value in it is not a RateLimits.
+        TypeError: rate_limits is not a mapping, a key in it is not a str, or a value is not a RateLimits.
     """
     if not isinstance(config.rate_limits, Mapping):
         raise TypeError(f"LLMConfig.rate_limits must be a mapping, not a {type(config.rate_limits).__name__}")
     for name, limits in config.rate_limits.items():
+        if not isinstance(name, str):
+            raise TypeError(f"LLMConfig.rate_limits takes names as keys, not {name!r}")
         if not isinstance(limits, RateLimits):
             raise TypeError(f"LLMConfig.rate_limits[{name!r}] must be a RateLimits, not a {type(limits).__name__}")
 
-def _limits_in_force(name: str, row: CatalogueEntry | None, overrides: Mapping[str, RateLimits],
+def _limits_in_force(name: str, row: CatalogueEntry | None, host: str | None, overrides: Mapping[str, RateLimits],
                      learned: RateLimits | None) -> AppliedLimits:
     """
     Return the rate limits that hold for a model.
@@ -520,13 +522,14 @@ def _limits_in_force(name: str, row: CatalogueEntry | None, overrides: Mapping[s
     Args:
         name:      The model's canonical name.
         row:       Its catalogue row, if it has one.
+        host:      The id of its host, if that is known.
         overrides: LLMConfig.rate_limits.
         learned:   What the model's responses have stated, if anything.
     """
     if name in overrides:
         return AppliedLimits(overrides[name], "config", "model")
-    if row is not None and row.host in overrides:
-        return AppliedLimits(overrides[row.host], "config", "provider")
+    if host is not None and host in overrides:
+        return AppliedLimits(overrides[host], "config", "provider")
     if row is None or row.is_local:
         return AppliedLimits(RateLimits(), "none", "model")
     assumed = RateLimits(rpm=_DEFAULT_MODEL_RPM, tpm_in=_DEFAULT_MODEL_TPM_IN, tpm_out=_DEFAULT_MODEL_TPM_OUT)
@@ -672,7 +675,7 @@ class LLMs:
         Raises:
             PolicyConflictError: only_cleared_models is set and the cleared policy contradicts itself.
             RuntimeError:        No candidate is left.
-            TypeError:           A value of rate_limits is not a RateLimits. The earlier config stays in force.
+            TypeError:           rate_limits is not a mapping of names to RateLimits. The earlier config stays in force.
             ValueError:          Two local endpoints have the same name, or a bare
                 model id in the config is offered by several active hosts.
         """
@@ -1203,22 +1206,18 @@ class LLMs:
             waited = 0.0
             if not self._lacks_litellm(name):  # else nothing will be sent, so there is nothing to wait for or to log
                 waited, reserved[name] = self._throttle_if_needed(
-                    provider=self._provider_of(name),
+                    provider=self._logged_provider(name),
                     model=name,
                     tokens_in=tokens_in,
                     tokens_out=room,
                     may_wait=may_wait,
                 )
-            try:
-                if name not in prepared:  # not a retry
-                    if name != requested and not prepared:  # the engine passes over the first one only if it is cooling
-                        self._warn_passed_over(requested, name)
-                    if room < asked_tokens:
-                        logging.warning("Clamped max_tokens from %d to %d to fit %s", asked_tokens, room, name)
-                    prepared.add(name)
-            except BaseException:  # then there will be no request
-                self._release(reserved.pop(name, None))
-                raise
+            if name not in prepared:  # not a retry
+                if name != requested and not prepared:  # the engine passes over the first one only if it is cooling
+                    self._warn_passed_over(requested, name)
+                if room < asked_tokens:
+                    logging.warning("Clamped max_tokens from %d to %d to fit %s", asked_tokens, room, name)
+                prepared.add(name)
             return waited
 
         def attempt(name: str) -> Reply:
@@ -1265,18 +1264,23 @@ class LLMs:
             self._deprecated_warned.add(requested)
         fit(requested)
 
-        name, reply, attempts = run_failover(
-            self._failover_candidates(requested, fit),
-            attempt,
-            cooldowns=self._cooldowns,
-            max_candidates=cfg.max_failover_candidates,
-            retries=cfg.retries_per_model,
-            max_wait=cfg.rate_retry_max_wait,
-            sleep=time.sleep,
-            clock=time.monotonic,
-            prepare=prepare,
-            last_resort=self._last_resort(requested, fit),
-        )
+        try:
+            name, reply, attempts = run_failover(
+                self._failover_candidates(requested, fit),
+                attempt,
+                cooldowns=self._cooldowns,
+                max_candidates=cfg.max_failover_candidates,
+                retries=cfg.retries_per_model,
+                max_wait=cfg.rate_retry_max_wait,
+                sleep=time.sleep,
+                clock=time.monotonic,
+                prepare=prepare,
+                last_resort=self._last_resort(requested, fit),
+            )
+        finally:
+            # attempt() takes a reservation out before it does anything, so what is left was never sent.
+            for reservation in reserved.values():
+                self._release(reservation)
         if reply.finish_reason == "length":
             self._warn_cut_off(name, fit(name)[1], empty=not reply.text.strip())
         row = self._row_of(name)
@@ -1620,6 +1624,26 @@ class LLMs:
         row = self._row_of(name)
         return self._hosts[row.host].name if row is not None else "Unknown"
 
+    def _host_named_in(self, name: str) -> HostInfo | None:
+        """Return the known host whose id a name starts with, as in "openai/gpt-brand-new"; None if there is none."""
+        host_id, slash, _ = name.partition("/")
+        if not slash:
+            return None
+        known = self._catalogue.hosts if self._catalogue is not None else {}
+        return self._hosts.get(host_id) or known.get(host_id)
+
+    def _logged_provider(self, name: str) -> str:
+        """
+        Return the display name under which a model's requests are logged.
+
+        A model that is not in the catalogue counts for its host if rate_limits has an entry for that host.
+        """
+        if self._row_of(name) is None:
+            host = self._host_named_in(name)
+            if host is not None and host.id in (self._config or LLMConfig()).rate_limits:
+                return host.name
+        return self._provider_of(name)
+
     def _assert_sendable(self, name: str) -> None:
         """
         Refuse, in strict mode, a model that is not both loaded and cleared, or whose requests cannot be pinned.
@@ -1790,7 +1814,10 @@ class LLMs:
         Args:
             cfg: The config, once its models are loaded.
         """
-        servers = {endpoint.host_id for endpoint in cfg.local_endpoints} | self._endpoints.keys()
+        # Not self._endpoints: with allow_local_models=False it is empty, and the servers are declared all the same.
+        servers = {endpoint.host_id for endpoint in cfg.local_endpoints}
+        if os.environ.get("VLLM_BASE_URL") if cfg.vllm_base_url is None else cfg.vllm_base_url:
+            servers.add("local:vllm")
         silent  = servers - {row.host for row in self._entries.values()}  # nobody can say which models these have
         known   = servers.union(self._entries)
         if self._catalogue is not None:
@@ -2249,7 +2276,11 @@ class LLMs:
             cfg:  The config. If it turns the throttle off, the rate log is not read for what was learned.
         """
         learned = rate_log.RateLog(cfg.rate_db_path).learned() if cfg.rate_throttle else {}
-        return {name: _limits_in_force(name, row, cfg.rate_limits, learned.get(name)) for name, row in rows.items()}
+        limits = {}
+        for name, row in rows.items():
+            host = row.host if row is not None else getattr(self._host_named_in(name), "id", None)
+            limits[name] = _limits_in_force(name, row, host, cfg.rate_limits, learned.get(name))
+        return limits
 
     def _limits_for(self, name: str) -> AppliedLimits:
         """Return the rate limits that hold now for a model."""
@@ -2327,16 +2358,25 @@ class LLMs:
         if isinstance(result, TransientError) and result.connection:  # look at this first: it can have timed out too
             self._release(reservation)
             return
-        log     = rate_log.RateLog(cfg.rate_db_path)
-        row     = self._row_of(model)
-        learned = read_limits(row.host, result.headers) if row is not None else None
-        if isinstance(result, Reply):
-            log.finish(model, reservation, tokens_in=result.tokens_in, tokens_out=result.tokens_out, seconds=seconds,
-                       learned=learned)
-        elif isinstance(result, TransientError) and result.timed_out:
-            log.finish(model, reservation, learned=learned)
-        else:
-            log.finish(model, reservation, tokens_out=0, learned=learned)
+        # A caller's own transport can give anything, and bookkeeping must not cost a reply that has been paid for.
+        try:
+            log     = rate_log.RateLog(cfg.rate_db_path)
+            row     = self._row_of(model)
+            learned = None
+            try:  # on its own, so that odd headers don't keep the tokens and the time from being recorded
+                if row is not None:
+                    learned = read_limits(row.host, result.headers)
+            except Exception as error:
+                logging.debug("Rate limits not read for %s: %s", model, type(error).__name__)
+            if isinstance(result, Reply):
+                log.finish(model, reservation, tokens_in=result.tokens_in, tokens_out=result.tokens_out, seconds=seconds,
+                           learned=learned)
+            elif isinstance(result, TransientError) and result.timed_out:
+                log.finish(model, reservation, learned=learned)
+            else:
+                log.finish(model, reservation, tokens_out=0, learned=learned)
+        except Exception as error:
+            logging.debug("Rate log not updated for %s: %s", model, type(error).__name__)
 
     # --- END: rate throttling helpers ---
 

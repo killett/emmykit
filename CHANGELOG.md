@@ -13,8 +13,9 @@ All notable changes to `emmykit` are documented here. Format follows
   programs that share the rate log use what one of them learned. Until then the
   assumed limits hold as before, for all of a host's models together.
 - `LLMConfig.rate_limits` sets your own limits instead, for a model or for all
-  models of a host: `{"openai": RateLimits(rpm=500, tpm_sum=200_000)}`. It can
-  also limit a local server. `RateLimits` is new in the package.
+  models of a host: `{"openai": RateLimits(rpm=500, tpm_sum=200_000)}`. A
+  host's entry also holds for a model that is not in the catalogue, if its name
+  starts with the host's id. It can also limit a local server. `RateLimits` is new in the package.
 - `describe_selection()` shows the `rate_limit` of each model that was
   considered. There and in `model_info`, it now has `tpm_sum` (tokens in and out
   together) and `source`: `config`, `learned`, `assumed` or `none`.

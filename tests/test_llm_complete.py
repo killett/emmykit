@@ -1902,6 +1902,201 @@ def test_a_request_refused_after_the_wait_takes_up_no_room(
     assert _reserved(log) == [(mirror, 12, 500)]
 
 
+def test_a_request_that_is_given_up_before_it_is_sent_takes_up_no_room(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Fails if something raises between the wait and the request, and the room stays taken.
+
+    The only model is cooling after its first failure, so the second call warns that
+    it asks early, between the reservation and the request. A log filter raises there.
+    """
+
+    def fail(record: logging.LogRecord) -> bool:
+        if record.getMessage().startswith("No model is usable"):
+            raise RuntimeError("the log is full")
+        return True
+
+    log = tmp_path / "rate.db"
+    transport = ScriptedTransport(otherwise=TransientError("busy"), tokens=12)
+    models = applied(
+        transport,
+        candidate_models=[MINI],
+        retries_per_model=0,
+        rate_retry_max_wait=0.0,
+        rate_throttle=True,
+        rate_db_path=log,
+    )
+    with pytest.raises(FailoverError):
+        models.complete(PROMPT, model=MINI, max_tokens=500)
+    sent, logged = len(transport.requests), _reserved(log)
+    assert logged == [(MINI, 12, 0)] * sent
+    monkeypatch.setattr(logging.getLogger("emmykit.llm.failover"), "filters", [fail])
+    with pytest.raises(RuntimeError, match="the log is full"):
+        models.complete(PROMPT, model=MINI, max_tokens=500)
+    assert len(transport.requests) == sent
+    assert _reserved(log) == logged
+
+
+def test_a_request_that_may_have_been_sent_keeps_its_room(tmp_path: Path) -> None:
+    """Fails if an unexpected error from a transport is taken to mean nothing went out."""
+    log = tmp_path / "rate.db"
+    models = applied(
+        ScriptedTransport(ValueError("odd answer"), tokens=12),
+        rate_throttle=True,
+        rate_db_path=log,
+    )
+    with pytest.raises(ValueError, match="odd answer"):
+        models.complete(PROMPT, model=MINI, max_tokens=500)
+    assert _reserved(log) == [(MINI, 12, 500)]
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [None, {"x-ratelimit-limit-requests": 600}],
+    ids=["no mapping", "a number"],
+)
+def test_headers_that_cannot_be_read_do_not_lose_a_reply(
+    tmp_path: Path, headers: Any
+) -> None:
+    """Fails if a transport's odd headers cost a paid answer, or its token counts."""
+    log = tmp_path / "rate.db"
+    answer = Reply("In the gyre.", "stop", 12, 20, headers=headers)
+    models = applied(ScriptedTransport(answer), rate_throttle=True, rate_db_path=log)
+    assert models.complete(PROMPT, model=MINI).text == "In the gyre."
+    assert _reserved(log) == [(MINI, 12, 20)]
+
+
+def test_headers_that_cannot_be_read_do_not_hide_a_refusal(tmp_path: Path) -> None:
+    """Fails if a refusal with odd headers ends the call, so that no other model is asked."""
+    refusal = RateLimitedError("slow down")
+    refusal.headers = None  # type: ignore[assignment]
+    models = applied(
+        ScriptedTransport(refusal, "from the next one"),
+        retries_per_model=0,
+        rate_throttle=True,
+        rate_db_path=tmp_path / "rate.db",
+    )
+    assert models.complete(PROMPT, model=MINI).text == "from the next one"
+
+
+def test_a_rate_log_that_raises_after_a_reply_does_not_lose_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Fails if any error of the bookkeeping, not only of the headers, costs the answer."""
+
+    def fail(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("unforeseen")
+
+    monkeypatch.setattr(RateLog, "finish", fail)
+    models = applied(
+        ScriptedTransport("In the gyre."),
+        rate_throttle=True,
+        rate_db_path=tmp_path / "rate.db",
+    )
+    assert models.complete(PROMPT, model=MINI).text == "In the gyre."
+
+
+@pytest.mark.parametrize("shorthand", ["setting", "variable"])
+def test_a_declared_server_is_a_known_name_although_local_models_are_off(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, shorthand: str
+) -> None:
+    """Fails if the vLLM shorthand is reported as a typing mistake, or nothing is."""
+    setting: dict[str, Any] = {"vllm_base_url": "http://vllm:1"}
+    if shorthand == "variable":
+        monkeypatch.setenv("VLLM_BASE_URL", "http://vllm:1")
+        setting = {}
+    applied(
+        ScriptedTransport(),
+        allow_local_models=False,
+        rate_limits=dict.fromkeys(
+            ["local:vllm", "local:vllm/m", "local:other"], RateLimits(rpm=30)
+        ),
+        **setting,
+    )
+    [warning] = [text for text in caplog.messages if "LLMConfig.rate_limits" in text]
+    assert "'local:other'" in warning
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "provider"),
+    [
+        (MINI, "openai/gpt-brand-new", "OpenAI"),
+        ("openai/gpt-brand-new", MINI, "OpenAI"),
+        ("anthropic/claude-new", "anthropic/claude-newer", "Anthropic"),
+    ],
+    ids=["a known one first", "a new one first", "a host that is not in use"],
+)
+def test_a_hosts_entry_holds_for_a_model_that_is_not_in_the_catalogue(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    first: str,
+    second: str,
+    provider: str,
+) -> None:
+    """Fails if a new model escapes its host's limit, or is counted apart from it."""
+    clock = Clock(monkeypatch)
+    log = tmp_path / "rate.db"
+    models = applied(
+        ScriptedTransport(tokens=12),
+        rate_throttle=True,
+        rate_db_path=log,
+        rate_limits={
+            "openai": RateLimits(rpm=1),
+            "anthropic": RateLimits(rpm=1),
+        },
+    )
+    models.complete(PROMPT, model=first, max_tokens=500)
+    models.complete(PROMPT, model=second, max_tokens=500)
+    assert clock.slept == [pytest.approx(60.0)]
+    rows = _query(log, "SELECT provider, name FROM requests")
+    assert rows == [(provider, first), (provider, second)]
+
+
+def test_a_new_model_with_its_own_entry_counts_for_its_host_too(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Fails if it is logged as a stranger's, so that the host's limit does not see it."""
+    clock = Clock(monkeypatch)
+    new = "openai/gpt-brand-new"
+    models = applied(
+        ScriptedTransport(),
+        rate_throttle=True,
+        rate_db_path=tmp_path / "rate.db",
+        rate_limits={"openai": RateLimits(rpm=1), new: RateLimits(rpm=30)},
+    )
+    models.complete(PROMPT, model=new)
+    models.complete(PROMPT, model=MINI)
+    assert clock.slept == [pytest.approx(60.0)]
+
+
+@pytest.mark.parametrize(
+    ("name", "entries"),
+    [
+        ("openai/gpt-brand-new", {}),
+        ("openai/gpt-brand-new", {"anthropic": RateLimits(rpm=1)}),
+        ("gpt-brand-new", {"openai": RateLimits(rpm=1)}),
+        ("nohost/model", {"nohost": RateLimits(rpm=1)}),
+    ],
+    ids=["no entry", "another host's", "no prefix", "a prefix that is no host"],
+)
+def test_other_models_outside_the_catalogue_are_not_limited(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    name: str,
+    entries: dict[str, RateLimits],
+) -> None:
+    """Fails if a model is limited or logged that no entry holds for."""
+    clock = Clock(monkeypatch)
+    log = tmp_path / "rate.db"
+    models = applied(
+        ScriptedTransport(), rate_throttle=True, rate_db_path=log, rate_limits=entries
+    )
+    models.complete(PROMPT, model=name)
+    models.complete(PROMPT, model=name)
+    assert clock.slept == []
+    assert not log.exists() or _reserved(log) == []
+
+
 def test_an_unknown_name_in_rate_limits_is_reported_once(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -1936,8 +2131,13 @@ def test_an_unknown_name_in_rate_limits_is_reported_once(
 
 @pytest.mark.parametrize(
     "wrong",
-    [{"openai": {"rpm": 5}}, {MINI: 5}, [("openai", RateLimits(rpm=5))]],
-    ids=["a dict", "a number", "no mapping"],
+    [
+        {"openai": {"rpm": 5}},
+        {MINI: 5},
+        [("openai", RateLimits(rpm=5))],
+        {None: RateLimits(rpm=5)},
+    ],
+    ids=["a dict", "a number", "no mapping", "a key that is no text"],
 )
 def test_an_entry_that_is_no_rate_limits_is_refused(wrong: Any, tmp_path: Path) -> None:
     """Fails if it is found out only during a call, or puts out the config in force."""
