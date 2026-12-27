@@ -149,7 +149,7 @@ class Cooldowns:
         self._models: dict[str, tuple[float, str, str]] = {}
         self._hosts: dict[str, tuple[float, str, str]] = {}
         self._hanging: dict[str, float] = {}  # host -> until when to ask it last
-        self._ended: dict[str, float] = {}  # model -> when end() was last called
+        self._turns: dict[str, float] = {}  # model -> when it last had one in vain
 
     def cool_model(
         self, model: str, seconds: float, kind: str = "", detail: str = ""
@@ -177,28 +177,37 @@ class Cooldowns:
         """
         self._cool(self._hosts, host, seconds, kind, detail)
 
-    def end(self, model: str, host: str) -> None:
-        """Forget why a model and its host were left alone, but note when that was.
+    def end(self, model: str, host: str, *, answered: bool) -> None:
+        """Forget why a model and its host were left alone, as the model was asked.
+
+        That was its turn among the models that rest, which is noted only if it did not
+        answer. A model that answers has not had a turn, now or before, so that it does
+        not go behind one that has yet to show that it works.
 
         Args:
             model: The model.
             host: Its host. It is no longer asked last either.
+            answered: Whether the model answered.
         """
         self._models.pop(model, None)
         self._hosts.pop(host, None)
         self._hanging.pop(host, None)
-        self._ended[model] = self._clock()
+        if answered:
+            self._turns.pop(model, None)
+        else:
+            self._turns[model] = self._clock()
 
-    def ended_at(self, model: str) -> float:
-        """Say when :meth:`end` was last called for a model.
+    def last_turn(self, model: str) -> float:
+        """Say when a model last was asked before its rest was over, and did not answer.
 
         Args:
             model: The model.
 
         Returns:
-            The time on the clock; ``-math.inf`` if it never was.
+            The time on the clock; ``-math.inf`` if it never was, or has answered such a
+            request since.
         """
-        return self._ended.get(model, -math.inf)
+        return self._turns.get(model, -math.inf)
 
     def ask_host_last(self, host: str, seconds: float) -> None:
         """Prefer other hosts for a while, but leave this one in use.
@@ -345,8 +354,9 @@ def run_failover(
 
     If no request was sent by then, one candidate is asked before its rest is over,
     once and without retries. It is one of those that rest only for a temporary failure,
-    a time-out included, or for a rejected request: the one that was asked like this
-    longest ago, or never, and of several such the one that is back first. A candidate
+    a time-out included, or for a rejected request: the one that was asked like this in
+    vain longest ago, or never, and of several such the one that is back first. An
+    answer to such a request wipes out the earlier ones of that model. A candidate
     that rests for a rate limit, that does not exist, or whose host refused the key is
     left alone. What comes of the request replaces the old rest.
 
@@ -523,7 +533,7 @@ class _Run:
     def _ask_early(self, left: float) -> tuple[str, Reply] | None:
         """Ask one model before its rest is over, if no request was sent in this run.
 
-        The models take turns, from run to run.
+        The models take turns, from run to run. One that answers keeps its place.
 
         Args:
             left: How long a stand-in may be waited for, in seconds. If the request to
@@ -539,7 +549,7 @@ class _Run:
         # In turn, or a model that fails each time would be back first, and asked, on
         # every call. Those that are equal, as they never had a turn, stay in order.
         for _, model in sorted(
-            self._waits(_GUESSED), key=lambda wait: self._cooldowns.ended_at(wait[1])
+            self._waits(_GUESSED), key=lambda wait: self._cooldowns.last_turn(wait[1])
         ):
             no_limit = model == self._asked_for
             may_wait = math.inf if no_limit else max(end - self._clock(), 0.0)
@@ -553,7 +563,9 @@ class _Run:
             host = self._later.pop(model)
             result = self._ask(model)
             # First, as a longer old rest would hide the new one from the next run.
-            self._cooldowns.end(model, host)
+            self._cooldowns.end(
+                model, host, answered=not isinstance(result, TransportError)
+            )
             if not isinstance(result, TransportError):
                 return model, result
             self._failed(host, result, _stated(result))

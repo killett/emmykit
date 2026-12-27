@@ -1428,6 +1428,25 @@ def test_early_requests_take_turns() -> None:
     assert world.asked == ["one/a", "two/c", "three/d", "one/a", "two/c"]
 
 
+def test_a_model_that_answers_early_does_not_lose_its_turn() -> None:
+    """Fails if a model that works goes behind one that never had a turn, and may hang.
+
+    ``one/a`` answers early, then rejects one prompt in the normal way, which rests it
+    for 60 s, and is well again. ``two/c`` rests for a time-out all along.
+    """
+    world = World({"one/a": ["pong", RequestRejectedError("no"), "pong"], "two/c": []})
+    _rest(world, "one/a", 60.0, "request rejected")
+    _rest(world, "two/c", 160.0, "temporary failure")
+    world.run(A, C)
+    with pytest.raises(FailoverError):
+        world.run(A, C)
+
+    model, _, attempts = world.run(A, C)
+
+    assert model == "one/a"
+    assert _outcomes(attempts) == [("one/a", "ok")]
+
+
 @pytest.mark.parametrize(
     ("seconds", "kind"),
     [
@@ -2191,13 +2210,34 @@ def test_only_the_rests_of_one_model_and_its_host_are_ended() -> None:
 
     for _ in range(2):  # the second time there is nothing left to end
         world.now += 1.0
-        world.cooldowns.end("one/a", "one")
+        world.cooldowns.end("one/a", "one", answered=False)
 
     left = world.cooldowns
     assert (left.model_left("one/a"), left.model_left("one/b")) == (0.0, 8.0)
     assert (left.host_left("one"), left.host_left("two")) == (0.0, 18.0)
     assert (left.is_asked_last("one"), left.is_asked_last("two")) == (False, True)
-    assert (left.ended_at("one/a"), left.ended_at("one/b")) == (world.now, -math.inf)
+
+
+def test_only_a_turn_without_an_answer_is_noted() -> None:
+    """Fails if a turn is lost, or if an answer does not wipe out an earlier one."""
+    world = World({})
+    cooldowns = world.cooldowns
+    assert cooldowns.last_turn("one/a") == -math.inf
+    cooldowns.end("one/a", "one", answered=False)
+    first = world.now
+    world.now += 1.0
+    cooldowns.end("one/b", "one", answered=False)
+    assert (cooldowns.last_turn("one/a"), cooldowns.last_turn("one/b")) == (
+        first,
+        world.now,
+    )
+
+    cooldowns.end("one/a", "one", answered=True)
+
+    assert (cooldowns.last_turn("one/a"), cooldowns.last_turn("one/b")) == (
+        -math.inf,
+        world.now,
+    )
 
 
 def test_a_model_and_a_host_of_the_same_name_are_kept_apart() -> None:

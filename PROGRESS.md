@@ -212,12 +212,13 @@ Limits that were accepted:
   throttle is in the way. With the default `rate_retry_max_wait` this needs other
   programs on the computer that keep taking the room: it happened in none of 20,000
   simulated calls without them, and in 1.7 % if they took each free place half the
-  time. The next call asks the requested model without a limit on the wait. With a
-  `rate_retry_max_wait` of 0 or 10 s, several calls in a row can fail like this.
+  time. The next call waits for the throttle for as long as the requested model needs,
+  unless that model is itself left alone. If it is, or with a `rate_retry_max_wait` of
+  0 or 10 s, several calls in a row can fail like this.
 - A program whose only model hangs for good waits for a whole time-out on every call
-  before the call fails, since no call ends without asking a model that might answer:
-  4.5 hours for 100 prompts with `max_tokens=1000`. A shorter `request_timeout`
-  shortens that.
+  before the call fails, since a call that has nobody else to ask asks a model once
+  although it rests for a time-out: 4.5 hours for 100 prompts with `max_tokens=1000`.
+  A shorter `request_timeout` shortens that.
 - The formula of `request_timeout` (60 s and 0.1 s for each token) is a
   judgement. It has not been measured against real providers.
 - A program that starts offline keeps using local models when the internet is

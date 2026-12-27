@@ -422,6 +422,36 @@ def test_a_model_that_rejects_everything_does_not_keep_a_healthy_one_out(
     assert seen == {"mistral": 97, "failed": 3}
 
 
+def test_a_healthy_model_is_not_put_behind_one_that_hangs(
+    world: World, tmp_path: Path
+) -> None:
+    """Fails if a model that answers an early request loses its turn for it.
+
+    Every 10th prompt is rejected, which rests the first model. The second one hangs for
+    good. Only the ten bad prompts may be lost; the next good one is asked early, and is
+    for the first model each time. Before, 86 were answered.
+    """
+
+    def answer(request: Request) -> Outcome:
+        if request.model == MISTRAL:
+            late = TransientError("timed out", timed_out=True)
+            return world.after(request.timeout, late)
+        bad = request.messages[0]["content"] == "bad"
+        return world.after(1.0, RequestRejectedError("HTTP 400") if bad else "ok")
+
+    models, _ = applied(
+        tmp_path, answer, candidate_models=[OPENAI, MISTRAL], rate_throttle=False
+    )
+    lost = []
+    for n in range(100):
+        world.now += 1.0
+        try:
+            models.complete("bad" if n % 10 == 5 else "hi", model=OPENAI)
+        except FailoverError:
+            lost.append(n)
+    assert lost == [5, 15, 25, 35, 45, 55, 65, 75, 85, 95]
+
+
 def test_a_server_that_hangs_and_is_then_started_again(
     world: World, tmp_path: Path
 ) -> None:
