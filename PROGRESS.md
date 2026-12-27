@@ -20,8 +20,7 @@ merged on 2026-12-26 (pull request #3) and released as 0.9.0.
 - Each plan's last section lists every ruling made while it was carried out.
 - Scores spike report, with the rule the owner accepted:
   `docs/superpowers/specs/2026-12-24-llm-scores-spike.md`.
-- Later stages (4 limiter, 5 optional extras) each get their own plan. Stage 4
-  is written against what the live check records.
+- Stage 5 (optional extras) gets its own plan.
 - Live check: `scripts/llm_live_check.py`. The owner ran it on their own
   machine on 2026-12-26 (LiteLLM 1.114.2, Python 3.14) with a key for each
   of the three providers. Claude Haiku 4.5 and 5.5, `gpt-6-luna`,
@@ -45,8 +44,11 @@ merged on 2026-12-26 (pull request #3) and released as 0.9.0.
   `docs/superpowers/plans/2026-12-26-llm-transport-and-client.md`. The execution ledger
   is the git-ignored
   `.superpowers/sdd/2026-12-26-llm-transport-and-client/progress.md`.
-- **Next action:** write the plan for stage 4 (limiter: learned rate limits and
-  observed speed), when the owner asks for it.
+- Plan for stage 4 (limiter), on branch `llm-limiter`, 8 tasks:
+  `docs/superpowers/plans/2026-12-26-llm-limiter.md`. Its section "Changes
+  from the approved design" waits for the owner's approval.
+- **Next action:** once the owner has approved the stage 4 plan, start with its
+  Task 0.
 
 ## Deferred items
 
