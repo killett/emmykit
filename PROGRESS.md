@@ -312,6 +312,10 @@ Deferred by the limiter plan (stage 4) and its reviews:
   next to "credit balance", quoted as it is, still rests the host.
 - In `rate_log.py`, `RateLog._open()`, the condition
   `new or wait >= _SEND_WAIT` is no longer needed and is not tested.
+- The headroom rounds down, so 3 requests a minute become 2.
+- No index of the requests table starts with `ts`, so deleting old rows reads
+  the whole table under the write lock; it matters near 1,000 requests a minute.
+- A rate log that another program keeps locked costs a call 6 to 7 s, not 5.
 
 ## Cross-cutting decisions
 
@@ -345,6 +349,10 @@ Deferred by the limiter plan (stage 4) and its reviews:
 - **Calls made in the scores plan and its review fixes (Claude, 2026-12-24; the owner can overturn each):** the Epoch index and the benchmark entries are two cached documents beside the catalogue; the benchmarks file keeps scores for the rule's metrics only, and a count for the other metrics of the same benchmarks; `check` has no flagship test, and reports instead a host with no measured skill on a current model, a rule metric with fewer than 8 scores, a newer benchmark version, a dead alias, and stale or missing data; local models get no score from open data; `LLMs(catalogue=...)` without `scores=` loads no scores; the trial script is deleted and a stored ranking of all six default hosts is the regression check; a download in which a rule metric has lost its scores is refused whatever its age; a broken rule file costs only the skills; among equally recent scored parents the lowest value is inherited; scores are refreshed weekly at most. Every ruling is listed at the end of the stage 2 plan.
 
 - **Calls made in the fix wave after the whole-branch review of stage 3 (Claude, 2026-12-26; the owner can overturn each):** the last of a call's places, if there are at least three, is kept for a local model, so that providers in trouble, however many, do not keep it from its turn; after a time-out of more than 30 s, later calls ask the other models of that host last while the model rests, since with a strategy that ranks one provider's models first almost every call hung on another of them; a model whose retry the throttle does not let through in time has used its place and rests for its failure, since otherwise one call went through 60 models and 86 requests (`max_tokens=5000`); a stand-in that lacks LiteLLM fails with a kind of its own, "library missing", so that nothing waits for it; a bare model id keeps its meaning when a local server that comes up late offers it too; a model that hung is not asked again in the second phase of the same call; the second phase ends after its first request if no host could be reached in the whole call, unless a model that could still be waited for rests for another reason, such as a rate limit; a connection that is not made in time counts as "not reached", not as "hung"; the live check deletes its own rate log before it sends, and the reviewer's decoy test is part of the suite; when a call asks a model before its rest is over, because there is nobody else to ask, what comes of that request replaces the old rest, since a longer old one would hide a new "wait 20 s" from the next call, or make a loop burn through its prompts while a server starts again.
+- **Rulings on the final review of the limiter (Claude, 2026-12-27; the owner can
+  overturn each):** `speed_floor` decides which model is selected, not which may
+  stand in for one that fails. A program under lower limits can wait without end
+  beside a faster one on the same rate log; that is documented, not changed.
 
 ## Gotchas
 
