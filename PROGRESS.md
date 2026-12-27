@@ -48,7 +48,7 @@ merged on 2026-12-26 (pull request #3) and released as 0.9.0.
   `docs/superpowers/plans/2026-12-26-llm-limiter.md`. The owner approved it
   on 2026-12-26. Its working notes are in the git-ignored
   `.superpowers/sdd/2026-12-26-llm-limiter/progress.md`.
-- **Next action:** Task 1 of the stage 4 plan.
+- **Next action:** Task 3 of the stage 4 plan.
 
 ## Deferred items
 

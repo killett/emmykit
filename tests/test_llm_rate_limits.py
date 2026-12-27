@@ -95,6 +95,8 @@ def test_only_a_request_limit_per_day_is_nothing_stated() -> None:
         ("1000", "500", "90s", 0),
         # Nothing remaining is a count, not a missing header: 82,800 s.
         ("200", "0", "23h0m0s", 0),
+        # (1 s + 500 ms) x 100 = 150 s; either part alone would pass as a minute.
+        ("100", "99", "1s500ms", 0),
         # 500 ms x 200 = 100 s; read as minutes it would be far over.
         ("200", "199", "500ms", 200),
         # 1 m x 3 / 1 = 180 s; read as 1 s or 1 ms it would pass.

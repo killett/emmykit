@@ -8,6 +8,7 @@ import threading
 import time
 from contextlib import closing
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -38,6 +39,9 @@ OLD_INDEX = "CREATE INDEX IF NOT EXISTS idx_req_scope ON requests(provider, mode
 OLD_INSERT = "INSERT INTO requests(provider, model, ts, tokens_in, tokens_out) VALUES (?,?,?,?,?)"
 OLD_COUNT = "SELECT COUNT(*) FROM requests WHERE provider=? AND model=? AND ts>=?"
 
+DAY = 86_400.0
+OUT = AppliedLimits(RateLimits(tpm_out=1000), "config", "model")
+
 
 @pytest.fixture
 def now(monkeypatch: pytest.MonkeyPatch) -> list[float]:
@@ -55,6 +59,32 @@ def _query(path: Path, sql: str, *params: object) -> list[tuple[object, ...]]:
     """Run one statement on the file and return its rows."""
     with closing(sqlite3.connect(path)) as conn, conn:
         return conn.execute(sql, params).fetchall()
+
+
+def _exact(path: Path) -> RateLog:
+    return RateLog(path, headroom=1.0)
+
+
+def _connecting_as(
+    monkeypatch: pytest.MonkeyPatch, factory: type[sqlite3.Connection]
+) -> None:
+    """Have every connection opened from now on be of the given class."""
+    connect = sqlite3.connect
+
+    def stand_in(path: str, **options: Any) -> sqlite3.Connection:
+        return connect(path, factory=factory, **options)
+
+    monkeypatch.setattr(sqlite3, "connect", stand_in)
+
+
+class _NoJournalMode(sqlite3.Connection):
+    """A connection on which the journal mode cannot be set."""
+
+    def execute(self, sql: str, *args: Any) -> sqlite3.Cursor:
+        """Refuse the one pragma, as SQLite does when programs make a file at once."""
+        if sql.startswith("PRAGMA journal_mode"):
+            raise sqlite3.OperationalError("database is locked")
+        return super().execute(sql, *args)
 
 
 def _old_file(path: Path, *rows: tuple[str, str, float, int, int]) -> None:
@@ -288,3 +318,358 @@ def test_a_limit_that_is_no_count_is_refused(field: str, value: object) -> None:
 def test_a_limit_of_zero_or_more_is_taken() -> None:
     """Fails if 0, which means unlimited, is refused."""
     assert RateLimits(0, 1, 2, 3) == RateLimits(rpm=0, tpm_in=1, tpm_out=2, tpm_sum=3)
+
+
+@pytest.mark.parametrize("field", ["rpm", "tpm_in", "tpm_out", "tpm_sum"])
+def test_the_headroom_does_not_switch_a_small_limit_off(
+    tmp_path: Path, now: list[float], field: str
+) -> None:
+    """Fails if 1 x 0.9 is cut to 0, which means not limited."""
+    log = _log(tmp_path / "rate.db")
+    applied = AppliedLimits(RateLimits(**{field: 1}), "config", "model")
+
+    assert log.reserve("OpenAI", "openai/a", applied, 1, 1).row == 1
+    assert log.reserve("OpenAI", "openai/a", applied, 1, 1) == Grant(60.0, None)
+
+
+def test_a_file_whose_journal_mode_cannot_be_set_is_still_used(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Fails if programs that start on a missing file lose rows when the pragma fails."""
+    _connecting_as(monkeypatch, _NoJournalMode)
+    path = tmp_path / "new" / "rate.db"
+    start = threading.Barrier(8)
+    grants: list[Grant] = []
+
+    def send(number: int) -> None:
+        log = _log(path)
+        start.wait()
+        grants.append(log.reserve("OpenAI", f"openai/{number}", LIMITS, 10, 0))
+
+    threads = [threading.Thread(target=send, args=(number,)) for number in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert sorted(grant.row or 0 for grant in grants) == list(range(1, 9))
+    assert [r for r in caplog.records if r.levelno >= logging.WARNING] == []
+
+
+def test_a_request_is_logged_at_the_time_it_got_the_lock(
+    tmp_path: Path, now: list[float], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fails if the time is read before waiting for the lock: the row would be 4 s early."""
+    path = tmp_path / "rate.db"
+    log = _log(path)
+    log.reserve("OpenAI", "openai/a", LIMITS, 1, 0)
+    holder = sqlite3.connect(path, isolation_level=None)
+    holder.execute("BEGIN IMMEDIATE")
+    asking = threading.Event()
+
+    class Signals(sqlite3.Connection):
+        def execute(self, sql: str, *args: Any) -> sqlite3.Cursor:
+            if sql == "BEGIN IMMEDIATE":
+                asking.set()
+            return super().execute(sql, *args)
+
+    _connecting_as(monkeypatch, Signals)
+    thread = threading.Thread(
+        target=log.reserve, args=("OpenAI", "openai/a", LIMITS, 2, 0)
+    )
+    thread.start()
+    assert asking.wait(5.0)
+    now[0] = START + 4
+    holder.execute("COMMIT")
+    holder.close()
+    thread.join()
+
+    assert _query(path, "SELECT ts FROM requests WHERE tokens_in=2") == [(START + 4,)]
+
+
+def test_a_short_reply_gives_its_room_back(tmp_path: Path, now: list[float]) -> None:
+    """Fails if the actual count is not written, or if a count not given erases one."""
+    path = tmp_path / "rate.db"
+    log = _exact(path)
+    first = log.reserve("OpenAI", "openai/a", OUT, 7, 800)
+    assert log.reserve("OpenAI", "openai/a", OUT, 7, 300) == Grant(60.0, None)
+
+    log.finish("openai/a", first.row, tokens_out=100)
+
+    assert _query(path, "SELECT tokens_in, tokens_out FROM requests") == [(7, 100)]
+    assert log.reserve("OpenAI", "openai/a", OUT, 7, 300).wait == 0.0
+
+
+def test_a_reservation_of_another_model_is_left_alone(
+    tmp_path: Path, now: list[float]
+) -> None:
+    """Fails if a row is corrected by its id alone, which SQLite may have given anew."""
+    path = tmp_path / "rate.db"
+    log = _exact(path)
+    grant = log.reserve("OpenAI", "openai/a", OUT, 7, 800)
+
+    log.finish("openai/b", grant.row, tokens_in=1, tokens_out=1)
+
+    assert _query(path, "SELECT tokens_in, tokens_out FROM requests") == [(7, 800)]
+
+
+def test_a_released_request_is_forgotten(tmp_path: Path, now: list[float]) -> None:
+    """Fails if a request that was never sent still counts."""
+    log = _exact(tmp_path / "rate.db")
+    one = AppliedLimits(RateLimits(rpm=1), "config", "model")
+    first = log.reserve("OpenAI", "openai/a", one, 1, 1)
+
+    log.release(first.row)
+
+    assert log.reserve("OpenAI", "openai/a", one, 1, 1).wait == 0.0
+    assert _query(tmp_path / "rate.db", "SELECT COUNT(*) FROM requests") == [(1,)]
+
+
+def test_a_reply_is_expected_to_be_as_long_as_recent_ones(
+    tmp_path: Path, now: list[float]
+) -> None:
+    """Fails if the longest asked for is logged, or the last or mean length, or another model's."""
+    path = tmp_path / "rate.db"
+    log = _exact(path)
+    for length in (40, 90, 60):
+        log.finish("openai/a", None, seconds=1.0, tokens_out=length)
+    log.finish("openai/empty", None, seconds=1.0, tokens_out=0)
+
+    for model, asked in (("a", 6000), ("a", 70), ("b", 6000), ("empty", 6000)):
+        log.reserve("OpenAI", f"openai/{model}", LIMITS, 1, asked)
+
+    assert _query(path, "SELECT name, tokens_out FROM requests ORDER BY rowid") == [
+        ("openai/a", 90),
+        ("openai/a", 70),
+        ("openai/b", 6000),
+        ("openai/empty", 6000),
+    ]
+
+
+def test_room_is_needed_only_for_the_expected_reply(
+    tmp_path: Path, now: list[float]
+) -> None:
+    """Fails if the expected length is logged but the longest asked for is checked."""
+    log = _exact(tmp_path / "rate.db")
+    log.finish("openai/a", None, seconds=1.0, tokens_out=90)
+    log.reserve("OpenAI", "openai/a", OUT, 1, 900)  # logs 90
+
+    assert log.reserve("OpenAI", "openai/a", OUT, 1, 5000) == Grant(0.0, 2)
+
+
+def test_the_speed_is_the_median_of_recent_calls(
+    tmp_path: Path, now: list[float]
+) -> None:
+    """Fails on a mean (58.3), on counting the reply of 49 tokens (75), or on losing one of 50.
+
+    50, 25 and 100 tokens a second. A time of 0 gives no speed.
+    """
+    log = _exact(tmp_path / "rate.db")
+    for tokens, seconds in ((100, 2.0), (100, 4.0), (300, 3.0), (49, 0.1), (500, 0.0)):
+        log.finish("openai/a", None, seconds=seconds, tokens_out=tokens)
+    log.finish("openai/edge", None, seconds=2.0, tokens_out=50)
+    log.finish("openai/short", None, seconds=2.0, tokens_out=49)
+
+    assert log.speeds() == {"openai/a": 50.0, "openai/edge": 25.0}
+
+
+def test_only_the_last_20_calls_of_a_model_count(
+    tmp_path: Path, now: list[float]
+) -> None:
+    """Fails if the 21st newest is kept (median 20), or if one model's calls push out another's."""
+    path = tmp_path / "rate.db"
+    log = _exact(path)
+    log.finish("openai/other", None, seconds=1.0, tokens_out=70)
+    log.finish("openai/a", None, seconds=1.0, tokens_out=1000)
+    for number in range(20):
+        now[0] += 1
+        tokens = 100 if number < 10 else 200
+        log.finish("openai/a", None, seconds=10.0, tokens_out=tokens)
+
+    assert log.speeds() == {"openai/a": 15.0, "openai/other": 70.0}
+    assert _query(path, "SELECT COUNT(*) FROM calls WHERE model='openai/a'") == [(20,)]
+
+
+def test_a_call_older_than_30_days_is_not_used_and_then_deleted(
+    tmp_path: Path, now: list[float]
+) -> None:
+    """Fails if an old call still gives a speed or a length, or stays in the file."""
+    path = tmp_path / "rate.db"
+    log = _exact(path)
+    log.finish("openai/a", None, seconds=1.0, tokens_out=100)
+    now[0] += 29 * DAY
+    assert log.speeds() == {"openai/a": 100.0}
+    now[0] += 2 * DAY
+
+    assert log.speeds() == {}
+    log.reserve("OpenAI", "openai/a", LIMITS, 1, 6000)
+    assert _query(path, "SELECT tokens_out FROM requests") == [(6000,)]
+
+    log.finish("openai/b", None, seconds=1.0, tokens_out=60)
+    assert _query(path, "SELECT model FROM calls") == [("openai/b",)]
+
+
+def test_what_one_program_learns_another_uses(tmp_path: Path, now: list[float]) -> None:
+    """Fails if limits stay in the object, or if a field not stated removes a learned one."""
+    path = tmp_path / "rate.db"
+    one, other = _exact(path), _exact(path)
+
+    one.finish("openai/a", None, learned=RateLimits(rpm=600))
+    one.finish("openai/a", None, learned=RateLimits(tpm_sum=70_000))
+    one.finish("openai/b", None, learned=RateLimits(tpm_in=5, tpm_out=6))
+    one.finish("openai/c", None, learned=RateLimits())
+
+    assert other.learned() == {
+        "openai/a": RateLimits(rpm=600, tpm_sum=70_000),
+        "openai/b": RateLimits(tpm_in=5, tpm_out=6),
+    }
+    one.finish("openai/a", None, learned=RateLimits(rpm=500))
+    assert other.learned()["openai/a"] == RateLimits(rpm=500, tpm_sum=70_000)
+
+
+def test_counts_and_times_below_zero_are_taken_as_not_given(
+    tmp_path: Path, now: list[float]
+) -> None:
+    """Fails if a negative figure reaches the file, where it would make room that is not there."""
+    path = tmp_path / "rate.db"
+    log = _exact(path)
+    grant = log.reserve("OpenAI", "openai/a", OUT, 7, 800)
+
+    log.finish("openai/a", grant.row, tokens_in=-1, tokens_out=-1, seconds=1.0)
+    log.finish("openai/a", grant.row, seconds=-1.0, tokens_out=800)
+    log.finish("openai/a", None, seconds=1.0, tokens_in=-1, tokens_out=60)
+
+    assert _query(path, "SELECT tokens_in, tokens_out FROM requests") == [(7, 800)]
+    assert _query(path, "SELECT tokens_in, tokens_out FROM calls") == [(None, 60)]
+
+
+def test_a_reply_is_settled_wholly_or_not_at_all(
+    tmp_path: Path, now: list[float]
+) -> None:
+    """Fails if the reservation is corrected although the call cannot be stored."""
+    path = tmp_path / "rate.db"
+    _query(path, "CREATE TABLE calls(model TEXT, ts REAL)")
+    log = _exact(path)
+    _query(
+        path,
+        "CREATE TABLE requests(provider TEXT, model TEXT, ts REAL, "
+        "tokens_in INTEGER, tokens_out INTEGER, name TEXT)",
+    )
+    _query(path, "INSERT INTO requests VALUES ('OpenAI','*',0,7,800,'openai/a')")
+
+    log.finish("openai/a", 1, seconds=1.0, tokens_out=100)
+
+    assert _query(path, "SELECT tokens_out FROM requests") == [(800,)]
+
+
+def test_a_busy_model_with_its_own_limits_does_not_hold_up_a_new_one(
+    tmp_path: Path, now: list[float]
+) -> None:
+    """Fails if assumed limits count the requests of a model that has learned its own."""
+    log = _exact(tmp_path / "rate.db")
+    own = AppliedLimits(RateLimits(rpm=600), "learned", "model")
+    log.finish("openai/a", None, learned=RateLimits(rpm=600))
+    for _ in range(60):
+        log.reserve("OpenAI", "openai/a", own, 1, 1)
+    fifty = RateLimits(rpm=50)
+
+    assumed = AppliedLimits(fifty, "assumed", "provider")
+    configured = AppliedLimits(fifty, "config", "provider")
+
+    assert log.reserve("OpenAI", "openai/b", configured, 1, 1) == Grant(60.0, None)
+    assert log.reserve("OpenAI", "openai/b", assumed, 1, 1) == Grant(0.0, 61)
+
+
+def test_assumed_limits_still_count_the_rows_of_0_9_0(
+    tmp_path: Path, now: list[float]
+) -> None:
+    """Fails if leaving out learned models also leaves out rows without a name."""
+    path = tmp_path / "rate.db"
+    _old_file(path, ("OpenAI", "*", START, 900, 0))
+    log = _log(path)
+    log.finish("openai/a", None, learned=RateLimits(rpm=600))
+
+    assert log.reserve("OpenAI", "openai/b", LIMITS, 1, 0) == Grant(60.0, None)
+
+
+def test_reading_does_not_create_a_file(tmp_path: Path) -> None:
+    """Fails if asking what is known, or giving up a row, makes a file or folder."""
+    log = _exact(tmp_path / "new" / "rate.db")
+
+    assert log.learned() == {}
+    assert log.speeds() == {}
+    log.release(1)
+    log.finish("openai/a", None)
+    assert not (tmp_path / "new").exists()
+
+
+def test_a_file_that_is_no_database_changes_nothing(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Fails if any method raises on it, or writes over it."""
+    path = tmp_path / "rate.db"
+    path.write_text("not a database" * 100)
+    log = _exact(path)
+    caplog.set_level(logging.DEBUG)
+
+    assert log.reserve("OpenAI", "openai/a", LIMITS, 1, 1) == Grant()
+    caplog.clear()
+    log.finish("openai/a", 1, tokens_out=1, seconds=1.0)
+    log.release(1)
+    assert log.learned() == {}
+    assert log.speeds() == {}
+
+    assert [r.levelno for r in caplog.records] == [logging.DEBUG] * 4
+    assert path.read_text() == "not a database" * 100
+
+
+@pytest.mark.parametrize("made_by", ["this version", "0.9.0"])
+def test_a_locked_log_does_not_hold_up_a_reply(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, made_by: str
+) -> None:
+    """Fails if the write, or making the missing tables, waits the 5 s of a reservation."""
+    path = tmp_path / "rate.db"
+    if made_by == "0.9.0":
+        _old_file(path)
+    else:
+        _exact(path).reserve("OpenAI", "openai/a", LIMITS, 1, 1)
+    log = _exact(path)
+    holder = sqlite3.connect(path, isolation_level=None)
+    holder.execute("BEGIN IMMEDIATE")
+    caplog.set_level(logging.DEBUG)
+    try:
+        for call in (
+            lambda: log.finish("openai/a", 1, tokens_out=1),
+            lambda: log.release(1),
+        ):
+            caplog.clear()
+            began = time.monotonic()
+            call()
+            assert time.monotonic() - began < 3.0
+            assert [r.levelno for r in caplog.records] == [logging.DEBUG]
+    finally:
+        holder.close()
+
+
+def test_a_log_that_cannot_be_read_does_not_hold_up_a_reply(tmp_path: Path) -> None:
+    """Fails if a method waits 5 s, or 1 s for each statement, on a file locked for reading too."""
+    path = tmp_path / "rate.db"
+    log = _exact(path)
+    log.reserve("OpenAI", "openai/a", LIMITS, 1, 1)
+    _query(
+        path, "PRAGMA journal_mode=DELETE"
+    )  # in WAL mode readers are never locked out
+    holder = sqlite3.connect(path, isolation_level=None)
+    holder.execute("BEGIN EXCLUSIVE")
+    try:
+        for call, expected in (
+            (log.learned, {}),
+            (log.speeds, {}),
+            (lambda: log.finish("openai/a", 1, tokens_out=1), None),
+            (lambda: log.release(1), None),
+        ):
+            began = time.monotonic()
+            assert call() == expected
+            assert time.monotonic() - began < 1.8
+    finally:
+        holder.close()
