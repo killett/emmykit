@@ -9,7 +9,9 @@ All notable changes to `emmykit` are documented here. Format follows
 `LLMs` answers each kind of failure in its own way, and can say what it did.
 
 To upgrade code that uses `LLMs`: remove `rate_retry_max_attempts` from your
-`LLMConfig`, or replace it with `retries_per_model`.
+`LLMConfig`, or replace it with `retries_per_model`. A subclass that overrides
+`_litellm_call_args` or `_temperature_args` needs `transports` instead. The
+`llm` extra now needs LiteLLM 1.112.0 or later.
 
 ### Added
 
@@ -32,12 +34,17 @@ To upgrade code that uses `LLMs`: remove `rate_retry_max_attempts` from your
 ### Changed
 
 - `send_prompt()` returns `complete(...).text`. Its arguments are the same.
-- **Breaking:** a failure decides by its kind what happens next. A rate limit is
-  waited for as long as the provider asks, and a temporary failure other than a
-  time-out is tried again; everything else goes straight to the next model. A refused key, or
-  credit that is used up, also rules out the other models of that host. What
-  failed is left alone for a while, across calls and `apply_config()`; before,
-  the next success ended that. If this rules out the model you asked for, a
+- **Breaking:** a failure decides by its kind what happens next. After a rate
+  limit, or a temporary failure other than a time-out, the model is asked again,
+  at most `retries_per_model` times; after a rate limit it is first waited for
+  as long as the provider asks, unless that is longer than
+  `rate_retry_max_wait`. Everything else goes straight to the next model. A
+  refused key, or credit that is used up, also rules out the other models of
+  that host. After a rate limit or a temporary failure, the models of other
+  hosts are asked before the rest of that host's. At most
+  `max_failover_candidates` models are asked, not counting one whose host could
+  not be reached. What failed is left alone for a while, across calls and
+  `apply_config()`; before, the next success ended that. If this rules out the model you asked for, a
   warning says for how long, and which model is asked instead.
 - **Breaking:** `LLMConfig.rate_retry_max_wait` is now the longest time to wait
   for one model, all its waits together. Retries no longer depend on
@@ -54,6 +61,15 @@ To upgrade code that uses `LLMs`: remove `rate_retry_max_attempts` from your
 - **Breaking:** an answer with no reply in it counts as a failure. Before, it was
   returned as text.
 - An empty system message is not sent.
+- The `llm` and `all` extras require `litellm>=1.112.0`, up from 1.101.0. From
+  that version on, the limit on connecting works for OpenAI, Anthropic and
+  Mistral; before, an unreachable Anthropic or Mistral can hold a call for
+  minutes.
+- Connecting to a model's host is given up after 10 seconds, however long
+  `request_timeout` allows for the answer. With an older LiteLLM, which a conda
+  environment can still have, this holds for OpenAI and local servers only.
+- A local model can have an id that LiteLLM would have requested under another
+  name, such as one that starts with `responses/`; before, it was not sent to.
 - Requests to a local server go straight to it, never through a proxy, and need
   no LiteLLM. Without it, only asking for a remote model raises `ImportError`:
   when a local model fails, the other local ones are still asked, without
@@ -61,7 +77,8 @@ To upgrade code that uses `LLMs`: remove `rate_retry_max_attempts` from your
 - With `only_cleared_models`, requests carry the host's own address and key. So a
   variable such as `$OPENAI_BASE_URL`, or `litellm.api_base`, is ignored for
   OpenAI, Anthropic and Mistral; before, it left the host out. Any other host is
-  still left out. Every remote host is left out, and requests are refused, while
+  still left out. A host whose own key variable is not set is not asked, where
+  LiteLLM could have used another provider's key. Every remote host is left out, and requests are refused, while
   LiteLLM's proxy switch is on, as before, and now also while LiteLLM is set to
   use another model or to add headers: `litellm.model_fallbacks`,
   `litellm.model_alias_map`, `litellm.headers`, `litellm.proxy_auth` or
@@ -87,9 +104,10 @@ To upgrade code that uses `LLMs`: remove `rate_retry_max_attempts` from your
 ### Removed
 
 - **Breaking:** `LLMConfig.rate_retry_max_attempts`. Use `retries_per_model`.
-- **Breaking:** the overridable hook `LLMs._litellm_call_args`. Pass
-  `transports` instead.
-- `tenacity` from the `llm` and `all` extras.
+- **Breaking:** the overridable hooks `LLMs._litellm_call_args` and
+  `LLMs._temperature_args`. Pass `transports` instead.
+- **Breaking:** the `llm` and `all` extras no longer install `tenacity`. Code of
+  yours that imports it has to depend on it.
 
 ### Fixed
 
