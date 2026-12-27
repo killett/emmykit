@@ -59,7 +59,7 @@ For programs that already used `rate_throttle`:
   A program that sends faster can, however, keep one with lower limits waiting
   without end, although the waiting one warns each minute. This happens to a
   program with 0.9.0 beside one with this version on an account whose limits are
-  much higher than the assumed ones, and to a program with its own lower
+  higher than the assumed ones, and to a program with its own lower
   `rate_limits` beside one without. Upgrade every program that shares the log,
   or give the slower one its own `rate_db_path`.
 - Requests to a local server are not counted in the rate log, unless

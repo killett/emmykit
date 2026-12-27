@@ -132,8 +132,8 @@ keys of different accounts a rate_db_path each.
 
 A program that sends faster can keep a program with lower limits on the same rate
 log waiting without end, although that one warns each minute that it waits. This
-happens to emmykit 0.9.0 beside this version on an account whose limits are much
-higher than the assumed ones, and to a program with its own lower rate_limits
+happens to emmykit 0.9.0 beside this version on an account whose limits are higher
+than the assumed ones, and to a program with its own lower rate_limits
 beside one without. Upgrade every program that shares the log, or give the slower
 one a rate_db_path of its own.
 
@@ -1448,8 +1448,9 @@ class LLMs:
         """
         Yield the models of a pool with their hosts, from best to worst.
 
-        Those that reach the config's speed_floor come first, then the others. The strategy is applied again and again to those that are left, so any strategy can be used.
-        It ends the ranking by failing, or by returning something that is not among them.
+        Those that reach the config's speed_floor come first, then the others. In each of the two groups the
+        strategy is applied again and again to those that are left, so any strategy can be used. It ends the
+        ranking of the group by failing, or by returning something that is not among them.
 
         Args:
             pool: The models.
@@ -1468,11 +1469,11 @@ class LLMs:
                     winner = strategy(group, ctx).name
                 except Exception as e:  # a strategy of the caller's
                     logging.warning("Strategy %s ranked no more models: %s", self._last_strategy, type(e).__name__)
-                    return
+                    break
                 if all(mi.name != winner for mi in group):
                     logging.warning("Strategy %s ranked no more models: it returned %r, which is not a candidate",
                                     self._last_strategy, winner)
-                    return
+                    break
                 group = [mi for mi in group if mi.name != winner]
                 try:
                     fit(winner)

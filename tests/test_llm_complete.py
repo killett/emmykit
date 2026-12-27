@@ -2621,6 +2621,61 @@ def test_a_slower_local_model_has_the_last_place(
     assert done.text == "In the gyre."
 
 
+def test_a_slower_local_model_gets_the_place_kept_for_one(
+    tmp_path: Path, two_local: dict[str, Any]
+) -> None:
+    """Fails if the last resort leaves out ``b`` because ``a`` reaches the floor.
+
+    Every other model reaches it too, so ``b`` has no turn before the kept place.
+    """
+    log = tmp_path / "rate.db"
+    for name in ("local:box/a", MINI, HAIKU, SMALL):
+        RateLog(log).finish(name, None, tokens_out=160, seconds=2.0)
+    late = TransientError("late", timed_out=True)
+    gone = ModelUnavailableError("gone")
+    fake = ScriptedTransport(late, "ok", gone, gone, "In the gyre.")
+    models = applied(
+        fake,
+        **two_local,
+        max_failover_candidates=3,
+        rate_throttle=True,
+        rate_db_path=log,
+        speed_floor=60.0,
+    )
+    models.complete(PROMPT, model="local:box/a")
+    done = models.complete(PROMPT, model=MINI)
+    assert (done.model, len(done.attempts)) == ("local:box/b", 3)
+
+
+def test_a_strategy_that_fails_on_the_fast_models_still_ranks_the_others(
+    tmp_path: Path,
+) -> None:
+    """Fails if mini is not asked because the strategy cannot rank sol.
+
+    Sol is the only stand-in that reaches the floor.
+    """
+
+    def without_sol(cands: Sequence[ModelInfo], ctx: SelectionContext) -> ModelInfo:
+        return next(mi for mi in cands if mi.name != SOL)
+
+    log = tmp_path / "rate.db"
+    for name in (LUNA, SOL):
+        RateLog(log).finish(name, None, tokens_out=160, seconds=2.0)
+    fake = ScriptedTransport(
+        otherwise=_by_model({LUNA: ModelUnavailableError("gone")}, "Yes.")
+    )
+    models = applied(
+        fake,
+        strategies={"no_sol": without_sol},
+        selection_strategy="no_sol",
+        rate_throttle=True,
+        rate_db_path=log,
+        speed_floor=60.0,
+    )
+    done = models.complete(PROMPT, model=LUNA)
+    assert [made.model for made in done.attempts] == [LUNA, MINI]
+
+
 def test_an_error_that_skips_the_base_class_still_fails_over(tmp_path: Path) -> None:
     """Fails if a caller's own error without ``sent`` ends the call."""
 

@@ -4205,8 +4205,8 @@ keys of different accounts a rate_db_path each.
 
 A program that sends faster can keep a program with lower limits on the same rate
 log waiting without end, although that one warns each minute that it waits. This
-happens to emmykit 0.9.0 beside this version on an account whose limits are much
-higher than the assumed ones, and to a program with its own lower rate_limits
+happens to emmykit 0.9.0 beside this version on an account whose limits are higher
+than the assumed ones, and to a program with its own lower rate_limits
 beside one without. Upgrade every program that shares the log, or give the slower
 one a rate_db_path of its own.
 
