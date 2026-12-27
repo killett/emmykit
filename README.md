@@ -1,6 +1,6 @@
 # emmykit
 
-Personal Python utility kit: 193 importable functions, classes, and constants across 32 submodules
+Personal Python utility kit: 196 importable functions, classes, and constants across 32 submodules
 in 9 dependency layers (README highlights the user-facing surface — internal punctuation, frozenset
 aliases, probe-target lists, and translation tables are referenced by section rather than enumerated).
 Base install is stdlib-only; heavier helpers
@@ -280,12 +280,16 @@ the converters internally.
   - [`remove_prefix_from_filename`](#remove_prefix_from_filename)
   - [`remove_prefix_from_html_title`](#remove_prefix_from_html_title)
 - [`llm` — LLM wrapper, config dataclasses, model selection](#m-llm)
+  - [`Completion`](#completion)
   - [`LLMConfig`](#llmconfig)
   - [`LLMs`](#llms)
   - [`ModelInfo`](#modelinfo)
   - [`SelectionContext`](#selectioncontext)
   - [`SelectionStrategy`](#selectionstrategy)
   - [`StrategyFn`](#strategyfn)
+- [`llm.failover` — What was tried when a model fails](#m-llm.failover)
+  - [`Attempt`](#attempt)
+  - [`FailoverError`](#failovererror)
 - [`llm.local` — Local model servers](#m-llm.local)
   - [`LocalEndpoint`](#localendpoint)
 - [`llm.policy` — Which models are cleared for use](#m-llm.policy)
@@ -4062,16 +4066,17 @@ it stays consistent with any charset it declares.
 
 _Layer 8._  `from emmykit.llm import …`
 
-The `LLMs` class takes its models from an open-data catalogue and your local servers, and wraps `litellm`/`tiktoken` with `LLMConfig`/`ModelInfo` dataclasses, a `SelectionStrategy` enum, and lazy backoff via tenacity.
+The `LLMs` class takes its models from an open-data catalogue and your local servers, picks one by a `SelectionStrategy`, and sends it prompts: to a local server directly, to any other host through `litellm`. When a model fails, the next best one is asked.
 
 ```text
 Pick a large language model by cost and skill, and call it.
 
-Make an LLMs object, give apply_config() an LLMConfig, then call
-send_prompt(). Models are named "host/model_id". The default hosts are openai,
-anthropic, mistral, google, xai and groq. Each is used only if its API key is
-set. LLMConfig.hosts replaces that list: to use another host, name it there
-together with any default hosts you still want.
+Make an LLMs object, give apply_config() an LLMConfig, then call complete(),
+or send_prompt() if you need only the text of the reply. Models are named
+"host/model_id". The default hosts are openai, anthropic, mistral, google, xai
+and groq. Each is used only if its API key is set. LLMConfig.hosts replaces
+that list: to use another host, name it there together with any default hosts
+you still want.
 
 Command line:
 
@@ -4134,6 +4139,122 @@ matches it. Every local server is listed as "local", not under its own name.
 An override decides for one model. true cannot lift a denial: with
 only_cleared_models it then raises PolicyConflictError.
 
+With only_cleared_models, a request to OpenAI, Anthropic or Mistral carries
+that host's own address and key, so a variable or setting that only redirects
+it, such as $OPENAI_BASE_URL or litellm.api_base, has no effect. Another remote
+host that is redirected is not used. No remote host is used while LiteLLM's
+proxy switch is on, or while it is set to use other models or to add headers
+(litellm.model_fallbacks, model_alias_map, headers or proxy_auth, or
+$OPENAI_CUSTOM_HEADERS). NotClearedError names what is in the way.
+
+Calling a model:
+
+    from emmykit.llm import LLMConfig, LLMs
+
+    llms = LLMs()
+    llms.apply_config(LLMConfig())
+    answer = llms.complete("Name one ocean.", system_message="Be brief.")
+    print(answer.text, answer.model, answer.cost)
+
+complete() asks the selected model, or the one that you name in `model`. It
+returns a Completion: the text, the model and the host that answered, why the
+model stopped (finish_reason), the tokens, the cost in USD (0.0 for a local
+model, None if unknown), the seconds that the call took, and every request
+that was made (attempts). send_prompt() returns only the text. Without an
+applied config, name a model; no other is asked then, and on NASA computers
+that one is refused too.
+
+A call can come back from another model than the one you asked for: one of the
+next best candidates of the applied config, which can be much weaker. To limit
+the choice, name the models that will do in LLMConfig.candidate_models.
+Completion.model says who answered; send_prompt() cannot. Each failed request
+is logged as a warning, and a warning also says so when the requested model is
+not asked because it is being left alone.
+
+max_tokens includes what a model thinks before it answers. If an answer ended
+at that limit, finish_reason is "length", and a warning says whether the text
+is cut off or empty.
+
+Use one LLMs object in one thread only; give each thread its own.
+
+A program that starts without the internet uses its local models only, and
+complete() stays with them when the internet is back. Call
+refresh_selection() to choose among all models again.
+
+Failures:
+
+What happens depends on the kind of failure, which each attempt states:
+
+    rate limited       wait and ask again, then the next; left alone as asked, or 60 s
+    temporary failure  ask again unless it timed out, then the next; left alone for
+                       30 s, or for as long as a time-out took, up to 10 min
+    account refused    bad key or no credit: the whole host is left alone for 10 min
+    model unavailable  next model; this one is out as long as the LLMs object lives
+    prompt too long    next model; nothing is left alone
+    library missing    LiteLLM, which this stand-in needs, is not installed: next
+                       model; left alone 30 s
+    request rejected   any other failure: next model; left alone 60 s
+
+A host that could not be reached is left alone for as long as the model. After
+any failure but a prompt that is too long, the models of other hosts are asked
+before the rest of that host's. After a time-out of more than 30 seconds, later
+calls do so too, while the model is left alone. What is left alone stays so for
+later calls, and when you apply a config again; only a new LLMs object starts
+afresh. If nothing else is left, apply_config() selects among the models that
+are left alone.
+
+If no model answers, the call does not give up at once. It waits for the
+models that a rate limit or a temporary failure keeps out, if they are back
+soon enough, and asks each of them once more. A warning says for which model
+it waits, and how long. So a connection that is lost for a few seconds costs a
+program some time, but no answer. A model that did not answer in time is not
+asked again in the same call. If no host can be reached at all, the call ends
+after it has waited for one of them, usually within a minute.
+
+If every model is left alone, and there is none that the call may wait for, it
+still asks one of them once: one that timed out, had a temporary failure or
+rejected an earlier prompt. Such models take turns from call to call, and one
+that answers is no longer left alone.
+
+In the end, FailoverError says what was tried, why each request failed, and
+what was left alone, for how long and why.
+
+A prompt that by emmykit's own count does not fit the requested model is a
+ValueError, and a model that may not be sent to is a NotClearedError: no other
+model stands in then.
+
+These settings of LLMConfig bound a call:
+
+    retries_per_model        most further requests to one model (2)
+    rate_retry_max_wait      longest time spent waiting on one model, all its
+                             waits together, in seconds (60), except before the
+                             first request to the model that you asked for. A
+                             longer wait that a provider asks for is not waited
+                             out. If no model answers, the call waits as long
+                             again for those that are back soon, for all of
+                             them together
+    max_failover_candidates  most models asked for one prompt, the requested
+                             one included (6). One whose host could not be
+                             reached does not count. Of three or more places,
+                             the last is kept for a local model, if there is one
+    request_timeout          seconds to wait for one answer. None, the default,
+                             means 60 and 0.1 more for each token of max_tokens,
+                             at most 600, and 600 for a local model
+    rate_throttle            keep to assumed rate limits (True), which all your
+                             programs on this computer share: 50 requests,
+                             30,000 tokens in and 8,000 out a minute for each
+                             remote host, less a tenth. The first request to the
+                             model that you asked for waits as long as it needs.
+                             Another request that would have to wait for longer
+                             than rate_retry_max_wait allows is not made, and
+                             the next model is asked. A warning announces a wait
+                             of more than 5 seconds
+
+Connecting is given up after 10 seconds, for a remote host with LiteLLM 1.112.0
+or later; a warning says so if yours is older. Without LiteLLM, asking for a
+remote model raises ImportError. If you asked for a local model and it fails,
+the other local ones are still asked.
+
 Local endpoints:
 
 Declare a llama.cpp, vLLM or other OpenAI-compatible server, and the lab of
@@ -4149,11 +4270,19 @@ each model it serves:
     config = LLMConfig(local_endpoints=[server])
 
 Its models are named local:box/my-model. Give api_key if the server wants
-one. A model with no declared lab is not cleared, unless an override says
-true. For one vLLM server, LLMConfig.vllm_base_url or $VLLM_BASE_URL is
-enough without only_cleared_models. Its models have no declared lab, so they
-are not cleared: with only_cleared_models, declare a LocalEndpoint named
-"vllm" with the lab of each model.
+one. Requests go straight to the server, never through a proxy, and need no
+LiteLLM. A redirect is not followed. A model with no declared lab is not
+cleared, unless an override says true.
+
+A server that does not answer when you apply a config is named in a warning.
+Before a call gives up, it is looked for again, at most once a minute
+(LLMConfig.availability_probe_ttl_sec). What it serves by then is checked
+against the cleared policy like everything else, and can be used from then on.
+
+For one vLLM server, LLMConfig.vllm_base_url or $VLLM_BASE_URL is enough
+without only_cleared_models. Its models have no declared lab, so they are not
+cleared: with only_cleared_models, declare a LocalEndpoint named "vllm" with
+the lab of each model.
 
 Skills:
 
@@ -4177,6 +4306,32 @@ $LLM_MODEL_SCORES_JSON may name a JSON file of the same form, and its entries
 win over model_scores. The show command does not show those skills.
 ```
 
+<a id="completion"></a><a id="user-content-completion"></a>
+<details>
+<summary><code>Completion</code> — A model's reply, and how it was got.</summary>
+
+
+```text
+A model's reply, and how it was got.
+
+Attributes:
+    text:          The reply. It can be empty; finish_reason may say why. Left out of repr().
+    model:         Canonical name of the model that answered, which is not the requested one after a failover.
+    host:          Its host; "" for a model that is not in the catalogue.
+    finish_reason: Why the model stopped, such as "stop" or "length"; None if it was not stated.
+    tokens_in:     Tokens in the prompt; None if they were not stated.
+    tokens_out:    Tokens in the reply; None if they were not stated.
+    cost:          What the reply cost, in USD: 0.0 for a local model, None if a price or a count is unknown.
+    seconds:       How long the whole call took, failed requests and waits included.
+    attempts:      Every request that was made, in order. The last one is "ok".
+```
+
+**Fields:** `text`, `model`, `host`, `finish_reason`, `tokens_in`, `tokens_out`, `cost`, `seconds`, `attempts`.
+
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L420)
+
+</details>
+
 <a id="llmconfig"></a><a id="user-content-llmconfig"></a>
 <details>
 <summary><code>LLMConfig</code> — Configuration for LLM selection and usage. Data only.</summary>
@@ -4186,33 +4341,35 @@ win over model_scores. The show command does not show those skills.
 Configuration for LLM selection and usage. Data only.
 ```
 
-**Fields:** `only_cleared_models`, `only_local_models`, `allow_local_models`, `vllm_base_url`, `local_endpoints`, `hosts`, `catalogue_refresh`, `catalogue_max_age`, `cache_dir`, `policy_path`, `rate_throttle`, `rate_headroom`, `rate_retry_max_attempts`, `rate_retry_max_wait`, `rate_db_path`, `availability_probe`, `availability_probe_ttl_sec`, `availability_probe_timeout`, `availability_probe_allow_costly`, `selection_strategy`, `min_context_tokens`, `assumed_prompt_tokens`, `assumed_output_tokens`, `candidate_models`, `default_temperature`, `max_tokens`, `model_scores`, `prefer_code`, `prefer_low_TTFT`, `prefer_local`, `max_estimated_cost`, `allow_unknown_price`, `speed_floor`, `model_filter`, `provider_filter`, `weight_price`, `weight_code_skill`, `weight_general_skill`, `weight_TTFT`, `weight_speed`, `weight_nonlocal_penalty`.
+**Fields:** `only_cleared_models`, `only_local_models`, `allow_local_models`, `vllm_base_url`, `local_endpoints`, `hosts`, `catalogue_refresh`, `catalogue_max_age`, `cache_dir`, `policy_path`, `rate_throttle`, `rate_headroom`, `rate_retry_max_wait`, `rate_db_path`, `retries_per_model`, `max_failover_candidates`, `request_timeout`, `availability_probe`, `availability_probe_ttl_sec`, `availability_probe_timeout`, `availability_probe_allow_costly`, `selection_strategy`, `min_context_tokens`, `assumed_prompt_tokens`, `assumed_output_tokens`, `candidate_models`, `default_temperature`, `max_tokens`, `model_scores`, `prefer_code`, `prefer_low_TTFT`, `prefer_local`, `max_estimated_cost`, `allow_unknown_price`, `speed_floor`, `model_filter`, `provider_filter`, `weight_price`, `weight_code_skill`, `weight_general_skill`, `weight_TTFT`, `weight_speed`, `weight_nonlocal_penalty`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L165)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L289)
 
 </details>
 
 <a id="llms"></a><a id="user-content-llms"></a>
 <details>
-<summary><code>LLMs</code> — Choose an LLM by cost, skill and availability, and send it prompts through LiteLLM.</summary>
+<summary><code>LLMs</code> — Choose an LLM by cost, skill and availability, and send it prompts.</summary>
 
 ```python
-LLMs(*, catalogue: 'Catalogue | None' = None, scores: 'ScoresData | None' = None) -> 'None'
+LLMs(*, catalogue: 'Catalogue | None' = None, scores: 'ScoresData | None' = None, transports: 'Sequence[Transport] | None' = None) -> 'None'
 ```
 
 ```text
-Choose an LLM by cost, skill and availability, and send it prompts through LiteLLM.
+Choose an LLM by cost, skill and availability, and send it prompts.
 
 - Takes its candidates from the model catalogue and local servers, under the cleared policy
-- Routes via LiteLLM
+- Sends to local servers directly, and to every other host via LiteLLM
 - Builds ModelInfo list, filters by availability/context
 - Applies registered/built-in selection strategy
-- Exposes stable send_prompt(...)
+- Asks the next best model when one fails, and leaves the failed one alone for a while
+- Belongs to one thread: it must not be shared between threads
+- Exposes complete(...), and send_prompt(...), which returns only the text
 ```
 
-**Public methods:** `alternative_model`, `apply_config`, `describe_selection`, `get_config`, `list_candidates`, `refresh_selection`, `register_strategy`, `send_prompt`, `tokenize`.
+**Public methods:** `alternative_model`, `apply_config`, `complete`, `describe_selection`, `get_config`, `list_candidates`, `refresh_selection`, `register_strategy`, `send_prompt`, `tokenize`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L327)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L520)
 
 </details>
 
@@ -4229,7 +4386,7 @@ Information about a candidate Large Language Model (LLM).
 
 **Public methods:** `estimate_cost`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L239)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L372)
 
 </details>
 
@@ -4247,7 +4404,7 @@ Context passed to strategy functions; extras["config"] is the LLMConfig being se
 
 **Fields:** `tokens_in`, `tokens_out`, `min_context_tokens`, `require_local`, `require_cleared`, `extras`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L275)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L408)
 
 </details>
 
@@ -4265,7 +4422,7 @@ Enumeration of selection strategies for model selection.
 
 **Public methods:** `capitalize`, `casefold`, `center`, `count`, `encode`, `endswith`, `expandtabs`, `find`, `format`, `format_map`, `index`, `isalnum`, `isalpha`, `isascii`, `isdecimal`, `isdigit`, `isidentifier`, `islower`, `isnumeric`, `isprintable`, `isspace`, `istitle`, `isupper`, `join`, `ljust`, `lower`, `lstrip`, `maketrans`, `partition`, `removeprefix`, `removesuffix`, `replace`, `rfind`, `rindex`, `rjust`, `rpartition`, `rsplit`, `rstrip`, `split`, `splitlines`, `startswith`, `strip`, `swapcase`, `title`, `translate`, `upper`, `zfill`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L154)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L278)
 
 </details>
 
@@ -4277,7 +4434,59 @@ Enumeration of selection strategies for model selection.
 StrategyFn: TypeAlias = collections.abc.Callable[[collections.abc.Sequence[emmykit.llm.ModelInfo], emmykit.llm.SelectionContext], emmykit.llm.ModelInfo]
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L284)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L417)
+
+</details>
+
+<a id="m-llm.failover"></a><a id="user-content-m-llm.failover"></a>
+### `llm.failover` — What was tried when a model fails
+
+_Layer 8._  `from emmykit.llm.failover import …`
+
+The record of each request that `LLMs` made, and the error raised when no model answered.
+
+<a id="attempt"></a><a id="user-content-attempt"></a>
+<details>
+<summary><code>Attempt</code> — One request and what came of it.</summary>
+
+```python
+Attempt(model: 'str', outcome: 'str', seconds: 'float', detail: 'str' = '') -> None
+```
+
+```text
+One request and what came of it.
+
+Attributes:
+    model: The model that was asked.
+    outcome: ``"ok"``, or the ``kind`` of the error.
+    seconds: How long the request took, without any wait before it.
+    detail: What the provider said, at most 300 characters.
+```
+
+**Fields:** `model`, `outcome`, `seconds`, `detail`.
+
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/failover.py#L61)
+
+</details>
+
+<a id="failovererror"></a><a id="user-content-failovererror"></a>
+<details>
+<summary><code>FailoverError</code> — No model answered.</summary>
+
+```python
+FailoverError(message: 'str', attempts: 'tuple[Attempt, ...]' = ()) -> 'None'
+```
+
+```text
+No model answered.
+
+Attributes:
+    attempts: Every request that was made, in order.
+```
+
+**Public methods:** `add_note`, `with_traceback`.
+
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/failover.py#L77)
 
 </details>
 
@@ -4308,7 +4517,7 @@ Attributes:
 
 **Fields:** `name`, `base_url`, `models`, `api_key`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/local.py#L25)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/local.py#L34)
 
 </details>
 

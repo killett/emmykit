@@ -29,7 +29,39 @@ entry is changed to match.
 ## Cutting a release
 
 1. Make sure everything for the release is on `main`, and the full suite passes:
-   `pixi run -q python -m pytest`.
+   `pixi run -q python -m pytest`. That runs one version of LiteLLM, so also run
+   the LLM tests with the lowest one that the `llm` extra allows (1.112.0) and
+   with the current one. This installs both into new scratch folders. Nothing
+   should fail or be skipped:
+
+   ```bash
+   old=$(mktemp -d)
+   new=$(mktemp -d)
+   uv venv --python 3.13 "$old"
+   uv venv --python 3.13 "$new"
+   uv pip install -p "$old" \
+     litellm==1.112.0 tiktoken pytest
+   uv pip install -p "$new" \
+     litellm tiktoken pytest
+   export LITELLM_LOCAL_MODEL_COST_MAP=True
+   PYTHONPATH=src "$old"/bin/python \
+     -m pytest tests/test_llm*.py -q -rs
+   PYTHONPATH=src "$new"/bin/python \
+     -m pytest tests/test_llm*.py -q -rs
+   unset LITELLM_LOCAL_MODEL_COST_MAP
+   ```
+
+   When the lowest allowed version changes in `pyproject.toml`, change it here and
+   in `MINIMUM_LITELLM` in `src/emmykit/llm/litellm_transport.py`.
+
+   Among those tests is the decoy test of strict mode,
+   `tests/test_llm_strict_decoy.py`: every known redirect is set, and a decoy
+   server must not receive a single request. It cannot know of a new redirect. So
+   if LiteLLM has had a release since the last time, look through its release
+   notes for a new variable or setting that sends requests to another address or
+   model, or adds headers or keys. Add each to the test and, if the decoy then
+   receives something, to `library_redirects()` in `litellm_transport.py` or
+   `redirect_variables()` in `catalogue.py`.
 2. Refresh the bundled model catalogue:
    `pixi run -q python -m emmykit.llm refresh --snapshot`, which writes three
    files: the catalogue, Epoch's index and the benchmarks. Then run

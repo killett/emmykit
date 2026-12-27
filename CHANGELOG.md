@@ -6,6 +6,152 @@ All notable changes to `emmykit` are documented here. Format follows
 
 ## [Unreleased]
 
+`LLMs` answers each kind of failure in its own way, and can say what it did. A
+program that calls it in a loop gets its answers although one provider hangs,
+refuses everything or is lost for a moment.
+
+To upgrade code that uses `LLMs`: remove `rate_retry_max_attempts` from your
+`LLMConfig`, or replace it with `retries_per_model`. A subclass that overrides
+`_litellm_call_args` or `_temperature_args` needs `transports` instead. The
+`llm` extra now needs LiteLLM 1.112.0 or later.
+
+### Added
+
+- `LLMs.complete()` sends a prompt and returns a `Completion`: the reply, the
+  model and the host that gave it, why it stopped, the tokens, the cost in USD,
+  the time, and every request that was made, each as an `Attempt`. Its arguments
+  are those of `send_prompt()`, all optional but the prompt.
+- `FailoverError`, a `RuntimeError`, is raised when no model answered. Its
+  `attempts` list every request and why it failed, and its text also says what
+  was left alone, for how long and why.
+- `LLMConfig.retries_per_model`, `max_failover_candidates` and
+  `request_timeout`. By default, the time to wait for one answer goes by its
+  length: 60 seconds and 0.1 for each token of `max_tokens`, at most 600, and
+  always 600 for a local model.
+- New warnings: when an answer ended at `max_tokens`, whether its text is cut off
+  or empty; before a wait of more than 5 seconds for `rate_throttle`; for each
+  declared local server that does not answer when a config is applied; and when
+  LiteLLM is older than 1.112.0, what does not work then.
+- `LLMs(transports=...)` replaces the way requests are sent. With
+  `only_cleared_models`, every request has `pin_address` set: your transport must
+  then use the host's own address and key, or refuse.
+- The model catalogue keeps the most input tokens a model takes, as
+  `max_input`, where models.dev states it. The catalogue file format is now 2:
+  a cache written by an earlier version is refreshed, or the bundled snapshot
+  is used instead.
+
+### Changed
+
+- `send_prompt()` returns `complete(...).text`. Its arguments are the same.
+- **Breaking:** a failure decides by its kind what happens next. After a rate
+  limit, or a temporary failure other than a time-out, the model is asked again,
+  at most `retries_per_model` times; after a rate limit it is first waited for
+  as long as the provider asks, unless that is longer than
+  `rate_retry_max_wait`. Everything else goes straight to the next model. A
+  refused key, or credit that is used up (402 included), also rules out the
+  other models of that host. After any failure but a prompt that is too long, the models of
+  other hosts are asked before the rest of that host's. At most
+  `max_failover_candidates` models are asked, not counting one whose host could
+  not be reached; of three or more, the last place is kept for a local model.
+- **Breaking:** what failed is left alone for a while, across calls and
+  `apply_config()`: a model that timed out for as long as that took, up to ten
+  minutes. Before, the next success ended that, and the model you asked for was
+  always asked. If it is left alone now, a warning says for how long, and which
+  model is asked instead. If no other model is left, `apply_config()` selects
+  among those that are left alone, and a call waits for those that a rate limit
+  or a temporary failure keeps out, if they are back within
+  `rate_retry_max_wait`, before it raises `FailoverError`. It does not wait for
+  a model that timed out in the same call, and if no host can be reached at all,
+  it waits for one of them only. A call that could ask no model at all asks one
+  that is left alone, once: one that timed out, had a temporary failure or
+  rejected a request. These take turns from call to call. So a program that names
+  a single model loses one prompt to a time-out, not those that follow too.
+- **Breaking:** `LLMConfig.rate_retry_max_wait` is now the longest time spent
+  waiting on one model, all its waits together, except before the first request
+  to the model that you asked for. Retries no longer depend on `rate_throttle`.
+- `rate_throttle` now also counts and delays retries and requests to other
+  models. One that would have to wait for longer than `rate_retry_max_wait`
+  allows is not made, and the next model is asked.
+- **Breaking:** a failover no longer applies the config again. The policy file is
+  read by `apply_config()` only, `LLMs.model` stays the same, and the next models
+  are the applied strategy's, one after another, whatever the strategy. With
+  `only_cleared_models`, a next model that may not be sent to ends the call with
+  `NotClearedError`. A local server that comes up after `apply_config()` is still
+  found: before a call gives up, declared servers that had not answered are
+  looked for again, at most once a minute.
+- **Breaking:** a prompt that is over a model's input limit raises `ValueError`,
+  as one that fills its context does. `max_tokens` is also cut to the longest
+  reply that a model gives. In a failover, both are done for each model on its
+  own, and a model that is too small is left out.
+- **Breaking:** an answer without any choice, or whose first choice has neither a
+  message nor a text, counts as a failure. Before, it was returned as text. An
+  empty text is still returned.
+- An empty system message is not sent.
+- The `llm` and `all` extras require `litellm>=1.112.0`, up from 1.101.0. From
+  that version on, the limit on connecting works for OpenAI, Anthropic and
+  Mistral; before, an unreachable Anthropic or Mistral can hold a call for
+  minutes.
+- Connecting to a model's host is given up after 10 seconds, however long
+  `request_timeout` allows for the answer. With an older LiteLLM, which a conda
+  environment can still have, this holds for OpenAI and local servers only.
+- A local model can have an id that LiteLLM would have requested under another
+  name, such as one that starts with `responses/`; before, it was not sent to.
+- Requests to a local server go straight to it, never through a proxy, and need
+  no LiteLLM. Without it, only asking for a remote model raises `ImportError`:
+  when a local model fails, the other local ones are still asked, without
+  waiting for the remote ones.
+- With `only_cleared_models`, requests carry the host's own address and key. So a
+  variable such as `$OPENAI_BASE_URL`, or `litellm.api_base`, is ignored for
+  OpenAI, Anthropic and Mistral; before, it left the host out. Any other host is
+  still left out. A host whose own key variable is not set is not asked, where
+  LiteLLM could have used another provider's key. Every remote host is left out, and requests are refused, while
+  LiteLLM's proxy switch is on, as before, and now also while LiteLLM is set to
+  use another model or to add headers: `litellm.model_fallbacks`,
+  `litellm.model_alias_map`, `litellm.headers`, `litellm.proxy_auth` or
+  `$OPENAI_CUSTOM_HEADERS`. Without `only_cleared_models`, these settings of
+  `litellm` cause a warning, once per host, before a prompt is sent, but not
+  before a paid availability probe. `NotClearedError` names the setting
+  that keeps a host from being used, also if the host was left out when the
+  config was applied.
+- The paid availability probe of a host is sent, and its answer kept, separately
+  with and without `only_cleared_models`.
+- `python -m emmykit.llm check` still names a redirect that `only_cleared_models`
+  ignores, but no longer exits 1 for it. It now reports
+  `$OPENAI_CUSTOM_HEADERS`. `check` and `show --strict` both call a host that
+  `only_cleared_models` cannot use `not usable in strict mode`, and name what is
+  in the way.
+- A deprecated model that you name in `send_prompt()` or `complete()` is sent with
+  what the catalogue knows about it: its limits, its prices, its host's rate
+  limits and whether it accepts a temperature. A warning says that it is
+  deprecated. Before, it was sent as a model that is not in the catalogue. With
+  `only_cleared_models` it is still refused, unless the config names it. A bare
+  id that no model in use has, such as `mistral-large-2512`, now means the
+  deprecated model of the active host that offers it; if several do, it is a
+  `ValueError`.
+- `tokenize()` uses `tiktoken` for OpenAI models only. For others, without
+  LiteLLM, it counts words and punctuation marks.
+
+### Removed
+
+- **Breaking:** `LLMConfig.rate_retry_max_attempts`. Use `retries_per_model`.
+- **Breaking:** the overridable hooks `LLMs._litellm_call_args` and
+  `LLMs._temperature_args`. Pass `transports` instead.
+- **Breaking:** the `llm` and `all` extras no longer install `tenacity`. Code of
+  yours that imports it has to depend on it.
+
+### Fixed
+
+- At debug level, prompts and replies were written to the log, and so was a
+  password in the address of a local server.
+- LiteLLM wrote advice, such as "Give Feedback / Get Help", to the standard
+  output of the program.
+- `alternative_model()` starts from the config that you applied, not from the
+  models that were left after applying it. So an override can also widen the
+  choice, such as `hosts=[...]` or `only_cleared_models=False`; before, that
+  needed `candidate_models=[]` too. It no longer changes the catalogue and the
+  scores that are in use, and makes no paid availability probe if an override
+  turns the probe off.
+
 ## [0.8.0] - 2026-12-26
 
 `emmykit.llm` is rebuilt. Its models, prices, limits and skills now come from

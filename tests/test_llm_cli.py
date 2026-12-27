@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -19,8 +20,9 @@ from emmykit import llm
 from emmykit.llm import LLMConfig, LLMs
 from emmykit.llm import __main__ as cli
 from emmykit.llm import scores as scores_module
-from emmykit.llm.catalogue import Catalogue, HostInfo
+from emmykit.llm.catalogue import Catalogue, CatalogueEntry, HostInfo
 from emmykit.llm.models_dev import CatalogueDataError, parse_catalogue_file
+from emmykit.llm.policy import DEFAULT_POLICY_PATH
 from emmykit.llm.refresh import (
     BENCHMARKS_SNAPSHOT_PATH,
     CACHE_FILENAME,
@@ -588,10 +590,10 @@ def test_check_is_ok_on_the_bundled_snapshot(
     assert out[0].endswith("models on anthropic, mistral, openai")
 
 
-def test_check_reports_hosts_in_view_that_variables_redirect(
+def test_check_reports_a_redirect_that_strict_mode_ignores(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Fails if a redirect passes the check, shows its URL or names a host not in view."""
+    """Fails if it is hidden, a failure, shows its URL or names a host not in view."""
     environ = {
         **OPENAI_ONLY,
         "OPENAI_BASE_URL": "http://secret",
@@ -601,23 +603,101 @@ def test_check_reports_hosts_in_view_that_variables_redirect(
 
     code = main(["check"], catalogue=sample_catalogue(), environ=environ, now=NOW)
 
-    assert code == 1
+    assert code == 0
     assert capsys.readouterr().out == (
         OPENAI_HEAD
-        + "redirected host: openai (OPENAI_API_BASE, OPENAI_BASE_URL is set)\n"
+        + "redirected host: openai (OPENAI_API_BASE, OPENAI_BASE_URL is set; "
+        "strict mode ignores it)\nok\n"
     )
 
 
-def test_check_reports_the_proxy_switch(capsys: pytest.CaptureFixture[str]) -> None:
-    """Fails if the check passes although LiteLLM would send everything to a proxy."""
-    environ = {**OPENAI_ONLY, "USE_LITELLM_PROXY": "True"}
+def test_check_reports_an_ignored_redirect_beside_a_problem(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Fails if a host that strict mode can use and one that it cannot read alike."""
+    catalogue = sample_catalogue().extended([HostInfo(id="google", name="Google")], [])
+    environ = {
+        "OPENAI_BASE_URL": "http://secret",
+        "GEMINI_API_BASE": "http://secret",
+    }
+
+    argv = ["check", "--all-hosts"]
+    assert main(argv, catalogue=catalogue, environ=environ, now=NOW) == 1
+
+    lines = capsys.readouterr().out.splitlines()
+    assert [line for line in lines if "_BASE" in line] == [
+        "redirected host: openai (OPENAI_BASE_URL is set; strict mode ignores it)",
+        "not usable in strict mode: google (GEMINI_API_BASE is set)",
+    ]
+    assert "ok" not in lines
+
+
+@pytest.mark.parametrize("redirect", [{}, {"OPENAI_BASE_URL": "http://secret"}])
+@pytest.mark.parametrize(
+    ("variable", "value"),
+    [("OPENAI_CUSTOM_HEADERS", "X-Any: secret"), ("USE_LITELLM_PROXY", "secret")],
+)
+def test_check_reports_what_strict_mode_cannot_overrule(
+    variable: str,
+    value: str,
+    redirect: dict[str, str],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Fails if it passes, shows a value, or blames an address that is overruled.
+
+    To get the host back, only the variable that is named has to go.
+    """
+    environ = {**OPENAI_ONLY, **redirect, variable: value}
 
     code = main(["check"], catalogue=sample_catalogue(), environ=environ, now=NOW)
 
     assert code == 1
     assert capsys.readouterr().out == (
-        OPENAI_HEAD + "redirected host: openai (USE_LITELLM_PROXY is set)\n"
+        OPENAI_HEAD + f"not usable in strict mode: openai ({variable} is set)\n"
     )
+
+
+@pytest.mark.parametrize(
+    ("variables", "expected"),
+    [
+        (["GEMINI_API_BASE"], {"google": "GEMINI_API_BASE"}),
+        (["OPENAI_BASE_URL"], {}),
+        (
+            ["OPENAI_BASE_URL", "GEMINI_API_BASE", "OPENAI_CUSTOM_HEADERS"],
+            {
+                "google": "GEMINI_API_BASE, OPENAI_CUSTOM_HEADERS",
+                "mistral": "OPENAI_CUSTOM_HEADERS",
+                "openai": "OPENAI_CUSTOM_HEADERS",
+            },
+        ),
+    ],
+)
+def test_check_and_show_strict_say_the_same_of_a_host(
+    variables: list[str],
+    expected: dict[str, str],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Fails if a user reads of two problems, or two causes, where there is one."""
+    catalogue, policy = _clearing_google(tmp_path)
+    environ = {
+        **ENV,
+        "GEMINI_API_KEY": "k",
+        **dict.fromkeys(variables, "http://secret"),
+    }
+    lines = [
+        f"not usable in strict mode: {host} ({names} is set)"
+        for host, names in expected.items()
+    ]
+
+    argv = ["show", "--strict", "--policy", str(policy)]
+    main(argv, catalogue=catalogue, environ=environ, now=NOW)
+    assert capsys.readouterr().err.splitlines() == lines
+
+    argv = ["check", "--policy", str(policy)]
+    main(argv, catalogue=catalogue, environ=environ, now=NOW)
+    checked = capsys.readouterr().out.splitlines()
+    assert [line for line in checked if "not usable" in line] == lines
 
 
 def test_check_knows_the_litellm_name_of_a_host(
@@ -631,7 +711,7 @@ def test_check_knows_the_litellm_name_of_a_host(
     assert main(argv, catalogue=catalogue, environ=environ, now=NOW) == 1
 
     out = capsys.readouterr().out
-    assert "redirected host: google (GEMINI_API_BASE is set)\n" in out
+    assert "not usable in strict mode: google (GEMINI_API_BASE is set)\n" in out
 
 
 def test_check_says_how_many_models_and_which_hosts_it_looked_at(
@@ -1052,24 +1132,57 @@ def test_show_without_scores_prints_question_marks(
     assert "epoch index: none\nbenchmarks: none\n" in out
 
 
+def _clearing_google(tmp_path: Path) -> tuple[Catalogue, Path]:
+    """Return the sample with a Google model, and a policy file that clears it.
+
+    Google's own address is not among those that strict mode knows.
+    """
+    host = HostInfo(id="google", name="Google", env=("GEMINI_API_KEY",))
+    row = CatalogueEntry(
+        host="google", model_id="gemini-x", display_name="Gemini X", lab="google"
+    )
+    policy = tmp_path / "with-google.toml"
+    policy.write_text(
+        DEFAULT_POLICY_PATH.read_text(encoding="utf-8")
+        + '\n"google/gemini-x" = true\n',
+        encoding="utf-8",
+    )
+    return sample_catalogue().extended([host], [row]), policy
+
+
 def test_show_strict_leaves_out_a_redirected_host(
-    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Fails if show lists rows that LLMs would not load for a redirect."""
-    environ = {**ENV, "OPENAI_BASE_URL": "http://secret"}
+    catalogue, policy = _clearing_google(tmp_path)
+    environ = {**ENV, "GEMINI_API_KEY": "k"}
+    argv = ["show", "--strict", "--policy", str(policy)]
+    main(argv, catalogue=catalogue, environ=environ, now=NOW)
+    assert "google/gemini-x" in capsys.readouterr().out
 
-    assert (
-        main(
-            ["show", "--strict"], catalogue=sample_catalogue(), environ=environ, now=NOW
-        )
-        == 0
-    )
+    environ["GEMINI_API_BASE"] = "http://secret"
+    assert main(argv, catalogue=catalogue, environ=environ, now=NOW) == 0
 
     captured = capsys.readouterr()
-    assert "openai/" not in captured.out.split("catalogue:")[0]
+    assert "google/" not in captured.out.split("catalogue:")[0]
     assert "mistral/mistral-large-4" in captured.out
     assert "secret" not in captured.out + captured.err
-    assert captured.err == "redirected host: openai (OPENAI_BASE_URL is set)\n"
+    assert (
+        captured.err == "not usable in strict mode: google (GEMINI_API_BASE is set)\n"
+    )
+
+
+def test_show_strict_lists_a_host_whose_redirect_is_ignored(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Fails if show leaves out rows that LLMs would load, or reports them as left out."""
+    environ = {**ENV, "OPENAI_BASE_URL": "http://secret"}
+
+    main(["show", "--strict"], catalogue=sample_catalogue(), environ=environ, now=NOW)
+
+    captured = capsys.readouterr()
+    assert "openai/gpt-6-sol" in captured.out
+    assert captured.err == ""
 
 
 def test_show_names_no_redirected_host_that_it_lists(
@@ -1087,20 +1200,32 @@ def test_show_names_no_redirected_host_that_it_lists(
     assert captured.err == ""
 
 
-def test_show_does_not_blame_credentials_for_a_redirect(
+def test_show_does_not_blame_credentials_for_a_host_left_out(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Fails if rows dropped for a redirect are reported as missing keys."""
-    environ = {**OPENAI_ONLY, "OPENAI_BASE_URL": "http://secret"}
+    """Fails if rows that strict mode left out are reported as missing keys."""
+    environ = {**OPENAI_ONLY, "OPENAI_CUSTOM_HEADERS": "X-Any: secret"}
 
     main(["show", "--strict"], catalogue=sample_catalogue(), environ=environ, now=NOW)
 
-    assert "credentials" not in capsys.readouterr().err
+    assert capsys.readouterr().err == (
+        "not usable in strict mode: openai (OPENAI_CUSTOM_HEADERS is set)\n"
+    )
 
 
-@pytest.mark.parametrize("redirected", [False, True])
+@pytest.mark.parametrize(
+    ("variable", "hosts"),
+    [
+        (None, {"openai", "anthropic", "mistral", "google"}),
+        ("MISTRAL_BASE_URL", {"openai", "anthropic", "mistral", "google"}),
+        ("GEMINI_API_BASE", {"openai", "anthropic", "mistral"}),
+        ("OPENAI_CUSTOM_HEADERS", set()),
+    ],
+)
 def test_show_and_llms_agree(
-    redirected: bool,
+    variable: str | None,
+    hosts: set[str],
+    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -1111,23 +1236,29 @@ def test_show_and_llms_agree(
 
     monkeypatch.setattr(socket.socket, "connect", refuse)
     monkeypatch.setattr(llm, "is_internet_available", lambda *args, **kwargs: True)
-    for variable in list(os.environ):
-        if variable.endswith(("_BASE_URL", "_API_BASE")):
-            monkeypatch.delenv(variable)
-    for variable in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "MISTRAL_API_KEY"):
-        monkeypatch.setenv(variable, "k")
-    if redirected:
-        monkeypatch.setenv("MISTRAL_BASE_URL", "http://elsewhere")
-    models = LLMs(catalogue=sample_catalogue(), scores=sample_scores())
-    models.apply_config(
-        LLMConfig(
-            only_cleared_models=True,
-            allow_local_models=False,
-            availability_probe=False,
-        )
+    for name in list(os.environ):
+        if name.endswith(("_BASE_URL", "_API_BASE")):
+            monkeypatch.delenv(name)
+    for name in ("USE_LITELLM_PROXY", "OPENAI_CUSTOM_HEADERS"):
+        monkeypatch.delenv(name, raising=False)
+    for host in ("OPENAI", "ANTHROPIC", "MISTRAL", "GEMINI"):
+        monkeypatch.setenv(f"{host}_API_KEY", "k")
+    if variable is not None:
+        monkeypatch.setenv(variable, "http://elsewhere")
+    catalogue, policy = _clearing_google(tmp_path)
+    models = LLMs(catalogue=catalogue, scores=sample_scores())
+    config = LLMConfig(
+        only_cleared_models=True,
+        policy_path=policy,
+        allow_local_models=False,
+        allow_unknown_price=True,
+        availability_probe=False,
     )
+    # With every host left out there is nothing to select.
+    with contextlib.nullcontext() if hosts else pytest.raises(RuntimeError):
+        models.apply_config(config)
 
-    main(["show", "--strict"], catalogue=sample_catalogue(), now=NOW)
+    main(["show", "--strict", "--policy", str(policy)], catalogue=catalogue, now=NOW)
 
     lines = capsys.readouterr().out.split("catalogue:")[0].splitlines()[1:]
     shown = {
@@ -1146,7 +1277,7 @@ def test_show_and_llms_agree(
         for name, info in models.model_info.items()
     }
     assert shown == loaded
-    assert any(name.startswith("mistral/") for name in shown) is not redirected
+    assert {name.partition("/")[0] for name in shown} == hosts
 
 
 @pytest.mark.parametrize(

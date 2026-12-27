@@ -7,7 +7,10 @@ Run it on your own machine, with your API keys in the environment:
 It says what it will send and what that can cost at most, and asks before it
 sends anything. For each provider whose key is set it
 
-* sends "ping" through `LLMs`, as a program would, and says whether that worked;
+* sends "ping" through `LLMs`, as a program would, and says which model answered,
+  what that cost and how long it took;
+* if a second provider has a key too, sends "ping" through `LLMs` with a wrong
+  key for this one, to see that the second answers;
 * sends a few more requests, most of them meant to be refused, to learn the
   shape of the provider's errors and rate-limit headers.
 
@@ -23,13 +26,15 @@ from __future__ import annotations
 import argparse
 import importlib
 import json
+import math
 import os
 import platform
 import re
 import sys
 import tempfile
 import time
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from importlib.metadata import PackageNotFoundError, version
@@ -38,6 +43,9 @@ from typing import Any, Final
 
 from emmykit.llm import LLMConfig, LLMs
 from emmykit.llm.catalogue import CatalogueEntry
+from emmykit.llm.failover import Attempt
+from emmykit.llm.litellm_transport import request_arguments
+from emmykit.llm.transport import Request
 
 HOSTS: Final = ("openai", "anthropic", "mistral")
 DEFAULT_OUT: Final = "llm_live_fixtures.json"
@@ -75,6 +83,8 @@ class Case:
         row: The model it is about.
         arguments: What to pass to `litellm.completion` beyond the usual, or
             ``None`` to send it through `LLMs`.
+        behind: For a case sent through `LLMs` with a wrong key for `row`'s
+            provider: the model of another provider that is to answer.
         max_tokens: The most tokens that may be answered, for the cost.
         words: How often the prompt repeats its one word.
     """
@@ -84,6 +94,7 @@ class Case:
     arguments: Mapping[str, Any] | None = field(default_factory=dict)
     max_tokens: int = MAX_TOKENS
     words: int = 1
+    behind: CatalogueEntry | None = None
 
 
 def key_values(environ: Mapping[str, str]) -> list[str]:
@@ -163,12 +174,14 @@ def choose_cases(
         if not refusing:
             return []
         cheapest = refusing[0]
+    # A provider that accepts any limit can answer with as much as the model gives.
+    longest = cheapest.max_output or cheapest.context or MAX_TOKENS
     cases = [
         Case("library", cheapest, None),
         Case("success", cheapest),
         Case("bad key", cheapest, {"api_key": BAD_KEY}, 0),
         Case("unknown model", cheapest, {"model": "no-such-model-live-check"}, 0),
-        Case("too many tokens", cheapest, {"max_tokens": 10**9}),
+        Case("too many tokens", cheapest, {"max_tokens": 10**9}, longest),
         Case("timeout", cheapest, {"timeout": 0.001}),
     ]
     if refusing:
@@ -191,42 +204,147 @@ def choose_cases(
 
 def most_it_can_cost(cases: Iterable[Case]) -> float:
     """Return the cost in USD if every request is answered at full length."""
+    # With a wrong key only the model behind is billed.
+    billed = ((case, case.behind or case.row) for case in cases)
     return sum(
-        (100 + TOKENS_PER_WORD * case.words) * (case.row.price_input or 0)
-        + case.max_tokens * (case.row.price_output or 0)
-        for case in cases
+        (100 + TOKENS_PER_WORD * case.words) * (row.price_input or 0)
+        + case.max_tokens * (row.price_output or 0)
+        for case, row in billed
     )
+
+
+def wrong_key_cases(cases: Sequence[Case]) -> list[Case]:
+    """Choose, for each provider, the case that tries failover to the next one.
+
+    Args:
+        cases: The cases chosen for all providers.
+
+    Returns:
+        One case per provider, with the next provider's first model behind it;
+        none if only one provider has a model to try.
+    """
+    firsts: dict[str, CatalogueEntry] = {}
+    for case in cases:
+        if case.arguments is None:
+            firsts.setdefault(case.row.host, case.row)
+    rows = list(firsts.values())
+    if len(rows) < 2:
+        return []
+    return [
+        Case("wrong key first", row, None, behind=rows[(i + 1) % len(rows)])
+        for i, row in enumerate(rows)
+    ]
+
+
+@contextmanager
+def _wrong_key(names: Iterable[str]) -> Iterator[None]:
+    """Hold a wrong key in the variables that are set, and then put them back."""
+    saved = {name: os.environ[name] for name in names if name in os.environ}
+    try:
+        os.environ.update(dict.fromkeys(saved, BAD_KEY))
+        yield
+    finally:
+        os.environ.update(saved)
+
+
+def _describe_attempts(
+    attempts: Iterable[Attempt], secrets: Sequence[str]
+) -> list[dict[str, Any]]:
+    """Return what was tried, fit to be written down."""
+    return [
+        {
+            "model": attempt.model,
+            "outcome": attempt.outcome,
+            "seconds": round(attempt.seconds, 2),
+            "detail": redact(attempt.detail, secrets),
+        }
+        for attempt in attempts
+    ]
 
 
 def run_library(
     case: Case, make_llms: Callable[[], LLMs], secrets: Sequence[str]
 ) -> dict[str, Any]:
-    """Send the prompt through `LLMs`, with no other model to fall back on."""
+    """Send the prompt through `LLMs`.
+
+    There is no other model to fall back on, unless the case has one behind a
+    wrong key. Each model gets one request, as the cost that was shown says: a
+    failure that may pass is neither tried again nor waited for.
+    """
+    rows = [row for row in (case.row, case.behind) if row is not None]
     try:
         llms = make_llms()
-        llms.apply_config(_config([case.row.host], candidate_models=[case.row.name]))
-        reply = llms.send_prompt(PROMPT, SYSTEM, case.row.name, 0.0, MAX_TOKENS)
+        llms.apply_config(
+            _config(
+                [row.host for row in rows],
+                candidate_models=[row.name for row in rows],
+                retries_per_model=0,
+                rate_retry_max_wait=0,
+                request_timeout=TIMEOUT_SECONDS,
+            )
+        )
+        wrong = llms._hosts[case.row.host].env if case.behind is not None else ()
+        with _wrong_key(wrong):
+            done = llms.complete(PROMPT, SYSTEM, case.row.name, 0.0, MAX_TOKENS)
     except Exception as error:  # noqa: BLE001 - every failure is a result
-        return {"outcome": "error", "error": describe_error(error, secrets)}
-    return {"outcome": "ok" if reply.strip() else "empty reply"}
+        failed: dict[str, Any] = {
+            "outcome": "error",
+            "error": describe_error(error, secrets),
+        }
+        if case.behind is not None:
+            tried = getattr(error, "attempts", ())
+            failed |= {
+                "asked": case.row.name,
+                "attempts": _describe_attempts(tried, secrets),
+            }
+        return failed
+    result: dict[str, Any] = {
+        "outcome": "ok" if done.text.strip() else "empty reply",
+        "model": done.model,
+        "finish_reason": done.finish_reason,
+        "tokens_in": done.tokens_in,
+        "tokens_out": done.tokens_out,
+        "cost": done.cost,
+        "seconds": round(done.seconds, 2),
+    }
+    if case.behind is not None:
+        result["asked"] = case.row.name
+        result["attempts"] = _describe_attempts(done.attempts, secrets)
+    return result
 
 
-def run_raw(
-    case: Case, call: Mapping[str, Any], litellm: Any, secrets: Sequence[str]
-) -> dict[str, Any]:
+def _print_library(case: Case, result: Mapping[str, Any]) -> bool:
+    """Print how a case sent through `LLMs` went, and return whether it worked."""
+    expected = (case.behind or case.row).name
+    good = result["outcome"] == "ok" and result["model"] == expected
+    how = ", through LLMs" if case.behind is None else " with a wrong key"
+    line = f"{'worked' if good else 'FAILED'}  {case.row.name}{how}"
+    if "error" in result:
+        print(line)
+        print(f"        {result['error']['message']}")
+        return good
+    cost = "cost unknown" if result["cost"] is None else f"${result['cost']:.6f}"
+    answered = "" if case.behind is None else f" {result['model']} answered,"
+    print(f"{line}:{answered} {cost}, {result['seconds']:.2f} s")
+    return good
+
+
+def run_raw(case: Case, litellm: Any, secrets: Sequence[str]) -> dict[str, Any]:
     """Send one request with `litellm.completion`, without any retry."""
+    prompt = " ".join([PROMPT] * case.words)
+    request = Request(
+        model=case.row.name,
+        messages=({"role": "user", "content": prompt},),
+        max_tokens=MAX_TOKENS,
+        temperature=None,
+        timeout=TIMEOUT_SECONDS,
+        row=case.row,
+    )
+    usual = request_arguments(request)
     extra = dict(case.arguments or {})
     if "model" in extra:
-        extra["model"] = f"{str(call['model']).split('/')[0]}/{extra['model']}"
-    arguments = {
-        "messages": [{"role": "user", "content": " ".join([PROMPT] * case.words)}],
-        "max_tokens": MAX_TOKENS,
-        "timeout": TIMEOUT_SECONDS,
-        "num_retries": 0,
-        "max_retries": 0,
-        **call,
-        **extra,
-    }
+        extra["model"] = f"{usual['model'].split('/')[0]}/{extra['model']}"
+    arguments = {**usual, **extra}
     start = time.monotonic()
     try:
         answer = litellm.completion(**arguments)
@@ -317,7 +435,9 @@ def main(
         make_llms: Makes the object whose models are tried.
 
     Returns:
-        0 if every provider with a key answered through `LLMs`, else 1.
+        0 if every request through `LLMs` was answered by the model that it was
+        meant for, those with a wrong key included, and the results were written;
+        else 1.
     """
     args = _parse(argv)
     names = ", ".join(f"{host.upper()}_API_KEY" for host in args.hosts)
@@ -339,16 +459,26 @@ def main(
     if not cases:
         print("No model with a known price to try.", file=sys.stderr)
         return 1
+    cases += wrong_key_cases(cases)
 
+    requests = [
+        row for case in cases for row in (case.row, case.behind) if row is not None
+    ]
     for host in args.hosts:
-        mine = [case for case in cases if case.row.host == host]
-        models = ", ".join(dict.fromkeys(case.row.name for case in mine))
+        mine = [row.name for row in requests if row.host == host]
+        models = ", ".join(dict.fromkeys(mine))
         print(f"{host}: {len(mine)} requests, {models or 'none (no key set)'}")
-    print(f"This can cost ${most_it_can_cost(cases):.2f} at most.")
+    if any(case.behind for case in cases):
+        print("Each provider's first model is also asked with a wrong key.")
+    # Up to the next cent, and not one more for a trifle that a float is off by.
+    cents = math.ceil(round(most_it_can_cost(cases) * 100, 6))
+    print(f"This can cost ${cents / 100:.2f} at most.")
     if ask("Send these requests? [y/N] ").strip().lower() not in ("y", "yes"):
         print("Nothing was sent.")
         return 1
 
+    # What an earlier run sent is no reason to wait, or to pass a model over.
+    THROTTLE_DB.unlink(missing_ok=True)
     os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
     litellm = importlib.import_module("litellm")
     setattr(litellm, "suppress_debug_info", True)  # noqa: B010 - untyped module
@@ -358,20 +488,15 @@ def main(
     for case in cases:
         if case.arguments is None:
             result = run_library(case, make_llms, secrets)
-            good = result["outcome"] == "ok"
-            failed |= not good
-            print(f"{'worked' if good else 'FAILED'}  {case.row.name}, through LLMs")
-            if "error" in result:
-                print(f"        {result['error']['message']}")
+            failed |= not _print_library(case, result)
         else:
-            call = llms._litellm_call_args(case.row.name)
-            result = run_raw(case, call, litellm, secrets)
+            result = run_raw(case, litellm, secrets)
             print(f"        {case.row.name}, {case.name}: {result['outcome']}")
         results.append({"case": case.name, "model": case.row.name, **result})
 
     selection = llms.describe_selection()
     data = {
-        "format": 1,
+        "format": 2,
         "created": datetime.now(UTC).date().isoformat(),
         "versions": _versions(),
         "platform": f"{platform.system()} {platform.machine()}",

@@ -1,7 +1,7 @@
 """Reading models.dev data into the catalogue.
 
 models.dev publishes one JSON document of providers and their models. It is
-reduced here to the catalogue file format (version 1), which the cache and the
+reduced here to the catalogue file format (version 2), which the cache and the
 bundled snapshot use, then validated and parsed into a ``Catalogue``. A value
 that is missing or has the wrong type becomes ``None``, so one bad row never
 spoils the rest.
@@ -22,7 +22,7 @@ from typing import Any, Final
 
 from emmykit.llm.catalogue import Catalogue, CatalogueEntry, HostInfo
 
-FORMAT_VERSION: Final = 1
+FORMAT_VERSION: Final = 2
 REQUIRED_HOSTS: Final = ("openai", "anthropic", "mistral")
 
 _OPENAI_COMPATIBLE_NPM: Final = "@ai-sdk/openai-compatible"
@@ -113,6 +113,7 @@ def _reduce_row(row: Mapping[str, Any]) -> dict[str, Any]:
         "canonical": _text_or_marker(row.get("canonical_model_id"), _UNREADABLE),
         "release_date": _text(row.get("release_date")),
         "context": _limit(limit.get("context")),
+        "max_input": _limit(limit.get("input")),
         "max_output": _limit(limit.get("output")),
         "price_input": _per_token(cost.get("input")),
         "price_output": _per_token(cost.get("output")),
@@ -330,6 +331,7 @@ def _parse_row(
         lab_source=lab_source,
         release_date=_text(fields.get("release_date")),
         context=_limit(fields.get("context")),
+        max_input=_limit(fields.get("max_input")),
         max_output=_limit(fields.get("max_output")),
         price_input=_price(fields.get("price_input")),
         price_output=_price(fields.get("price_output")),

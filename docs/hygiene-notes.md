@@ -52,8 +52,7 @@ with the reason, so later passes don't argue about them again. Locations are
   (`io_subprocess.my_popen`, `io_subprocess.my_fopen`,
   `hosts.get_computer_name`, `treeview`, `text`, `llm`, `media`).
 - **`llm`'s overridable hooks** (`_default_candidate_models`,
-  `_litellm_call_args`, `_after_selection`) and the `alternative_model`
-  overloads.
+  `_after_selection`) and the `alternative_model` overloads.
 - **`lint.run_mypy`'s unused `options` parameter**: kept for a uniform
   signature, as its docstring says.
 - **Tests:** JSON tag literals written out in `tests/test_json_registry.py`

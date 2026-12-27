@@ -8,12 +8,8 @@ from typing import Any
 
 import pytest
 
-from emmykit.llm.catalogue import (
-    Catalogue,
-    CatalogueEntry,
-    HostInfo,
-    redirect_variables,
-)
+from emmykit.llm.catalogue import Catalogue, CatalogueEntry, HostInfo
+from emmykit.llm.litellm_transport import obstacles, redirects
 from emmykit.llm.loading import LoadedRows, load_rows, refresh_mode
 from emmykit.llm.policy import (
     DEFAULT_POLICY_PATH,
@@ -60,7 +56,8 @@ def _load(
         sample_rule(),
         environ,
         strict=strict,
-        redirects=redirect_variables,
+        redirects=redirects,
+        obstacles=obstacles,
         **options,
     )
 
@@ -123,6 +120,7 @@ def test_without_a_rule_every_skill_is_unknown() -> None:
         KEYS,
         strict=False,
         redirects=lambda host, environ: (),
+        obstacles=lambda host, environ: (),
     )
 
     assert "openai/gpt-6-sol" in loaded.scores
@@ -187,22 +185,71 @@ def test_only_the_named_hosts_are_used() -> None:
     assert set(_load(environ, hosts=["mirror"]).catalogue.hosts) == {"mirror"}
 
 
+def _with_google() -> tuple[Catalogue, ClearedPolicy]:
+    """Return the sample with a cleared model on Google, a host with no known address."""
+    host = HostInfo(id="google", name="Google", env=("GEMINI_API_KEY",))
+    row = CatalogueEntry(
+        host="google", model_id="gemini-x", display_name="Gemini X", lab="google"
+    )
+    policy = _policy()
+    cleared = replace(policy, cleared_hosts=policy.cleared_hosts | {"google"})
+    return sample_catalogue().extended([host], [row]), cleared
+
+
 def test_strict_mode_leaves_out_a_redirected_host_and_reports_it() -> None:
     """Fails if rows that would be sent elsewhere are kept, scored or not reported."""
+    catalogue, policy = _with_google()
+    environ = {**KEYS, "GEMINI_API_KEY": "k"}
+    assert (
+        "google" in _load(environ, catalogue=catalogue, policy=policy).catalogue.hosts
+    )
+
+    environ["GEMINI_API_BASE"] = "http://elsewhere"
+    loaded = _load(environ, catalogue=catalogue, policy=policy)
+
+    assert set(loaded.catalogue.hosts) == {"openai", "mistral"}
+    assert set(loaded.catalogue.entries) == CLEARED
+    assert set(loaded.verdicts) == set(loaded.scores) == CLEARED
+    assert loaded.left_out == {"google": ["GEMINI_API_BASE"]}
+    assert loaded.redirected == {}
+
+
+def test_strict_mode_keeps_a_host_whose_own_address_is_known() -> None:
+    """Fails if a variable that strict mode overrules costs the use of the host."""
     loaded = _load({**KEYS, "OPENAI_BASE_URL": "http://elsewhere"})
 
-    assert set(loaded.catalogue.hosts) == {"mistral"}
-    assert {name.partition("/")[0] for name in loaded.scores} == {"mistral"}
-    assert set(loaded.verdicts) == set(loaded.scores) == set(loaded.catalogue.entries)
-    assert loaded.redirected == {"openai": ["OPENAI_BASE_URL"]}
+    assert set(loaded.catalogue.entries) == CLEARED
+    assert (loaded.left_out, loaded.redirected) == ({}, {})
+
+
+def test_strict_mode_leaves_out_every_host_for_added_headers() -> None:
+    """Fails if only redirects count, or an overruled address is given as the reason."""
+    environ = {
+        **KEYS,
+        "OPENAI_BASE_URL": "http://elsewhere",
+        "OPENAI_CUSTOM_HEADERS": "Authorization: x",
+    }
+    loaded = _load(environ)
+
+    assert loaded.catalogue.hosts == {}
+    assert loaded.left_out == {
+        "mistral": ["OPENAI_CUSTOM_HEADERS"],
+        "openai": ["OPENAI_CUSTOM_HEADERS"],
+    }
 
 
 def test_lenient_mode_keeps_a_redirected_host_and_reports_it() -> None:
-    """Fails if the host is dropped, or the caller cannot warn about it."""
-    loaded = _load({**KEYS, "OPENAI_BASE_URL": "http://elsewhere"}, strict=False)
+    """Fails if the host is dropped, the caller cannot warn, or headers count too."""
+    environ = {
+        **KEYS,
+        "OPENAI_BASE_URL": "http://elsewhere",
+        "OPENAI_CUSTOM_HEADERS": "Authorization: x",
+    }
+    loaded = _load(environ, strict=False)
 
     assert "openai/gpt-6-sol" in loaded.catalogue.entries
     assert loaded.redirected == {"openai": ["OPENAI_BASE_URL"]}
+    assert loaded.left_out == {}
 
 
 def test_local_rows_are_added_with_unknown_skills() -> None:

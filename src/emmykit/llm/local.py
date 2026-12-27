@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
@@ -19,6 +20,14 @@ from emmykit.constants import DEFAULT_ENCODING
 from emmykit.llm.catalogue import CatalogueEntry, HostInfo
 
 _log = logging.getLogger(__name__)
+
+# A scheme, perhaps a user and password, a host and perhaps a port, then the rest. The
+# "?+" keeps the scheme from being read as a host if what follows it is no address.
+_ADDRESS = re.compile(
+    r"([a-z][a-z0-9+.-]*://)?+(?:[^/?#]*@)?"
+    r"([^/?#@:\[\]]*|\[[^/?#@\[\]]*\])(:[0-9]*)?(?=[/?#]|\Z)",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True)
@@ -55,6 +64,20 @@ class LocalEndpoint:
         return f"local:{self.name}"
 
 
+def _without_secrets(url: str) -> str:
+    """Return an address as it may be shown.
+
+    Args:
+        url: The address of a server.
+
+    Returns:
+        Its scheme, host and port, as any other part can hold a secret; or that it is
+        not valid.
+    """
+    found = _ADDRESS.match(url)
+    return "".join(found.groups(default="")) if found else "an invalid address"
+
+
 def http_get_json(
     url: str, timeout: float, headers: Mapping[str, str] | None = None
 ) -> Any | None:
@@ -82,7 +105,8 @@ def http_get_json(
             return json.loads(resp.read().decode(DEFAULT_ENCODING))
     except (OSError, HTTPException, ValueError, RecursionError) as error:
         # The type only: an error message can quote a header, and so the key.
-        _log.debug("http_get_json failed for %s: %s", url, type(error).__name__)
+        shown = _without_secrets(url)
+        _log.debug("http_get_json failed for %s: %s", shown, type(error).__name__)
         return None
 
 
