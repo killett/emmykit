@@ -299,3 +299,38 @@ def test_reply_text_logs_no_part_of_the_response(
         reply_text(resp)
     assert "failed" in caplog.text
     assert "private" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    "kind",
+    [
+        TransportError,
+        RateLimitedError,
+        AccountError,
+        ModelUnavailableError,
+        ContextTooLongError,
+        TransientError,
+        RequestRejectedError,
+    ],
+)
+def test_every_failure_says_whether_the_request_was_sent(
+    kind: type[TransportError],
+) -> None:
+    """Fails if a kind of failure cannot be marked as not sent, or is so by itself."""
+    assert kind("x").sent is True
+    assert kind("x", sent=False).sent is False
+
+
+@pytest.mark.parametrize(
+    ("given", "sent"),
+    [
+        ({}, True),
+        ({"connection": True}, False),
+        ({"connection": True, "sent": True}, True),
+        ({"sent": False}, False),
+    ],
+    ids=["reached", "not reached", "the caller's word", "refused before sending"],
+)
+def test_a_failure_to_connect_was_not_sent(given: dict[str, Any], sent: bool) -> None:
+    """Fails if a host that was not reached counts as sent to, or ``sent`` is overruled."""
+    assert TransientError("x", **given).sent is sent

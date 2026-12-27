@@ -11,6 +11,15 @@ from emmykit.llm.transport import Reply, Request
 # called with the request and gives one of these.
 type Outcome = str | Reply | BaseException | Callable[[Request], Outcome]
 
+# Headers of an OpenAI response that state 600 requests and 70,000 tokens, in and
+# out together, a minute. The figures are made up.
+OPENAI_LIMITS = {
+    "x-ratelimit-limit-requests": "600",
+    "x-ratelimit-remaining-requests": "599",
+    "x-ratelimit-reset-requests": "100ms",
+    "x-ratelimit-limit-tokens": "70000",
+}
+
 
 class ScriptedTransport:
     """Answers or fails by script, and sends nothing.

@@ -1,6 +1,6 @@
 # emmykit
 
-Personal Python utility kit: 196 importable functions, classes, and constants across 32 submodules
+Personal Python utility kit: 197 importable functions, classes, and constants across 32 submodules
 in 9 dependency layers (README highlights the user-facing surface — internal punctuation, frozenset
 aliases, probe-target lists, and translation tables are referenced by section rather than enumerated).
 Base install is stdlib-only; heavier helpers
@@ -295,6 +295,8 @@ the converters internally.
 - [`llm.policy` — Which models are cleared for use](#m-llm.policy)
   - [`NotClearedError`](#notclearederror)
   - [`PolicyConflictError`](#policyconflicterror)
+- [`llm.rate_limits` — Your own rate limits](#m-llm.rate_limits)
+  - [`RateLimits`](#ratelimits)
 
 ## API reference
 
@@ -4081,7 +4083,7 @@ you still want.
 Command line:
 
     python -m emmykit.llm refresh   update the cached catalogue and scores
-    python -m emmykit.llm show      list chat models, prices and skills
+    python -m emmykit.llm show      list chat models, prices, skills and speeds
     python -m emmykit.llm check     report problems in the policy and the data
 
 All three take --cache-dir. show and check also take --refresh auto|never,
@@ -4181,6 +4183,47 @@ A program that starts without the internet uses its local models only, and
 complete() stays with them when the internet is back. Call
 refresh_selection() to choose among all models again.
 
+Rate limits:
+
+With rate_throttle on, the default, a request counts against the limits for a
+minute. When it is sent, it counts with the tokens of its prompt and, for the
+reply, with max_tokens, or with the model's longest recent reply if that is
+shorter (of its last 20 replies of the last 30 days). Once it is answered, it
+counts with the tokens that the reply states; a count that it does not state
+stays as it was. One that never reached the provider does not count, one that
+timed out keeps what was counted for it, and one that failed in another way
+counts with its prompt only.
+
+A limit that was learned from a model's responses, refusals included, counts
+that model's requests only, and all your programs that share the rate log
+(rate_db_path) use it. The assumed limits are for the models of a remote host
+for which nothing is learned yet, all together. The settings rate_throttle and
+rate_limits are described below.
+
+Limits are learned for each model, not for each account. Give programs that use
+keys of different accounts a rate_db_path each.
+
+A program that sends faster can keep a program with lower limits on the same rate
+log waiting without end, although that one warns each minute that it waits. This
+happens to emmykit 0.9.0 beside this version on an account whose limits are higher
+than the assumed ones, and to a program with its own lower rate_limits
+beside one without. Upgrade every program that shares the log, or give the slower
+one a rate_db_path of its own.
+
+Speed:
+
+A reply's speed is its tokens over the seconds of the whole request, the wait
+for the first token included, but not a wait for the rate limits. A model's
+speed is the median over those of its last 20 replies of the last 30 days that
+have at least 50 tokens, as the rate log (rate_db_path) records them;
+apply_config() and refresh_selection() read it. Only models that were used have
+a speed, so the strategy "fastest" prefers one of those, and speed_floor keeps
+those that are known to reach it, or every model if none is. The floor decides
+which model is selected, not which may stand in for one that fails: every model
+that the config allows may, those known to reach the floor first. To measure a
+model, name it in a call or two that get a reply of some length. With
+rate_throttle=False nothing is recorded or read, and no speed is known.
+
 Failures:
 
 What happens depends on the kind of failure, which each attempt states:
@@ -4194,6 +4237,9 @@ What happens depends on the kind of failure, which each attempt states:
     library missing    LiteLLM, which this stand-in needs, is not installed: next
                        model; left alone 30 s
     request rejected   any other failure: next model; left alone 60 s
+
+A refusal can quote your prompt. Words about the account that are only in such
+a quote, such as "credit balance", do not count as "account refused".
 
 A host that could not be reached is left alone for as long as the model. After
 any failure but a prompt that is too long, the models of other hosts are asked
@@ -4240,15 +4286,33 @@ These settings of LLMConfig bound a call:
     request_timeout          seconds to wait for one answer. None, the default,
                              means 60 and 0.1 more for each token of max_tokens,
                              at most 600, and 600 for a local model
-    rate_throttle            keep to assumed rate limits (True), which all your
-                             programs on this computer share: 50 requests,
-                             30,000 tokens in and 8,000 out a minute for each
-                             remote host, less a tenth. The first request to the
-                             model that you asked for waits as long as it needs.
-                             Another request that would have to wait for longer
-                             than rate_retry_max_wait allows is not made, and
-                             the next model is asked. A warning announces a wait
-                             of more than 5 seconds
+    rate_throttle            keep to rate limits (True), less a tenth, which all
+                             your programs on this computer share. The limits of
+                             a model are learned from the responses of OpenAI,
+                             Anthropic and Mistral. A remote host's models for
+                             which nothing is learned yet share what is assumed:
+                             50 requests, 30,000 tokens in and 8,000 out a
+                             minute. The first request to the model that you
+                             asked for waits as long as it needs. Another request
+                             that would have to wait for longer than
+                             rate_retry_max_wait allows is not made, and the next
+                             model is asked. A warning announces a wait of more
+                             than 5 seconds, and says whether the limits are set
+                             in rate_limits, learned or assumed
+    rate_limits              your own limits a minute, instead of the learned and
+                             assumed ones, such as {"openai":
+                             RateLimits(rpm=500, tpm_sum=200_000)}, with
+                             RateLimits from emmykit. The name is that of a model,
+                             or the id of a host, whose models then share them;
+                             a model's own entry wins. A host's entry also
+                             holds for a model that is not in the catalogue, if
+                             its name starts with that host's id, as in
+                             "openai/gpt-brand-new". A tenth is taken off these
+                             too, so rpm=500 means 450. The fields are rpm
+                             (requests), tpm_in, tpm_out and tpm_sum (tokens in
+                             and out together); one that you leave out is not
+                             limited. A local server is limited only if it is
+                             named here, as in "local:box"
 
 Connecting is given up after 10 seconds, for a remote host with LiteLLM 1.112.0
 or later; a warning says so if yours is older. Without LiteLLM, asking for a
@@ -4328,7 +4392,7 @@ Attributes:
 
 **Fields:** `text`, `model`, `host`, `finish_reason`, `tokens_in`, `tokens_out`, `cost`, `seconds`, `attempts`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L420)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L491)
 
 </details>
 
@@ -4341,9 +4405,9 @@ Attributes:
 Configuration for LLM selection and usage. Data only.
 ```
 
-**Fields:** `only_cleared_models`, `only_local_models`, `allow_local_models`, `vllm_base_url`, `local_endpoints`, `hosts`, `catalogue_refresh`, `catalogue_max_age`, `cache_dir`, `policy_path`, `rate_throttle`, `rate_headroom`, `rate_retry_max_wait`, `rate_db_path`, `retries_per_model`, `max_failover_candidates`, `request_timeout`, `availability_probe`, `availability_probe_ttl_sec`, `availability_probe_timeout`, `availability_probe_allow_costly`, `selection_strategy`, `min_context_tokens`, `assumed_prompt_tokens`, `assumed_output_tokens`, `candidate_models`, `default_temperature`, `max_tokens`, `model_scores`, `prefer_code`, `prefer_low_TTFT`, `prefer_local`, `max_estimated_cost`, `allow_unknown_price`, `speed_floor`, `model_filter`, `provider_filter`, `weight_price`, `weight_code_skill`, `weight_general_skill`, `weight_TTFT`, `weight_speed`, `weight_nonlocal_penalty`.
+**Fields:** `only_cleared_models`, `only_local_models`, `allow_local_models`, `vllm_base_url`, `local_endpoints`, `hosts`, `catalogue_refresh`, `catalogue_max_age`, `cache_dir`, `policy_path`, `rate_throttle`, `rate_headroom`, `rate_retry_max_wait`, `rate_db_path`, `rate_limits`, `retries_per_model`, `max_failover_candidates`, `request_timeout`, `availability_probe`, `availability_probe_ttl_sec`, `availability_probe_timeout`, `availability_probe_allow_costly`, `selection_strategy`, `min_context_tokens`, `assumed_prompt_tokens`, `assumed_output_tokens`, `candidate_models`, `default_temperature`, `max_tokens`, `model_scores`, `prefer_code`, `prefer_low_TTFT`, `prefer_local`, `max_estimated_cost`, `allow_unknown_price`, `speed_floor`, `model_filter`, `provider_filter`, `weight_price`, `weight_code_skill`, `weight_general_skill`, `weight_TTFT`, `weight_speed`, `weight_nonlocal_penalty`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L289)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L353)
 
 </details>
 
@@ -4369,7 +4433,7 @@ Choose an LLM by cost, skill and availability, and send it prompts.
 
 **Public methods:** `alternative_model`, `apply_config`, `complete`, `describe_selection`, `get_config`, `list_candidates`, `refresh_selection`, `register_strategy`, `send_prompt`, `tokenize`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L520)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L638)
 
 </details>
 
@@ -4382,11 +4446,11 @@ Choose an LLM by cost, skill and availability, and send it prompts.
 Information about a candidate Large Language Model (LLM).
 ```
 
-**Fields:** `name`, `provider`, `context_window`, `input_cost_per_token`, `output_cost_per_token`, `available`, `is_local`, `cleared`, `runtime`, `parameters`, `code_skill`, `general_skill`, `TTFT`, `speed`, `meta`, `host`, `lab`, `max_output_tokens`, `release_date`, `code_skill_source`, `general_skill_source`.
+**Fields:** `name`, `provider`, `context_window`, `input_cost_per_token`, `output_cost_per_token`, `available`, `is_local`, `cleared`, `runtime`, `parameters`, `code_skill`, `general_skill`, `TTFT`, `speed`, `meta`, `host`, `lab`, `max_output_tokens`, `release_date`, `code_skill_source`, `general_skill_source`, `speed_source`.
 
 **Public methods:** `estimate_cost`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L372)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L442)
 
 </details>
 
@@ -4404,7 +4468,7 @@ Context passed to strategy functions; extras["config"] is the LLMConfig being se
 
 **Fields:** `tokens_in`, `tokens_out`, `min_context_tokens`, `require_local`, `require_cleared`, `extras`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L408)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L479)
 
 </details>
 
@@ -4422,7 +4486,7 @@ Enumeration of selection strategies for model selection.
 
 **Public methods:** `capitalize`, `casefold`, `center`, `count`, `encode`, `endswith`, `expandtabs`, `find`, `format`, `format_map`, `index`, `isalnum`, `isalpha`, `isascii`, `isdecimal`, `isdigit`, `isidentifier`, `islower`, `isnumeric`, `isprintable`, `isspace`, `istitle`, `isupper`, `join`, `ljust`, `lower`, `lstrip`, `maketrans`, `partition`, `removeprefix`, `removesuffix`, `replace`, `rfind`, `rindex`, `rjust`, `rpartition`, `rsplit`, `rstrip`, `split`, `splitlines`, `startswith`, `strip`, `swapcase`, `title`, `translate`, `upper`, `zfill`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L278)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L342)
 
 </details>
 
@@ -4434,7 +4498,7 @@ Enumeration of selection strategies for model selection.
 StrategyFn: TypeAlias = collections.abc.Callable[[collections.abc.Sequence[emmykit.llm.ModelInfo], emmykit.llm.SelectionContext], emmykit.llm.ModelInfo]
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L417)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L488)
 
 </details>
 
@@ -4561,6 +4625,40 @@ A row is both allowed and denied, so a person has to decide.
 **Public methods:** `add_note`, `with_traceback`.
 
 [source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/policy.py#L40)
+
+</details>
+
+<a id="m-llm.rate_limits"></a><a id="user-content-m-llm.rate_limits"></a>
+### `llm.rate_limits` — Your own rate limits
+
+_Layer 8._  `from emmykit.llm.rate_limits import …`
+
+The most that `LLMs` may send in a minute, for `LLMConfig.rate_limits`.
+
+<a id="ratelimits"></a><a id="user-content-ratelimits"></a>
+<details>
+<summary><code>RateLimits</code> — The most per minute; 0 means not limited.</summary>
+
+```python
+RateLimits(rpm: 'int' = 0, tpm_in: 'int' = 0, tpm_out: 'int' = 0, tpm_sum: 'int' = 0) -> None
+```
+
+```text
+The most per minute; 0 means not limited.
+
+Attributes:
+    rpm: Requests.
+    tpm_in: Tokens in.
+    tpm_out: Tokens out.
+    tpm_sum: Tokens in and out together.
+
+Raises:
+    ValueError: A field is not an int of 0 or more.
+```
+
+**Fields:** `rpm`, `tpm_in`, `tpm_out`, `tpm_sum`.
+
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/rate_limits.py#L19)
 
 </details>
 

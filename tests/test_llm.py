@@ -42,6 +42,8 @@ from emmykit.llm.policy import DEFAULT_POLICY_PATH, PolicyError, Verdict, load_p
 from emmykit.llm import scores as scores_module
 from emmykit.llm.failover import FailoverError, NotReadyError
 from emmykit.llm.litellm_transport import LiteLLMTransport
+from emmykit.llm.rate_limits import AppliedLimits, RateLimits
+from emmykit.llm.rate_log import RateLog
 from emmykit.llm.scores_data import MetricId, ScoresData
 from emmykit.llm.transport import (
     AccountError,
@@ -163,8 +165,8 @@ def throttled(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> LLMs:
     """An LLMs whose model may take 1000 input tokens a minute (900 after the 0.9 headroom)."""
     models = _llms()
     models.apply_config(LLMConfig(**CONFIG, rate_db_path=tmp_path / "rate.db"))
-    limits = {"scope": "model", "rpm": 0, "tpm_in": 1000, "tpm_out": 0, "tpm_sum": 0}
-    monkeypatch.setattr(models, "_get_rate_limits_for", lambda model: limits)
+    limits = AppliedLimits(RateLimits(tpm_in=1000), "assumed", "model")
+    monkeypatch.setattr(models, "_limits_for", lambda model: limits)
     return models
 
 
@@ -230,13 +232,13 @@ def test_a_long_wait_for_the_throttle_is_announced_before_it_starts(
         sleep(seconds)
 
     monkeypatch.setattr(time, "sleep", watched)
-    assert throttled._throttle_if_needed("OpenAI", throttled.model, 500, 0) == pytest.approx(45.0)
+    assert throttled._throttle_if_needed("OpenAI", throttled.model, 500, 0)[0] == pytest.approx(45.0)
     [[announced]] = seen
     assert throttled.model in announced and "45 s" in announced and "rate_throttle" in announced
 
     caplog.clear()
     sleep(55)
-    assert throttled._throttle_if_needed("OpenAI", throttled.model, 500, 0) == pytest.approx(5.0)
+    assert throttled._throttle_if_needed("OpenAI", throttled.model, 500, 0)[0] == pytest.approx(5.0)
     assert caplog.messages == []
 
 
@@ -251,8 +253,36 @@ def test_a_wait_that_may_not_be_that_long_is_not_begun(throttled: LLMs, clock: l
     assert caught.value.seconds == pytest.approx(45.0)
     assert clock == [15]
     assert _rows(throttled) == 1
-    assert throttled._throttle_if_needed("OpenAI", throttled.model, 500, 0, may_wait=45.5) == pytest.approx(45.0)
+    assert throttled._throttle_if_needed("OpenAI", throttled.model, 500, 0, may_wait=45.5)[0] == pytest.approx(45.0)
     assert _rows(throttled) == 2
+
+
+def test_the_throttle_says_which_row_it_reserved(throttled: LLMs, clock: list[float]) -> None:
+    """Fails if the reservation's id is lost, or is not that of the request made after the wait."""
+    assert throttled._throttle_if_needed("OpenAI", throttled.model, 500, 0) == (0.0, 1)
+    assert throttled._throttle_if_needed("OpenAI", throttled.model, 500, 0) == (pytest.approx(60.0), 2)
+
+
+def test_without_rate_throttle_nothing_is_waited_for_or_logged(tmp_path: Path, clock: list[float]) -> None:
+    """Fails if the setting is ignored now that the rate log does not know it."""
+    log = tmp_path / "rate.db"
+    models = _llms()
+    models.apply_config(LLMConfig(**CONFIG, rate_db_path=log, rate_throttle=False))
+
+    assert models._throttle_if_needed("OpenAI", "openai/gpt-5-mini", 10**9, 0) == (0.0, None)
+    assert clock == []
+    assert not log.exists()
+
+
+def test_a_hosts_limits_are_assumed_for_its_models_and_none_for_an_unknown_one() -> None:
+    """Fails if a remote model goes unlimited, or an unknown one is held back."""
+    models = _llms()
+    models.apply_config(LLMConfig(**CONFIG))
+
+    assert models._limits_for("openai/gpt-5-mini") == AppliedLimits(
+        RateLimits(rpm=50, tpm_in=30_000, tpm_out=8_000), "assumed", "provider"
+    )
+    assert models._limits_for("openai/no-such-model") == AppliedLimits(RateLimits(), "none", "model")
 
 
 # --- selection with overrides and after reconnecting --------------------------
@@ -824,10 +854,11 @@ def test_model_info_keeps_the_old_shape() -> None:
     models.apply_config(LLMConfig(**CONFIG))
     entry = dict(models.model_info["openai/gpt-5-mini"])
     assert entry.pop("parameters") > 1e90
-    assert dict(entry.pop("rate_limit")) == {"scope": "provider", "rpm": 50, "tpm_in": 30_000, "tpm_out": 8_000}
+    assert dict(entry.pop("rate_limit")) == {"scope": "provider", "rpm": 50, "tpm_in": 30_000, "tpm_out": 8_000,
+                                             "tpm_sum": 0, "source": "assumed"}
     assert entry == {"provider": "OpenAI", "host": "openai", "lab": "openai", "context": 200_000,
                      "code_skill": None, "general_skill": None, "code_skill_source": "none", "code_skill_metric": None,
-                     "general_skill_source": "none", "TTFT": None, "speed": None,
+                     "general_skill_source": "none", "TTFT": None, "speed": None, "speed_source": "none",
                      "local": False, "runtime": None, "cleared": True}
 
 
@@ -1237,7 +1268,8 @@ def test_a_local_model_is_cleared_only_when_declared(monkeypatch: pytest.MonkeyP
     assert set(models.model_info) == {"local:llamacpp/llama-local"}
     entry = models.model_info["local:llamacpp/llama-local"]
     assert (entry["local"], entry["runtime"], entry["provider"]) == (True, "openai-compatible", "llamacpp")
-    assert dict(entry["rate_limit"]) == {"scope": "model", "rpm": 0, "tpm_in": 0, "tpm_out": 0}
+    assert dict(entry["rate_limit"]) == {"scope": "model", "rpm": 0, "tpm_in": 0, "tpm_out": 0,
+                                         "tpm_sum": 0, "source": "none"}
     chosen = models.selected
     assert chosen is not None
     assert (chosen.host, chosen.lab, chosen.context_window) == ("local:llamacpp", "meta", 0)
@@ -1936,13 +1968,16 @@ def test_a_prompt_that_is_too_long_for_a_deprecated_model_is_refused() -> None:
 
 
 def test_requests_to_a_deprecated_model_count_against_its_hosts_rate_limits(tmp_path: Path) -> None:
-    """Fails if they are not logged, or not with those of the host's other models."""
+    """Fails if they are not logged, or not with those of the host's other models.
+
+    The first request is refused, so it got no reply that counts.
+    """
     log = tmp_path / "rate.db"
     models = _asking(_with_old(), ScriptedTransport(DOWN, tokens=12), rate_throttle=True, rate_db_path=log)
     assert models.complete("hi", model="old", max_tokens=50).model == "openai/gpt-5-mini"
     with closing(sqlite3.connect(log)) as conn:
         rows = conn.execute("SELECT provider, model, tokens_in, tokens_out FROM requests").fetchall()
-    assert rows == [("OpenAI", "*", 12, 50)] * 2
+    assert rows == [("OpenAI", "*", 12, 0), ("OpenAI", "*", 12, 50)]
 
 
 def test_the_redirect_warning_also_comes_for_a_deprecated_model(
@@ -2092,8 +2127,9 @@ def test_strict_mode_checks_again_after_the_wait_for_the_rate_limit(monkeypatch:
     models = _llms(ScriptedTransport(otherwise=_refuse))
     models.apply_config(LLMConfig(**STRICT))
 
-    def wait(**kwargs: object) -> None:
+    def wait(**kwargs: object) -> tuple[float, None]:
         models._verdicts["openai/gpt-5-mini"] = Verdict(False, "changed")
+        return 0.0, None
 
     monkeypatch.setattr(models, "_throttle_if_needed", wait)
     with pytest.raises(NotClearedError, match="openai/gpt-5-mini"):
@@ -2275,8 +2311,9 @@ def test_strict_mode_refuses_a_host_redirected_after_loading(
     models = LLMs(catalogue=catalogue, transports=[ScriptedTransport(otherwise=_refuse)])
     models.apply_config(LLMConfig(**STRICT, policy_path=policy))
 
-    def redirect(**kwargs: object) -> None:
+    def redirect(**kwargs: object) -> tuple[float, None]:
         monkeypatch.setenv("GEMINI_API_BASE", ELSEWHERE)
+        return 0.0, None
 
     if when == "before":
         redirect()
@@ -2696,7 +2733,7 @@ def test_counting_for_a_local_model_uses_no_library(monkeypatch: pytest.MonkeyPa
     _module(monkeypatch, token_counter=refuse, get_num_tokens=refuse)
     monkeypatch.setitem(sys.modules, "tiktoken", types.SimpleNamespace(get_encoding=refuse, encoding_for_model=refuse))
     counted: list[int] = []
-    monkeypatch.setattr(models, "_throttle_if_needed", lambda **kwargs: counted.append(kwargs["tokens_in"]))
+    monkeypatch.setattr(models, "_throttle_if_needed", lambda **kwargs: counted.append(kwargs["tokens_in"]) or (0.0, None))
 
     # Each word and each punctuation mark counts as one.
     assert models.tokenize("some text", model="local:vllm/Meta-Llama-3-8B") == 2
@@ -3024,3 +3061,170 @@ def test_rule_metrics_with_scores_cause_no_warning(caplog: pytest.LogCaptureFixt
     """Fails if healthy data is complained about."""
     LLMs(catalogue=sample_catalogue(), scores=sample_scores()).apply_config(LLMConfig(**CONFIG))
     assert "python -m emmykit.llm check" not in caplog.text
+
+
+# --- observed speed ----------------------------------------------------------
+
+MINI  = "openai/gpt-5-mini"   # the cheapest of the sample's OpenAI models
+LUNA  = "openai/gpt-6-luna"
+SOL   = "openai/gpt-6-sol"    # the dearest
+
+
+def _measured(path: Path, **tokens_per_second: int) -> Path:
+    """Write a rate log in which each model has replied once, at so many tokens a second.
+
+    The names of the arguments are `mini`, `luna`, `sol` and `local`. Each reply took 2 s.
+    """
+    names = {"mini": MINI, "luna": LUNA, "sol": SOL, "local": LOCAL}
+    for model, rate in tokens_per_second.items():
+        RateLog(path).finish(names[model], None, tokens_out=2 * rate, seconds=2.0)
+    return path
+
+
+def _chosen(path: Path, **config: Any) -> tuple[str, list[str]]:
+    """Apply a config that reads the rate log at `path`; return the choice and the candidates in order."""
+    models = _llms()
+    models.apply_config(LLMConfig(**CONFIG, rate_db_path=path, **config))
+    return models.model, [mi.name for mi in models.list_candidates()]
+
+
+@pytest.mark.parametrize(("speeds", "fastest"), [({"mini": 50, "luna": 80}, LUNA), ({"sol": 50}, SOL)],
+                         ids=["the faster of two", "the only measured one"])
+def test_the_fastest_model_is_the_one_observed_to_be(tmp_path: Path, speeds: dict[str, int], fastest: str) -> None:
+    """Fails if the rate log is not read, so that the cheapest model is taken for the fastest."""
+    log = _measured(tmp_path / "rate.db", **speeds)
+    assert _chosen(log, selection_strategy="fastest")[0] == fastest
+
+
+@pytest.mark.parametrize("config", [{}, {"weight_code_skill": 1.0, "model_scores": {LUNA: 0.9, SOL: 0.5}}],
+                         ids=["cheapest", "weighing skill"])
+def test_speeds_do_not_matter_unless_asked_for(tmp_path: Path, config: dict[str, Any]) -> None:
+    """Fails if what a program ran before changes the model, or the order of those that would stand in."""
+    log = _measured(tmp_path / "rate.db", sol=900, luna=10)
+    measured = _llms()
+    measured.apply_config(LLMConfig(**CONFIG, rate_db_path=log, **config))
+    assert measured.model_info[SOL]["speed"] == 900.0  # or the test would show nothing
+
+    assert _chosen(log, **config) == _chosen(tmp_path / "none.db", **config)
+
+
+@pytest.mark.parametrize("floor", [60.0, 80.0], ids=["below the speed", "exactly the speed"])
+def test_a_floor_keeps_only_models_known_to_reach_it(tmp_path: Path, floor: float) -> None:
+    """Fails if a slower model stays, one of unknown speed does, or one that just reaches the floor is left out."""
+    log = _measured(tmp_path / "rate.db", mini=50, luna=80)
+    assert _chosen(log, speed_floor=floor) == (LUNA, [LUNA])
+
+
+def test_a_floor_of_zero_is_no_floor(tmp_path: Path) -> None:
+    """Fails if it leaves out the models that have no speed yet, so that the one measured model is chosen."""
+    log = _measured(tmp_path / "rate.db", sol=50)
+    assert _chosen(log, speed_floor=0.0) == _chosen(log) == (MINI, [SOL, LUNA, MINI])  # in catalogue order
+    models = _llms()
+    models.apply_config(LLMConfig(**CONFIG, rate_db_path=log, speed_floor=0.0))
+    assert models.describe_selection()["strategy"] == "cheapest"
+
+
+def test_a_floor_of_zero_does_not_count_against_an_unknown_speed(tmp_path: Path) -> None:
+    """Fails if an unmeasured model is penalised a second time, as below a floor.
+
+    With weight_speed=0.6 the cheapest scores its price share, 0.05, plus 0.6, and the dearest, which is the only
+    measured one, 1.0. A second 0.6 for the cheapest would turn that round.
+    """
+    log = _measured(tmp_path / "rate.db", sol=50)
+    assert _chosen(log, speed_floor=0.0, weight_speed=0.6)[0] == MINI
+
+
+def test_a_floor_that_no_measured_model_reaches_leaves_every_candidate(tmp_path: Path) -> None:
+    """Fails if nothing is left to choose, or only the models that were measured, or only those that were not."""
+    log = _measured(tmp_path / "rate.db", mini=50, luna=80)
+    models = _llms()
+    models.apply_config(LLMConfig(**CONFIG, rate_db_path=log, speed_floor=81.0))
+    assert {mi.name: mi.speed for mi in models.list_candidates()} == {
+        MINI: 50.0, LUNA: 80.0, SOL: None}
+
+
+def test_a_speed_is_shown_with_its_source(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Fails if one of the three views lacks it, an unknown one gets a number, or the file is read per model."""
+    reads: list[Path] = []
+    speeds = RateLog.speeds
+
+    def counted(log: RateLog) -> dict[str, float]:
+        reads.append(log.path)
+        return speeds(log)
+
+    monkeypatch.setattr(RateLog, "speeds", counted)
+    log = _measured(tmp_path / "rate.db", mini=50)
+    models = _llms()
+    models.apply_config(LLMConfig(**CONFIG, rate_db_path=log))
+    expected = {MINI: (50.0, "observed"), LUNA: (None, "none")}
+
+    info = {name: (models.model_info[name]["speed"], models.model_info[name]["speed_source"]) for name in expected}
+    candidates = {mi.name: (mi.speed, mi.speed_source) for mi in models.list_candidates() if mi.name in expected}
+    described = {entry["name"]: (entry["speed"], entry["speed_source"])
+                 for entry in models.describe_selection()["considered"] if entry["name"] in expected}
+
+    assert info == candidates == described == expected
+    assert reads == [log]
+    models.refresh_selection()
+    assert reads == [log, log]
+
+
+def test_no_speed_is_known_if_throttling_is_off(tmp_path: Path) -> None:
+    """Fails if the file is read although the setting says to leave it alone."""
+    log = _measured(tmp_path / "rate.db", luna=80)
+    models = _llms()
+    models.apply_config(LLMConfig(**CONFIG, rate_db_path=log, rate_throttle=False, selection_strategy="fastest"))
+    assert models.model == MINI
+    assert (models.model_info[LUNA]["speed"], models.model_info[LUNA]["speed_source"]) == (None, "none")
+
+
+def test_a_local_servers_model_has_its_speed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Fails if only the models of remote hosts are measured."""
+    models = _llms()
+    monkeypatch.setattr(models, "_http_get_json", _serving("llama-local"))
+    log = _measured(tmp_path / "rate.db", local=30)
+    models.apply_config(LLMConfig(**LENIENT, local_endpoints=[LLAMACPP], rate_db_path=log))
+    assert (models.model_info[LOCAL]["speed"], models.model_info[LOCAL]["speed_source"]) == (30.0, "observed")
+
+
+def test_a_late_server_has_its_speed_and_limits(late: Callable[..., Any], tmp_path: Path) -> None:
+    """Fails if a model that is loaded during a call is taken for one that nothing is known of."""
+    log = _measured(tmp_path / "rate.db", local=30)
+    models, _ = late("llama-local", rate_throttle=True, rate_db_path=log,
+                     rate_limits={"local:llamacpp": RateLimits(rpm=30)})
+    assert LOCAL not in models.model_info
+    assert models.complete("hi").model == LOCAL
+    entry = models.model_info[LOCAL]
+    assert (entry["speed"], entry["speed_source"]) == (30.0, "observed")
+    assert (entry["rate_limit"]["rpm"], entry["rate_limit"]["source"]) == (30, "config")
+
+
+def test_a_call_is_measured(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Fails if a reply's time is not recorded, or includes the wait for the rate limits.
+
+    The model takes one request a minute, so the second one waits 10 s and then takes 4 s.
+    """
+    now = [1_000_000.0]
+    slept: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        slept.append(seconds)
+        now[0] += seconds
+
+    def answer(request: Request) -> Reply:
+        now[0] += 4.0
+        return Reply("x", "stop", 12, 200)
+
+    monkeypatch.setattr(time, "time", lambda: now[0])
+    monkeypatch.setattr(time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(time, "sleep", sleep)
+    models = _llms(ScriptedTransport("short", otherwise=answer))
+    models.apply_config(LLMConfig(**CONFIG, rate_db_path=tmp_path / "rate.db", rate_limits={MINI: RateLimits(rpm=1)}))
+    models.complete("hi", model=MINI)
+    now[0] += 50.0
+    models.complete("hi", model=MINI)
+    assert slept == [pytest.approx(10.0)]
+
+    models.refresh_selection()
+
+    assert models.model_info[MINI]["speed"] == pytest.approx(50.0)

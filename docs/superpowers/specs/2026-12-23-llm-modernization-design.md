@@ -1,8 +1,9 @@
 # LLM module modernization — design
 
 Date: 2026-12-23. Status: **approved by the owner on 2026-12-24**; stages 0
-to 2 are released as 0.8.0 and stage 3 as 0.9.0; the owner accepted the scoring
-rule for stage 2 on the same day. A
+to 2 are released as 0.8.0 and stage 3 as 0.9.0; stage 4 is built on branch
+`llm-limiter`, not yet released, and awaits the owner's live check; the owner
+accepted the scoring rule for stage 2 on 2026-12-24. A
 reviewer read it once as a builder would before approval; what they found is
 folded in.
 Background facts and measurements are in
@@ -365,6 +366,15 @@ strategies, `multi_objective`, and `register_strategy`.
   unchanged.
 
 ### 5.6 Limiter
+
+> **Changed on 2026-12-26, approved by the owner.** The stage 4 plan
+> (`docs/superpowers/plans/2026-12-26-llm-limiter.md`, "Changes from the
+> approved design") departs from this section in five points: a learned limit
+> belongs to one model; a reply is reserved for with the model's longest recent
+> one, if that is shorter than `max_tokens`; the delay that a refusal names is
+> not shared between programs; speed includes the time to the first token; and
+> with `rate_throttle=False` nothing is learned. Where the two differ, the plan
+> holds.
 
 The SQLite sliding-window throttle carries over: same default file,
 headroom, oversized-request handling, and fail-open on store errors. The

@@ -20,8 +20,7 @@ merged on 2026-12-26 (pull request #3) and released as 0.9.0.
 - Each plan's last section lists every ruling made while it was carried out.
 - Scores spike report, with the rule the owner accepted:
   `docs/superpowers/specs/2026-12-24-llm-scores-spike.md`.
-- Later stages (4 limiter, 5 optional extras) each get their own plan. Stage 4
-  is written against what the live check records.
+- Stage 5 (optional extras) gets its own plan.
 - Live check: `scripts/llm_live_check.py`. The owner ran it on their own
   machine on 2026-12-26 (LiteLLM 1.114.2, Python 3.14) with a key for each
   of the three providers. Claude Haiku 4.5 and 5.5, `gpt-6-luna`,
@@ -38,6 +37,15 @@ merged on 2026-12-26 (pull request #3) and released as 0.9.0.
   "account refused" each time. The other requests were answered or refused as in
   the first run. Not seen: a real rate limit, an outage, a local server. The
   results are in the untracked `llm_live_stage3.json`; the same care applies.
+- **Live check of stage 4 (owner, 2026-12-27):** the finished code of the branch,
+  on the owner's own machine, with a key for each of OpenAI, Anthropic and
+  Mistral and LiteLLM 1.114.2. For each of the five models the limits were learned
+  from the first reply: requests a minute for all, tokens in and out apart for
+  Anthropic, and their sum for OpenAI and Mistral. Each time the rate log then
+  held the tokens that the reply used. A speed was measured for the cheapest model
+  of each provider. All other requests, those with a wrong key included, ended as
+  in the run of stage 3. Not seen: a real rate limit, an outage, a local server.
+  The results are in the untracked `llm_live_stage4.json`; the same care applies.
 - Inputs: `src/emmykit/llm/`; `old_conversation/` (untracked, the owner's
   material — read, do not commit or edit without being asked).
 - Plan for stage 3 (transport and client), approved by the owner on
@@ -45,8 +53,13 @@ merged on 2026-12-26 (pull request #3) and released as 0.9.0.
   `docs/superpowers/plans/2026-12-26-llm-transport-and-client.md`. The execution ledger
   is the git-ignored
   `.superpowers/sdd/2026-12-26-llm-transport-and-client/progress.md`.
-- **Next action:** write the plan for stage 4 (limiter: learned rate limits and
-  observed speed), when the owner asks for it.
+- Plan for stage 4 (limiter), on branch `llm-limiter`, 8 tasks:
+  `docs/superpowers/plans/2026-12-26-llm-limiter.md`. The owner approved it
+  on 2026-12-26. Its working notes are in the git-ignored
+  `.superpowers/sdd/2026-12-26-llm-limiter/progress.md`.
+- All 8 tasks of that plan are done.
+- **Next action:** the owner merges pull request #4 (`llm-limiter`); then, with
+  the owner's go-ahead, release 0.10.0 as `RELEASING.md` says.
 
 ## Deferred items
 
@@ -249,9 +262,10 @@ Gaps, none of them urgent:
 - Outside strict mode, the paid availability probe goes through a redirect made
   by a setting of `litellm`, such as `litellm.api_base`, without a warning
   first; a later real request warns.
-- A refusal that repeats part of the prompt can be classed by the prompt's
-  words, for example as a refused account for "credit balance", which rests the
-  host for ten minutes.
+- A refusal that repeats part of the prompt can still be classed by the
+  prompt's words, for example as too long or as a model that does not exist, and
+  a quoted "per minute" can make a used-up quota look temporary. Only the
+  account phrases are told apart from a quote.
 - `LITELLM_ANTHROPIC_DISABLE_URL_SUFFIX` breaks the pinned Anthropic address:
   every request gets a 404, which drops each Claude model for the session.
 - On LiteLLM 1.73.6, a client that LiteLLM cached while
@@ -285,8 +299,6 @@ Gaps, none of them urgent:
   redirected host is then loaded and shown, but every send to it fails.
 - A cooldown learnt while a gateway was in use, such as ten minutes for a
   refused key, still holds after a strict config is applied.
-- A caller's own transport that raises `ImportError` is asked only once, but
-  that try is still entered in the rate log.
 - A look with `alternative_model()` can load the catalogue again each time,
   when the applied config was offline or local only, or there was none.
 - The test run shows about 20 warnings from LiteLLM, pydantic and httpx that
@@ -294,17 +306,25 @@ Gaps, none of them urgent:
 - Small test gap: the check of `max_input` when a catalogue file is read is
   untested.
 
-For stage 4 (the limiter):
+Deferred by the limiter plan (stage 4) and its reviews:
 
-- `complete()`'s `attempt()` sees `Reply.headers` and `TransportError.headers`.
-  `prepare` can decline a request and say when it could be made
-  (`NotReadyError`), but the throttle returns no row to correct or release: a
-  request that failed keeps its reservation of `max_tokens`.
-- `Attempt.seconds` includes counting tokens and the first import of LiteLLM,
-  which takes seconds, so observed speed has to be timed around
-  `transport.send()`.
-- Ignore an account phrase that the prompt itself holds, such as "credit
-  balance", when a refusal that repeats the prompt is classed.
+- Anthropic's models of one class share a limit, and the headers do not say so.
+  emmykit counts each model's requests alone, so together they can go over it
+  and be refused.
+- A speed includes the time to the first token, which is not measured.
+- Learned limits never expire; the time stored with them is not read.
+- Short replies take up places among a model's 20 recent calls, so a model used
+  mostly for short ones may have a speed from few calls, or none.
+- A quoted prompt is told from the provider's own words by 20 characters that
+  they share. So a refusal for the account is classed otherwise if the prompt
+  holds the provider's wording, and a prompt with literal double backslashes
+  next to "credit balance", quoted as it is, still rests the host.
+- In `rate_log.py`, `RateLog._open()`, the condition
+  `new or wait >= _SEND_WAIT` is no longer needed and is not tested.
+- The headroom rounds down, so 3 requests a minute become 2.
+- No index of the requests table starts with `ts`, so deleting old rows reads
+  the whole table under the write lock; it matters near 1,000 requests a minute.
+- A rate log that another program keeps locked costs a call 6 to 7 s, not 5.
 
 ## Cross-cutting decisions
 
@@ -338,6 +358,10 @@ For stage 4 (the limiter):
 - **Calls made in the scores plan and its review fixes (Claude, 2026-12-24; the owner can overturn each):** the Epoch index and the benchmark entries are two cached documents beside the catalogue; the benchmarks file keeps scores for the rule's metrics only, and a count for the other metrics of the same benchmarks; `check` has no flagship test, and reports instead a host with no measured skill on a current model, a rule metric with fewer than 8 scores, a newer benchmark version, a dead alias, and stale or missing data; local models get no score from open data; `LLMs(catalogue=...)` without `scores=` loads no scores; the trial script is deleted and a stored ranking of all six default hosts is the regression check; a download in which a rule metric has lost its scores is refused whatever its age; a broken rule file costs only the skills; among equally recent scored parents the lowest value is inherited; scores are refreshed weekly at most. Every ruling is listed at the end of the stage 2 plan.
 
 - **Calls made in the fix wave after the whole-branch review of stage 3 (Claude, 2026-12-26; the owner can overturn each):** the last of a call's places, if there are at least three, is kept for a local model, so that providers in trouble, however many, do not keep it from its turn; after a time-out of more than 30 s, later calls ask the other models of that host last while the model rests, since with a strategy that ranks one provider's models first almost every call hung on another of them; a model whose retry the throttle does not let through in time has used its place and rests for its failure, since otherwise one call went through 60 models and 86 requests (`max_tokens=5000`); a stand-in that lacks LiteLLM fails with a kind of its own, "library missing", so that nothing waits for it; a bare model id keeps its meaning when a local server that comes up late offers it too; a model that hung is not asked again in the second phase of the same call; the second phase ends after its first request if no host could be reached in the whole call, unless a model that could still be waited for rests for another reason, such as a rate limit; a connection that is not made in time counts as "not reached", not as "hung"; the live check deletes its own rate log before it sends, and the reviewer's decoy test is part of the suite; when a call asks a model before its rest is over, because there is nobody else to ask, what comes of that request replaces the old rest, since a longer old one would hide a new "wait 20 s" from the next call, or make a loop burn through its prompts while a server starts again.
+- **Rulings on the final review of the limiter (Claude, 2026-12-27; the owner can
+  overturn each):** `speed_floor` decides which model is selected, not which may
+  stand in for one that fails. A program under lower limits can wait without end
+  beside a faster one on the same rate log; that is documented, not changed.
 
 ## Gotchas
 

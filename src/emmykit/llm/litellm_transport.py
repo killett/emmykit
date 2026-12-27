@@ -32,7 +32,6 @@ from typing import Any, Final
 
 from emmykit.llm.catalogue import HostInfo, redirect_variables
 from emmykit.llm.transport import (
-    ACCOUNT_WORDS,
     CONNECT_TIMEOUT,
     MAX_MESSAGE,
     SPENT_QUOTA,
@@ -46,6 +45,7 @@ from emmykit.llm.transport import (
     RequestRejectedError,
     TransientError,
     TransportError,
+    account_words,
     no_answer,
     repeats_prompt,
     reply_text,
@@ -209,20 +209,24 @@ class LiteLLMTransport:
         if host is None:
             raise RequestRejectedError(
                 "The model's host is not known, and only the host's own address "
-                "is allowed; nothing was sent"
+                "is allowed; nothing was sent",
+                sent=False,
             )
         if not can_pin(host, os.environ, self._addresses):
             # Names only: an address can hold a password.
             found = ", ".join(obstacles(host, os.environ, self._addresses))
             raise RequestRejectedError(
                 f"Requests for {host.id} cannot be kept at its own address "
-                f"with its own key because of {found}; nothing was sent"
+                f"with its own key because of {found}; nothing was sent",
+                sent=False,
             )
         keys = (os.environ.get(name, "") for name in host.env)
         key = next((key for key in keys if key.strip()), None)
         if key is None:
             names = " or ".join(host.env) or "no variable known for it"
-            raise AccountError(f"{host.id} has no key ({names}); nothing was sent")
+            raise AccountError(
+                f"{host.id} has no key ({names}); nothing was sent", sent=False
+            )
         pinned = {"api_key": key}
         if host.id in self._addresses:
             pinned["api_base"] = self._addresses[host.id]
@@ -463,7 +467,8 @@ def classify(
         return ModelUnavailableError(text, headers=headers)
     if status in (400, 413, 422, 429):
         words = _words(error, links, answer)
-        if _is_account(status, words):
+        messages = () if request is None else request.messages
+        if _is_account(status, account_words(words, messages), words):
             return AccountError(text, headers=headers)
         if any(phrase in words for phrase in TOO_LONG_WORDS):
             return ContextTooLongError(text, headers=headers)
@@ -582,7 +587,7 @@ def _words(error: BaseException, links: Iterable[BaseException], answer: str) ->
     return "\n".join(parts).lower()
 
 
-def _is_account(status: int, words: str) -> bool:
+def _is_account(status: int, found: list[str], words: str) -> bool:
     """Say whether a refusal is about the account.
 
     Google words a limit per minute as OpenAI words a used-up account. A quota
@@ -590,12 +595,12 @@ def _is_account(status: int, words: str) -> bool:
 
     Args:
         status: The status.
+        found: The account phrases that count.
         words: What the refusal says, in lower case.
 
     Returns:
         Whether the key, the credit or the quota is the reason.
     """
-    found = [phrase for phrase in ACCOUNT_WORDS if phrase in words]
     if status == 429 and found == [SPENT_QUOTA]:
         return _named_delay(words) is None and not _SHORT_QUOTA.search(words)
     return bool(found)

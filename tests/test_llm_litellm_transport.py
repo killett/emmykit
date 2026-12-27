@@ -993,6 +993,7 @@ def test_what_is_stronger_than_an_address_stops_a_pinned_request(
     ):
         transport_to(server).send(make_request(provider))
     assert how in str(caught.value)
+    assert caught.value.sent is False
     # An address the request would have overruled is not what stopped it.
     assert "BASE" not in str(caught.value)
     assert FOREIGN not in str(caught.value)
@@ -1278,9 +1279,31 @@ def test_a_host_without_an_address_or_a_redirect_is_sent_to(
 @pytest.mark.usefixtures("litellm")
 def test_a_pinned_request_needs_a_known_host(looked_up: list[str]) -> None:
     """Fails if strict mode sends without knowing whose address is right."""
-    with pytest.raises(RequestRejectedError):
+    with pytest.raises(RequestRejectedError) as caught:
         LiteLLMTransport().send(make_request("openai", host=None))
+    assert caught.value.sent is False
     assert looked_up == []
+
+
+@pytest.mark.usefixtures("litellm")
+@pytest.mark.parametrize("provider", PROVIDERS)
+def test_a_pinned_request_without_a_key_is_marked_as_not_sent(
+    provider: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fails if a request that was never made looks like the provider's refusal."""
+    monkeypatch.delenv(KEY_VARIABLE[provider], raising=False)
+    with serve(reply(provider)) as server:
+        error = refusal(server, provider)
+    assert (type(error), error.sent) == (AccountError, False)
+    assert server.received == []
+
+
+@pytest.mark.usefixtures("litellm")
+@pytest.mark.parametrize("provider", PROVIDERS)
+def test_a_providers_refusal_is_marked_as_sent(provider: str) -> None:
+    """Fails if a request that reached the provider would be taken off the log."""
+    with serve(REFUSALS["error 500", provider]) as server:
+        assert refusal(server, provider).sent is True
 
 
 @pytest.mark.usefixtures("litellm")
@@ -1499,3 +1522,118 @@ def test_a_useless_count_is_none(
 
     monkeypatch.setattr(litellm, "token_counter", counter)
     assert LiteLLMTransport().count_tokens(make_request("openai")) is None
+
+
+# ---- a quoted prompt is not the refusal's own words ----
+
+CREDIT_PROMPT = "Explain what a negative credit balance on a card statement means."
+QUOTED = f"Invalid input: '{CREDIT_PROMPT}'"
+OWN_WORDS = "Your credit balance is too low to access the API."
+
+
+def _asking(prompt: str) -> Request:
+    """Build an OpenAI request with a prompt."""
+    return make_request("openai", messages=({"role": "user", "content": prompt},))
+
+
+@pytest.mark.parametrize(
+    ("prompt", "status", "words", "expected"),
+    [
+        # The phrase is looked for in the whole refusal, quoted prompt and all.
+        (CREDIT_PROMPT, 400, QUOTED, RequestRejectedError),
+        # A phrase is dropped because the prompt holds it, quoted or not.
+        (CREDIT_PROMPT, 400, OWN_WORDS, AccountError),
+        # A phrase is dropped everywhere once it is quoted anywhere.
+        (CREDIT_PROMPT, 400, f"{OWN_WORDS} {QUOTED}", AccountError),
+        # Only the start of the refusal is checked for a quote.
+        (CREDIT_PROMPT, 400, "x " * 300 + QUOTED, RequestRejectedError),
+        # The prompt is compared with regard to case.
+        (CREDIT_PROMPT.upper(), 400, QUOTED, RequestRejectedError),
+        # A prompt too short to share 20 characters is not found when quoted.
+        ("Credit balance?", 400, "Bad input: 'Credit balance?'", RequestRejectedError),
+        # The quota rule for 429 still sees the quoted phrase.
+        (
+            "What does 'you exceeded your current quota' mean?",
+            429,
+            "Slow down: 'What does 'you exceeded your current quota' mean?'",
+            RateLimitedError,
+        ),
+        # A status that says enough by itself is overruled by the quote.
+        (CREDIT_PROMPT, 401, QUOTED, AccountError),
+    ],
+)
+def test_a_quoted_prompt_is_not_about_the_account(
+    prompt: str, status: int, words: str, expected: type[TransportError]
+) -> None:
+    """Fails if the prompt's own words, quoted back, rest a paid host."""
+    assert type(classify(Refused(status, words), _asking(prompt))) is expected
+
+
+@pytest.mark.usefixtures("litellm")
+def test_a_prompt_that_a_server_quotes_is_not_about_the_account() -> None:
+    """Fails if the quote in a real answer, as LiteLLM passes it on, is missed."""
+    with serve(Answer(400, _message(QUOTED))) as server:
+        error = refusal(
+            server, "openai", messages=({"role": "user", "content": CREDIT_PROMPT},)
+        )
+    assert type(error) is RequestRejectedError
+
+
+def test_a_phrase_that_the_prompt_only_begins_stays() -> None:
+    """Fails if 20 shared characters drop a phrase that the prompt does not hold."""
+    request = _asking("What is an incorrect API key problem?")
+    error = classify(Refused(400, "Incorrect API key provided."), request)
+    assert type(error) is AccountError
+
+
+TERMS = "Define:\ncredit balance\nThanks a lot."
+LISTED = "Please explain these terms:\n- credit balance\n- debit"
+
+
+@pytest.mark.parametrize("prompt", [TERMS, LISTED])
+@pytest.mark.parametrize("escape", [json.dumps, repr])
+def test_a_quoted_prompt_of_several_lines_is_not_about_the_account(
+    prompt: str, escape: Callable[[str], str]
+) -> None:
+    """Fails if a quote that writes its line breaks as \\n is not seen as one."""
+    refused = Refused(400, f"Invalid input: {escape(prompt)}")
+    assert type(classify(refused, _asking(prompt))) is RequestRejectedError
+
+
+@pytest.mark.parametrize(
+    ("words", "expected"),
+    [
+        # More places than are looked at, all of them quotes.
+        (" ".join([QUOTED] * 25), RequestRejectedError),
+        # The twentieth place is the provider's own.
+        (" ".join([QUOTED] * 19 + [OWN_WORDS]), AccountError),
+        # The twenty-first is not looked at.
+        (" ".join([QUOTED] * 20 + [OWN_WORDS]), RequestRejectedError),
+    ],
+)
+def test_only_so_many_places_of_a_phrase_are_looked_at(
+    words: str, expected: type[TransportError]
+) -> None:
+    """Fails if a long quote rests the host, or the work on it has no bound."""
+    assert type(classify(Refused(400, words), _asking(CREDIT_PROMPT))) is expected
+
+
+@pytest.mark.usefixtures("litellm")
+@pytest.mark.parametrize("escape", [json.dumps, repr])
+@pytest.mark.parametrize(
+    "prompt",
+    [
+        "Define:\ncredit balance\nThanks a lot.",
+        "Define:\tcredit balance\tThanks a lot.",
+        "Define:\r\ncredit balance\r\nThanks a lot.",
+    ],
+)
+def test_a_server_that_quotes_an_escaped_prompt(
+    prompt: str, escape: Callable[[str], str]
+) -> None:
+    """Fails if a quote escaped again by the response body is not seen as one."""
+    with serve(Answer(400, _message(f"Invalid input: {escape(prompt)}"))) as server:
+        error = refusal(
+            server, "openai", messages=({"role": "user", "content": prompt},)
+        )
+    assert type(error) is RequestRejectedError

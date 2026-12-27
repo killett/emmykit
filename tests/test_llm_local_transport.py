@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import json
 import os
 import socket
 import subprocess
@@ -10,7 +11,7 @@ import sys
 import threading
 import time
 import traceback
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -501,6 +502,23 @@ def test_a_request_that_cannot_be_made(url: str, api_key: str | None) -> None:
     error = _failure(_request(url, api_key=api_key))
 
     assert KEY not in "".join(traceback.format_exception(error))
+    # Nothing was connected to, so nothing may stay counted.
+    assert error.sent is False or getattr(error, "connection", False)
+
+
+def test_a_key_that_cannot_go_in_a_header_means_that_nothing_was_sent() -> None:
+    """Fails if a request that was not made looks like one that was refused."""
+    with serve(Answer(200, {})) as server:
+        error = _failure(_request(server.url, api_key=f"{KEY}\nsecond line"))
+
+    assert (type(error), error.sent) == (RequestRejectedError, False)
+    assert server.received == []
+
+
+def test_a_servers_refusal_is_marked_as_sent() -> None:
+    """Fails if a request that reached the server would be taken off the log."""
+    with serve(Answer(400, {})) as server:
+        assert _failure(_request(server.url)).sent is True
 
 
 def test_an_answer_that_is_not_http() -> None:
@@ -518,7 +536,9 @@ def test_a_host_without_an_address(api: str | None) -> None:
     host = HostInfo(id="local:box", name="box", api=api, is_local=True)
     request = Request("m", (), 1, None, 1.0, host=host)
 
-    assert type(_failure(request)) is RequestRejectedError
+    error = _failure(request)
+
+    assert (type(error), error.sent) == (RequestRejectedError, False)
 
 
 def test_a_model_without_a_row_is_sent_by_its_name() -> None:
@@ -574,3 +594,69 @@ def server_without_litellm() -> Iterator[Server]:
     """
     with serve(Answer(body=COMPLETION)) as server:
         yield server
+
+
+CREDIT_PROMPT = "Explain what a negative credit balance on a card statement means."
+QUOTED = f"Invalid input: '{CREDIT_PROMPT}'"
+OWN_WORDS = "Your credit balance is too low to access the API."
+
+
+@pytest.mark.parametrize(
+    ("prompt", "message", "expected"),
+    [
+        # The phrase is looked for in the whole body, quoted prompt and all.
+        (CREDIT_PROMPT, QUOTED, RequestRejectedError),
+        # A phrase is dropped because the prompt holds it, quoted or not.
+        (CREDIT_PROMPT, OWN_WORDS, AccountError),
+        # A phrase is dropped everywhere once it is quoted anywhere.
+        (CREDIT_PROMPT, f"{QUOTED} {OWN_WORDS}", AccountError),
+        # Only the start of the body is checked for a quote.
+        (CREDIT_PROMPT, "x " * 300 + QUOTED, RequestRejectedError),
+    ],
+)
+def test_a_quoted_prompt_is_not_about_the_account(
+    prompt: str, message: str, expected: type[TransportError]
+) -> None:
+    """Fails if the prompt's own words, quoted back, rest the host."""
+    with serve(Answer(status=400, body={"message": message})) as server:
+        error = _failure(_request(server.url, prompt=prompt))
+
+    assert type(error) is expected
+
+
+@pytest.mark.parametrize(
+    "prompt",
+    [
+        "Define:\ncredit balance\nThanks a lot.",
+        "Please explain these terms:\n- credit balance\n- debit",
+    ],
+)
+def test_a_quoted_prompt_of_several_lines_is_not_about_the_account(
+    prompt: str,
+) -> None:
+    """Fails if a quote that the body writes with \\n is not seen as one."""
+    body = {"message": f"Invalid input: {prompt}"}
+    with serve(Answer(status=400, body=body)) as server:
+        error = _failure(_request(server.url, prompt=prompt))
+
+    assert type(error) is RequestRejectedError
+
+
+@pytest.mark.parametrize("escape", [json.dumps, repr])
+@pytest.mark.parametrize(
+    "prompt",
+    [
+        "Define:\ncredit balance\nThanks a lot.",
+        "Define:\tcredit balance\tThanks a lot.",
+        "Define:\r\ncredit balance\r\nThanks a lot.",
+    ],
+)
+def test_a_server_that_quotes_an_escaped_prompt(
+    prompt: str, escape: Callable[[str], str]
+) -> None:
+    """Fails if a quote escaped again by the response body is not seen as one."""
+    body = {"message": f"Invalid input: {escape(prompt)}"}
+    with serve(Answer(status=400, body=body)) as server:
+        error = _failure(_request(server.url, prompt=prompt))
+
+    assert type(error) is RequestRejectedError

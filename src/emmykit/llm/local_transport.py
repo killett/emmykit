@@ -26,7 +26,6 @@ from urllib import request as urlrequest
 
 from emmykit.llm.catalogue import HostInfo
 from emmykit.llm.transport import (
-    ACCOUNT_WORDS,
     CONNECT_TIMEOUT,
     MAX_MESSAGE,
     TOO_LONG_WORDS,
@@ -39,6 +38,7 @@ from emmykit.llm.transport import (
     RequestRejectedError,
     TransientError,
     TransportError,
+    account_words,
     no_answer,
     repeats_prompt,
     reply_text,
@@ -233,7 +233,7 @@ class LocalTransport:
         """
         if request.host is None or not request.host.api:
             raise RequestRejectedError(
-                "The server's address is not known; nothing was sent"
+                "The server's address is not known; nothing was sent", sent=False
             )
         exchange = _Exchange(time.monotonic() + request.timeout)
         # An empty ProxyHandler replaces the one that reads the environment.
@@ -255,7 +255,8 @@ class LocalTransport:
             raise _broken(error, exchange.connected, request.timeout) from None
         except ValueError as error:
             raise RequestRejectedError(
-                f"The request could not be made ({type(error).__name__})"
+                f"The request could not be made ({type(error).__name__})",
+                sent=exchange.connected,  # nothing goes out before the connection
             ) from None
         return _reply(body, headers)
 
@@ -397,7 +398,7 @@ def _refusal(error: urlerror.HTTPError, request: Request) -> TransportError:
     if status in (400, 413, 422, 429):
         # The words are searched in the raw text: servers shape errors variously.
         words = raw.lower()
-        if any(phrase in words for phrase in ACCOUNT_WORDS):
+        if account_words(words, request.messages):
             return AccountError(message, headers=headers)
         if status == 429:
             delay = retry_delay(headers, now=datetime.now(UTC))

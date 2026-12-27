@@ -9,13 +9,14 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import socket
 import sqlite3
 import sys
 import time
 import types
 from collections.abc import Callable, Sequence
-from contextlib import closing
+from contextlib import closing, suppress
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -33,9 +34,11 @@ from emmykit.llm import (
     SelectionContext,
 )
 from emmykit.llm.catalogue import Catalogue, HostInfo
-from emmykit.llm.failover import Cooldowns, FailoverError
+from emmykit.llm.failover import Cooldowns, FailoverError, NotReadyError
 from emmykit.llm.litellm_transport import LiteLLMTransport
 from emmykit.llm.local_transport import LocalTransport
+from emmykit.llm.rate_limits import AppliedLimits, RateLimits
+from emmykit.llm.rate_log import RateLog
 from emmykit.llm.transport import (
     AccountError,
     ContextTooLongError,
@@ -47,7 +50,7 @@ from emmykit.llm.transport import (
     TransientError,
     TransportError,
 )
-from tests._llm_fakes import Outcome, ScriptedTransport
+from tests._llm_fakes import OPENAI_LIMITS, Outcome, ScriptedTransport
 from tests._llm_samples import sample_catalogue, sample_scores
 from tests._llm_server import Answer, reply, serve
 
@@ -161,9 +164,33 @@ def _throttled(log: Path) -> list[tuple[str, int, int]]:
     Returns:
         The provider and the tokens in and out of each request, in order.
     """
-    query = "SELECT provider, tokens_in, tokens_out FROM requests ORDER BY rowid"
+    return _query(log, "SELECT provider, tokens_in, tokens_out FROM requests")
+
+
+def _reserved(log: Path) -> list[tuple[str, int, int]]:
+    """Read which models take up room in the rate log.
+
+    Args:
+        log: The database file.
+
+    Returns:
+        The model and the tokens in and out of each request, in order.
+    """
+    return _query(log, "SELECT name, tokens_in, tokens_out FROM requests")
+
+
+def _query(log: Path, query: str) -> list[Any]:
+    """Read from the rate log.
+
+    Args:
+        log: The database file.
+        query: What to read, of one table.
+
+    Returns:
+        The rows, in the order they were written.
+    """
     with closing(sqlite3.connect(log)) as connection:
-        return connection.execute(query).fetchall()
+        return connection.execute(f"{query} ORDER BY rowid").fetchall()
 
 
 # ---- the result ----
@@ -1185,9 +1212,11 @@ def test_a_prompt_too_long_for_a_cooling_model_is_a_value_error() -> None:
 def test_every_request_is_throttled(tmp_path: Path, naps: list[float]) -> None:
     """Fails if a retry or a failover does not count, or what was not asked for does.
 
-    gpt-5-mini has room for 388 tokens beside the 12 of the prompt.
+    gpt-5-mini has room for 388 tokens beside the 12 of the prompt. The request that
+    failed at once got none of them; the one that timed out may still get them.
     """
-    fake = ScriptedTransport(TransientError("busy"), TransientError("busy"), tokens=12)
+    late = TransientError("late", timed_out=True)
+    fake = ScriptedTransport(TransientError("busy"), late, tokens=12)
     models = applied(
         fake,
         catalogue=changed(mini={"context": 400}),
@@ -1198,7 +1227,7 @@ def test_every_request_is_throttled(tmp_path: Path, naps: list[float]) -> None:
     )
     models.complete(PROMPT, model=MINI, max_tokens=500)
     assert len(fake.requests) == 3
-    rows = [("OpenAI", 12, 388), ("OpenAI", 12, 388), ("Mistral", 12, 500)]
+    rows = [("OpenAI", 12, 0), ("OpenAI", 12, 388), ("Mistral", 12, 500)]
     assert _throttled(tmp_path / "rate.db") == rows
 
 
@@ -1248,9 +1277,10 @@ def test_the_throttle_does_not_hold_failover_up(
 ) -> None:
     """Fails if a retry waits for the throttle longer than one model may be waited for.
 
-    Each request takes up 4,000 of the 7,200 tokens that are assumed for a minute. So
-    the first retry can go out a minute after the first request, and there is no time
-    left for another. A request that is not made is not logged.
+    Each prompt takes up 14,000 of the 27,000 tokens in that are assumed for a minute,
+    also if it is refused. So the first retry can go out a minute after the first
+    request, and there is no time left for another. A request that is not made is not
+    logged.
     """
     clock = Clock(monkeypatch)
 
@@ -1258,7 +1288,7 @@ def test_the_throttle_does_not_hold_failover_up(
         clock.now += 0.5
         return TransientError("busy") if request.model == MINI else "x"
 
-    fake = ScriptedTransport(otherwise=answer)
+    fake = ScriptedTransport(otherwise=answer, tokens=14_000)
     models = applied(
         fake,
         hosts=("openai", "mistral"),
@@ -1268,7 +1298,7 @@ def test_the_throttle_does_not_hold_failover_up(
         candidate_models=[MINI, SMALL],
     )
     began = clock.now
-    models.complete(PROMPT, model=MINI, max_tokens=4000)
+    models.complete(PROMPT, model=MINI, max_tokens=100)
     assert fake.models == asked
     assert clock.now - began == pytest.approx(61.0 if max_wait == 60 else 1.75, abs=0.5)
     assert [name for name, *_ in _throttled(tmp_path / "rate.db")] == logged
@@ -1294,6 +1324,929 @@ def test_the_first_request_waits_for_the_throttle_as_long_as_it_needs(
         models.complete(PROMPT, model=MINI, max_tokens=4000)
     assert fake.models == [MINI] * 3
     assert clock.slept == [pytest.approx(60.0)] * 2
+
+
+# ---- what becomes of a reservation ----
+
+
+def test_short_replies_do_not_hold_up_the_next_request(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Fails if a request goes on counting with the longest reply that it asked for.
+
+    Each asks for 7,500 tokens, more than the 7,200 that are assumed for a minute.
+    """
+    clock = Clock(monkeypatch)
+    fake = ScriptedTransport(otherwise=Reply("Yes.", "stop", 12, 20), tokens=12)
+    log = tmp_path / "rate.db"
+    models = applied(fake, rate_throttle=True, rate_db_path=log)
+    for _ in range(3):
+        models.complete(PROMPT, model=MINI, max_tokens=7_500)
+    assert fake.models == [MINI] * 3
+    assert clock.slept == []
+    assert _reserved(log) == [(MINI, 12, 20)] * 3
+
+
+@pytest.mark.parametrize(
+    ("outcome", "left"),
+    [
+        (Reply("x", "stop", tokens_in=30, tokens_out=20), [(MINI, 30, 20)]),
+        (Reply("x", "stop"), [(MINI, 12, 500)]),
+        (TransientError("no route", connection=True), []),
+        (TransientError("no route", connection=True, timed_out=True), []),
+        (TransientError("late", timed_out=True), [(MINI, 12, 500)]),
+        (TransientError("busy"), [(MINI, 12, 0)]),
+        (RateLimitedError("slow down"), [(MINI, 12, 0)]),
+        (RequestRejectedError("no"), [(MINI, 12, 0)]),
+        (ImportError("no library"), []),
+        (AccountError("no key", sent=False), []),
+        (RequestRejectedError("nowhere to send", sent=False), []),
+        (TransientError("not sent", timed_out=True, sent=False), []),
+        (KeyboardInterrupt(), [(MINI, 12, 500)]),
+    ],
+    ids=[
+        "a reply that states its tokens",
+        "a reply that does not",
+        "no connection",
+        "no connection in time",
+        "no answer in time",
+        "a server error",
+        "a rate limit",
+        "a refusal",
+        "a missing library",
+        "an account refused before sending",
+        "a request refused before sending",
+        "not sent, though it counts as timed out",
+        "an interruption",
+    ],
+)
+def test_what_becomes_of_a_reservation(
+    tmp_path: Path, outcome: Outcome, left: list[tuple[str, int, int]]
+) -> None:
+    """Fails if a request keeps room that it did not use, or loses what it may have used.
+
+    By our count the prompt has 12 tokens; the longest reply is 500.
+    """
+    fake = ScriptedTransport(outcome, tokens=12)
+    log = tmp_path / "rate.db"
+    models = applied(
+        fake,
+        candidate_models=[MINI],
+        rate_throttle=True,
+        rate_db_path=log,
+        retries_per_model=0,
+        rate_retry_max_wait=0,
+    )
+    with suppress(FailoverError, ImportError, KeyboardInterrupt):
+        models.complete(PROMPT, max_tokens=500)
+    assert fake.models == [MINI]
+    assert _reserved(log) == left
+
+
+def test_a_request_that_strict_mode_does_not_send_takes_up_no_room(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fails if the real transport's own refusal is counted as the provider's.
+
+    The key is removed after the config is applied, so nothing can be sent.
+    """
+    log = tmp_path / "rate.db"
+    models = applied(
+        None,
+        candidate_models=[MINI],
+        only_cleared_models=True,
+        rate_throttle=True,
+        rate_db_path=log,
+    )
+    monkeypatch.delenv("OPENAI_API_KEY")
+    with pytest.raises(FailoverError, match="nothing was sent"):
+        models.complete(PROMPT, model=MINI)
+    assert _reserved(log) == []
+
+
+def test_a_stand_in_whose_library_is_missing_takes_up_no_room(tmp_path: Path) -> None:
+    """Fails if only the model that was asked for gives its room back."""
+    fake = ScriptedTransport(
+        RequestRejectedError("no"), ImportError("no library"), "x", tokens=12
+    )
+    log = tmp_path / "rate.db"
+    models = applied(
+        fake, hosts=("openai", "mistral"), rate_throttle=True, rate_db_path=log
+    )
+    models.complete(PROMPT, model=MINI, max_tokens=500)
+    assert [name.partition("/")[0] for name in fake.models] == [
+        "openai",
+        "mistral",
+        "openai",
+    ]
+    assert _reserved(log) == [(MINI, 12, 0), (fake.models[2], 12, 500)]
+
+
+def test_a_request_that_no_transport_takes_takes_up_no_room(tmp_path: Path) -> None:
+    """Fails if what emmykit itself refused after the reservation is taken for sent."""
+    models = _with_transports(Picky("mistral", "x"))
+    log = tmp_path / "rate.db"
+    settings = replace(models.get_config(), rate_throttle=True, rate_db_path=log)
+    models.apply_config(settings)
+    assert models.complete(PROMPT, model=MINI).host == "mistral"
+    assert [name.partition("/")[0] for name, *_ in _reserved(log)] == ["mistral"]
+
+
+def test_a_request_that_could_not_be_prepared_takes_up_no_room(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Fails if an error between the reservation and the request leaves the room taken.
+
+    The prompt leaves no room for 500 tokens, so there is a warning, which fails here.
+    """
+    models = applied(
+        ScriptedTransport(tokens=12),
+        catalogue=changed(mini={"context": 400}),
+        rate_throttle=True,
+        rate_db_path=tmp_path / "rate.db",
+    )
+
+    def broken(*args: object) -> None:
+        raise OSError("the log's disk is full")
+
+    monkeypatch.setattr(logging, "warning", broken)
+    with pytest.raises(OSError, match="disk is full"):
+        models.complete(PROMPT, model=MINI, max_tokens=500)
+    assert _reserved(tmp_path / "rate.db") == []
+
+
+def test_a_retry_after_a_server_error_has_room(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Fails if a request that got no reply goes on counting with 7,000 of 7,200 tokens.
+
+    The first backoff is between half a second and one second.
+    """
+    clock = Clock(monkeypatch)
+    fake = ScriptedTransport(TransientError("busy"), "x")
+    models = applied(fake, rate_throttle=True, rate_db_path=tmp_path / "rate.db")
+    models.complete(PROMPT, model=MINI, max_tokens=7_000)
+    assert fake.models == [MINI] * 2
+    [backoff] = clock.slept
+    assert 0.5 <= backoff <= 1.0
+
+
+class Unhurried(ScriptedTransport):
+    """A transport that takes 5 s to count, 3 s to say what it handles, and 2 s to send."""
+
+    def __init__(self, clock: Clock) -> None:
+        """Answer with 100 tokens.
+
+        Args:
+            clock: What to move.
+        """
+        super().__init__(otherwise=Reply("x", "stop", tokens_in=12, tokens_out=100))
+        self.clock = clock
+
+    def handles(self, host: HostInfo | None) -> bool:
+        """Take every host, after 3 s.
+
+        Args:
+            host: The host.
+
+        Returns:
+            ``True``.
+        """
+        self.clock.now += 3.0
+        return super().handles(host)
+
+    def count_tokens(self, request: Request) -> int | None:
+        """Count 12 tokens, after 5 s.
+
+        Args:
+            request: Ignored.
+
+        Returns:
+            12.
+        """
+        self.clock.now += 5.0
+        return 12
+
+    def send(self, request: Request) -> Reply:
+        """Answer, after 2 s.
+
+        Args:
+            request: The request.
+
+        Returns:
+            The reply.
+        """
+        self.clock.now += 2.0
+        return super().send(request)
+
+
+def test_a_call_is_timed_without_what_comes_before_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Fails if a model seems slow because of the counting, the throttle or the set-up."""
+    clock = Clock(monkeypatch)
+    log = tmp_path / "rate.db"
+    models = applied(Unhurried(clock), rate_throttle=True, rate_db_path=log)
+    models.complete(PROMPT, model=MINI)
+    calls = "SELECT model, seconds, tokens_in, tokens_out FROM calls"
+    assert _query(log, calls) == [(MINI, pytest.approx(2.0), 12, 100)]
+
+
+def test_a_request_that_failed_says_nothing_about_speed(tmp_path: Path) -> None:
+    """Fails if a quick refusal is kept as a call that took no time."""
+    fake = ScriptedTransport(RequestRejectedError("no"), "x")
+    log = tmp_path / "rate.db"
+    applied(fake, rate_throttle=True, rate_db_path=log).complete(PROMPT)
+    assert len(fake.models) == 2
+    assert _query(log, "SELECT * FROM calls") == []
+
+
+# ---- which rate limits hold ----
+
+ASSUMED = {
+    "scope": "provider",
+    "rpm": 50,
+    "tpm_in": 30_000,
+    "tpm_out": 8_000,
+    "tpm_sum": 0,
+    "source": "assumed",
+}
+LEARNED = {  # from OPENAI_LIMITS
+    "scope": "model",
+    "rpm": 600,
+    "tpm_in": 0,
+    "tpm_out": 0,
+    "tpm_sum": 70_000,
+    "source": "learned",
+}
+
+
+def _shown(models: LLMs, name: str) -> dict[str, Any]:
+    """Return the rate limits that ``describe_selection()`` shows for a model.
+
+    Args:
+        models: What to ask.
+        name: The model's canonical name.
+
+    Returns:
+        The limits.
+    """
+    considered = models.describe_selection()["considered"]
+    [limits] = [entry["rate_limit"] for entry in considered if entry["name"] == name]
+    return dict(limits)
+
+
+def test_a_reply_teaches_the_limits_of_its_model(tmp_path: Path) -> None:
+    """Fails if headers are ignored, count for the whole host, or stay in one program."""
+    answer = Reply("x", "stop", 12, 20, headers=OPENAI_LIMITS)
+    config: dict[str, Any] = {
+        "rate_throttle": True,
+        "rate_db_path": tmp_path / "rate.db",
+    }
+    models = applied(ScriptedTransport(answer), **config)
+    assert _shown(models, MINI) == ASSUMED
+
+    models.complete(PROMPT, model=MINI)
+
+    assert _shown(models, MINI) == LEARNED
+    assert _shown(models, LUNA) == ASSUMED
+    # This is as of the last apply_config().
+    assert dict(models.model_info[MINI]["rate_limit"]) == ASSUMED
+
+    second = applied(ScriptedTransport(), **config)
+    assert _shown(second, MINI) == LEARNED
+    assert dict(second.model_info[MINI]["rate_limit"]) == LEARNED
+    assert dict(second.model_info[LUNA]["rate_limit"]) == ASSUMED
+
+
+def test_what_a_provider_does_not_state_is_still_assumed(tmp_path: Path) -> None:
+    """Fails if a model whose token limits are not known goes without any."""
+    headers = {"x-ratelimit-limit-requests": "600"}
+    models = applied(
+        ScriptedTransport(Reply("x", headers=headers)),
+        rate_throttle=True,
+        rate_db_path=tmp_path / "rate.db",
+    )
+    models.complete(PROMPT, model=MINI)
+    tokens = {"tpm_in": 30_000, "tpm_out": 8_000, "tpm_sum": 0}
+    assert _shown(models, MINI) == {**LEARNED, **tokens}
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        RateLimitedError("slow down", headers=OPENAI_LIMITS),
+        RequestRejectedError("no", headers=OPENAI_LIMITS),
+        TransientError("late", headers=OPENAI_LIMITS, timed_out=True),
+    ],
+    ids=["a rate limit", "a refusal", "a time-out"],
+)
+def test_a_refusal_teaches_limits_too(tmp_path: Path, error: TransportError) -> None:
+    """Fails if only replies are read, or the limits go to the model that stands in."""
+    fake = ScriptedTransport(error)
+    models = applied(
+        fake,
+        hosts=("openai", "mistral"),
+        candidate_models=[MINI, SMALL],
+        rate_throttle=True,
+        rate_db_path=tmp_path / "rate.db",
+        retries_per_model=0,
+    )
+    assert models.complete(PROMPT, model=MINI).model == SMALL
+    assert _shown(models, MINI) == LEARNED
+    assert _shown(models, SMALL) == ASSUMED
+
+
+@pytest.fixture
+def busy(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> tuple[LLMs, Clock]:
+    """Let another program use a model while a request to it waits for its first minute.
+
+    The other program learns that the model takes one request a minute, and sends one.
+    A request with 4,000 tokens out went out before, so the next one has to wait.
+    """
+    clock = Clock(monkeypatch)
+    log = RateLog(tmp_path / "rate.db")
+    learned = RateLimits(rpm=1)
+
+    def sleep(seconds: float) -> None:
+        clock.sleep(seconds)
+        if len(clock.slept) == 1:
+            limits = AppliedLimits(learned, "learned", "model")
+            log.reserve("OpenAI", MINI, limits, 12, 500)
+            log.finish(MINI, None, learned=learned)
+
+    monkeypatch.setattr(time, "sleep", sleep)
+    models = applied(ScriptedTransport(), rate_throttle=True, rate_db_path=log.path)
+    models.complete(PROMPT, model=MINI, max_tokens=4_000)
+    return models, clock
+
+
+def test_limits_learned_during_a_wait_hold_after_it(
+    busy: tuple[LLMs, Clock], caplog: pytest.LogCaptureFixture
+) -> None:
+    """Fails if the limits, or what the warning says of them, are those before the wait."""
+    models, clock = busy
+    models.complete(PROMPT, model=MINI, max_tokens=4_000)
+    assert clock.slept == [pytest.approx(60.0)] * 2
+    first, second = [text for text in caplog.messages if text.startswith("Waiting")]
+    assert "assumed for OpenAI" in first
+    assert f"learned for {MINI}" in second
+
+
+def test_a_request_is_declined_for_the_limits_learned_during_its_wait(
+    busy: tuple[LLMs, Clock],
+) -> None:
+    """Fails if the error blames limits that no longer hold, or the wait goes on too long."""
+    models, clock = busy
+    with pytest.raises(NotReadyError, match=f"learned for {MINI}") as caught:
+        models._throttle_if_needed("OpenAI", MINI, 12, 4_000, may_wait=100.0)
+    assert caught.value.seconds == pytest.approx(60.0)
+    assert clock.slept == [pytest.approx(60.0)]
+
+
+@pytest.mark.parametrize(
+    ("learned", "entries", "source"),
+    [
+        (None, {}, "the rate limits assumed for OpenAI"),
+        (RateLimits(rpm=1), {}, f"the rate limits learned for {MINI}"),
+        (
+            RateLimits(rpm=600),
+            {MINI: RateLimits(rpm=1)},
+            f"the rate limits set in LLMConfig.rate_limits for {MINI}",
+        ),
+        (
+            RateLimits(rpm=600),
+            {"openai": RateLimits(rpm=1)},
+            "the rate limits set in LLMConfig.rate_limits for OpenAI",
+        ),
+    ],
+    ids=["assumed", "learned", "set for the model", "set for the host"],
+)
+def test_a_wait_says_where_the_limits_come_from(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    learned: RateLimits | None,
+    entries: dict[str, RateLimits],
+    source: str,
+) -> None:
+    """Fails if a program waits, or passes a model over, for a limit nobody can find."""
+    Clock(monkeypatch)
+    log = tmp_path / "rate.db"
+    models = applied(
+        ScriptedTransport(), rate_throttle=True, rate_db_path=log, rate_limits=entries
+    )
+    if learned is not None:
+        RateLog(log).finish(MINI, None, learned=learned)
+    models.complete(PROMPT, model=MINI, max_tokens=4_000)
+
+    with pytest.raises(NotReadyError, match=re.escape(source)):
+        models._throttle_if_needed("OpenAI", MINI, 12, 4_000, may_wait=1.0)
+
+    models.complete(PROMPT, model=MINI, max_tokens=4_000)
+    [announced] = [text for text in caplog.messages if text.startswith("Waiting")]
+    assert source in announced
+
+
+def _set(scope: str, **limits: int) -> dict[str, Any]:
+    """Describe limits that the config sets, as ``model_info`` shows them.
+
+    Args:
+        scope: Whose requests count.
+        **limits: Those that are not 0.
+
+    Returns:
+        The description.
+    """
+    none = {"rpm": 0, "tpm_in": 0, "tpm_out": 0, "tpm_sum": 0}
+    return {**none, **limits, "scope": scope, "source": "config"}
+
+
+def test_the_config_beats_what_was_learned(tmp_path: Path) -> None:
+    """Fails if a host's entry wins over its model's, or a learned limit over either.
+
+    An entry replaces the other limits as a whole: what it leaves out is not limited.
+    """
+    log = tmp_path / "rate.db"
+    for name in (MINI, LUNA, SMALL):
+        RateLog(log).finish(
+            name, None, learned=RateLimits(rpm=600, tpm_in=5, tpm_out=5)
+        )
+    models = applied(
+        ScriptedTransport(),
+        hosts=("openai", "mistral"),
+        rate_throttle=True,
+        rate_db_path=log,
+        rate_limits={
+            "openai": RateLimits(tpm_sum=9_000),
+            MINI: RateLimits(rpm=7),
+        },
+    )
+    expected = {
+        MINI: _set("model", rpm=7),
+        LUNA: _set("provider", tpm_sum=9_000),
+        SMALL: {**LEARNED, "tpm_in": 5, "tpm_out": 5, "tpm_sum": 0},
+    }
+    assert {name: _shown(models, name) for name in expected} == expected
+    info = {name: dict(models.model_info[name]["rate_limit"]) for name in expected}
+    assert info == expected
+
+
+@pytest.mark.parametrize(
+    ("entries", "waits"),
+    [
+        ({"openai": RateLimits(rpm=1)}, 1),
+        ({MINI: RateLimits(rpm=1), LUNA: RateLimits(rpm=1)}, 0),
+        ({"openai": RateLimits(rpm=1), LUNA: RateLimits(rpm=5)}, 0),
+        ({"openai": RateLimits()}, 0),
+    ],
+    ids=["a host's", "each model's own", "a model that is excepted", "no limits"],
+)
+def test_an_entry_in_the_config_holds_for_requests(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    entries: dict[str, RateLimits],
+    waits: int,
+) -> None:
+    """Fails if an entry is only shown, or counts other requests than it says.
+
+    Together, the replies are longer than the limits that are assumed without an entry.
+    """
+    clock = Clock(monkeypatch)
+    models = applied(
+        ScriptedTransport(),
+        rate_throttle=True,
+        rate_db_path=tmp_path / "rate.db",
+        rate_limits=entries,
+    )
+    models.complete(PROMPT, model=MINI, max_tokens=4_000)
+    models.complete(PROMPT, model=LUNA, max_tokens=4_000)
+    assert clock.slept == [pytest.approx(60.0)] * waits
+
+
+@pytest.mark.parametrize(
+    ("entries", "expected"),
+    [
+        ({}, {**_set("model"), "source": "none"}),
+        ({"local:box": RateLimits(rpm=30)}, _set("provider", rpm=30)),
+        ({"local:box/a": RateLimits(rpm=30)}, _set("model", rpm=30)),
+        ({"local:other": RateLimits(rpm=30)}, {**_set("model"), "source": "none"}),
+    ],
+    ids=["none", "the server's", "the model's", "another server's"],
+)
+def test_a_local_server_is_limited_only_if_the_config_names_it(
+    two_local: dict[str, Any],
+    tmp_path: Path,
+    entries: dict[str, RateLimits],
+    expected: dict[str, Any],
+) -> None:
+    """Fails if a remote host's assumed limits hold for it, or an entry has no effect."""
+    log = tmp_path / "rate.db"
+    models = applied(
+        ScriptedTransport(),
+        **two_local,
+        rate_throttle=True,
+        rate_db_path=log,
+        rate_limits=entries,
+    )
+    assert _shown(models, "local:box/a") == expected
+    models.complete(PROMPT, model="local:box/a")
+    logged = [] if expected["source"] == "none" else ["local:box/a"]
+    if log.exists():
+        assert [name for name, *_ in _reserved(log)] == logged
+    else:
+        assert logged == []
+
+
+def test_a_local_server_that_comes_up_late_has_its_limits(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Fails if a model that is loaded during a call has no limits, or not its own."""
+    served: dict[str, Any] = {}
+    monkeypatch.setattr(LLMs, "_http_get_json", lambda *a, **k: served or None)
+    box = LocalEndpoint(name="box", base_url="http://localhost:1", models={"a": "meta"})
+    models = applied(
+        ScriptedTransport(),
+        local_endpoints=[box],
+        availability_probe_ttl_sec=0.0,
+        rate_throttle=True,
+        rate_db_path=tmp_path / "rate.db",
+        rate_limits={"local:box": RateLimits(rpm=30)},
+    )
+    assert "local:box/a" not in models.model_info
+    served["data"] = [{"id": "a"}]
+    assert models.complete(PROMPT, model="local:box/a").host == "local:box"
+    limits = models.model_info["local:box/a"]["rate_limit"]
+    assert dict(limits) == _set("provider", rpm=30)
+
+
+def test_a_server_that_does_not_answer_takes_up_no_room(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Fails if a request that emmykit does not even try to send stays in the rate log."""
+    monkeypatch.setattr(LLMs, "_http_get_json", lambda *a, **k: None)
+    box = LocalEndpoint(name="box", base_url="http://localhost:1", models={"a": "meta"})
+    log = tmp_path / "rate.db"
+    models = applied(
+        ScriptedTransport(tokens=12),
+        local_endpoints=[box],
+        rate_throttle=True,
+        rate_db_path=log,
+        rate_limits={"local:box/a": RateLimits(rpm=30)},
+    )
+    done = models.complete(PROMPT, model="local:box/a", max_tokens=500)
+    assert _reserved(log) == [(done.model, 12, 500)]
+    assert done.host == "openai"
+
+
+def test_a_request_refused_after_the_wait_takes_up_no_room(
+    mirrored: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fails if strict mode's second check leaves the room of the refused request taken.
+
+    The mirror takes one request a minute, and is redirected while the second one waits.
+    """
+    clock = Clock(monkeypatch)
+    mirror = "mirror/claude-sonnet-5-6"
+    log = tmp_path / "rate.db"
+    models = applied(
+        ScriptedTransport(tokens=12),
+        **mirrored,
+        rate_throttle=True,
+        rate_db_path=log,
+        rate_limits={"mirror": RateLimits(rpm=1)},
+    )
+    models.complete(PROMPT, model=mirror, max_tokens=500)
+
+    def sleep(seconds: float) -> None:
+        clock.sleep(seconds)
+        monkeypatch.setenv("MIRROR_BASE_URL", "http://elsewhere:9/v1")
+
+    monkeypatch.setattr(time, "sleep", sleep)
+    with pytest.raises(NotClearedError, match="MIRROR_BASE_URL"):
+        models.complete(PROMPT, model=mirror, max_tokens=400)
+    assert clock.slept == [pytest.approx(60.0)]
+    assert _reserved(log) == [(mirror, 12, 500)]
+
+
+def test_a_request_that_is_given_up_before_it_is_sent_takes_up_no_room(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Fails if something raises between the wait and the request, and the room stays taken.
+
+    The only model is cooling after its first failure, so the second call warns that
+    it asks early, between the reservation and the request. A log filter raises there.
+    """
+
+    def fail(record: logging.LogRecord) -> bool:
+        if record.getMessage().startswith("No model is usable"):
+            raise RuntimeError("the log is full")
+        return True
+
+    log = tmp_path / "rate.db"
+    transport = ScriptedTransport(otherwise=TransientError("busy"), tokens=12)
+    models = applied(
+        transport,
+        candidate_models=[MINI],
+        retries_per_model=0,
+        rate_retry_max_wait=0.0,
+        rate_throttle=True,
+        rate_db_path=log,
+    )
+    with pytest.raises(FailoverError):
+        models.complete(PROMPT, model=MINI, max_tokens=500)
+    sent, logged = len(transport.requests), _reserved(log)
+    assert logged == [(MINI, 12, 0)] * sent
+    monkeypatch.setattr(logging.getLogger("emmykit.llm.failover"), "filters", [fail])
+    with pytest.raises(RuntimeError, match="the log is full"):
+        models.complete(PROMPT, model=MINI, max_tokens=500)
+    assert len(transport.requests) == sent
+    assert _reserved(log) == logged
+
+
+def test_a_request_that_may_have_been_sent_keeps_its_room(tmp_path: Path) -> None:
+    """Fails if an unexpected error from a transport is taken to mean nothing went out."""
+    log = tmp_path / "rate.db"
+    models = applied(
+        ScriptedTransport(ValueError("odd answer"), tokens=12),
+        rate_throttle=True,
+        rate_db_path=log,
+    )
+    with pytest.raises(ValueError, match="odd answer"):
+        models.complete(PROMPT, model=MINI, max_tokens=500)
+    assert _reserved(log) == [(MINI, 12, 500)]
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [None, {"x-ratelimit-limit-requests": 600}],
+    ids=["no mapping", "a number"],
+)
+def test_headers_that_cannot_be_read_do_not_lose_a_reply(
+    tmp_path: Path, headers: Any
+) -> None:
+    """Fails if a transport's odd headers cost a paid answer, or its token counts."""
+    log = tmp_path / "rate.db"
+    answer = Reply("In the gyre.", "stop", 12, 20, headers=headers)
+    models = applied(ScriptedTransport(answer), rate_throttle=True, rate_db_path=log)
+    assert models.complete(PROMPT, model=MINI).text == "In the gyre."
+    assert _reserved(log) == [(MINI, 12, 20)]
+
+
+@pytest.mark.parametrize(
+    "counts",
+    [("10", "200"), ("10", 200), (10, "200")],
+    ids=["both text", "tokens in", "tokens out"],
+)
+def test_token_counts_that_are_no_numbers_do_not_lose_a_reply(
+    counts: tuple[Any, Any],
+) -> None:
+    """Fails if a transport's odd counts cost a paid answer, or give it a price."""
+    models = applied(ScriptedTransport(Reply("In the gyre.", "stop", *counts)))
+    done = models.complete(PROMPT, model=MINI)
+    assert (done.text, done.cost) == ("In the gyre.", None)
+
+
+def test_a_cut_off_reply_without_a_text_is_returned(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Fails if a transport's ``None`` for an empty answer ends in an error."""
+    answer = Reply(None, "length", 12, 20)  # type: ignore[arg-type]
+    done = applied(ScriptedTransport(answer)).complete(PROMPT, model=MINI)
+    assert (done.finish_reason, done.tokens_out) == ("length", 20)
+    assert "so the text is empty" in caplog.text
+
+
+def test_headers_that_cannot_be_read_do_not_hide_a_refusal(tmp_path: Path) -> None:
+    """Fails if a refusal with odd headers ends the call, so that no other model is asked."""
+    refusal = RateLimitedError("slow down")
+    refusal.headers = None  # type: ignore[assignment]
+    models = applied(
+        ScriptedTransport(refusal, "from the next one"),
+        retries_per_model=0,
+        rate_throttle=True,
+        rate_db_path=tmp_path / "rate.db",
+    )
+    assert models.complete(PROMPT, model=MINI).text == "from the next one"
+
+
+def test_a_rate_log_that_raises_after_a_reply_does_not_lose_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Fails if any error of the bookkeeping, not only of the headers, costs the answer."""
+
+    def fail(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("unforeseen")
+
+    monkeypatch.setattr(RateLog, "finish", fail)
+    models = applied(
+        ScriptedTransport("In the gyre."),
+        rate_throttle=True,
+        rate_db_path=tmp_path / "rate.db",
+    )
+    assert models.complete(PROMPT, model=MINI).text == "In the gyre."
+
+
+@pytest.mark.parametrize("shorthand", ["setting", "variable"])
+def test_a_declared_server_is_a_known_name_although_local_models_are_off(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, shorthand: str
+) -> None:
+    """Fails if the vLLM shorthand is reported as a typing mistake, or nothing is."""
+    setting: dict[str, Any] = {"vllm_base_url": "http://vllm:1"}
+    if shorthand == "variable":
+        monkeypatch.setenv("VLLM_BASE_URL", "http://vllm:1")
+        setting = {}
+    applied(
+        ScriptedTransport(),
+        allow_local_models=False,
+        rate_limits=dict.fromkeys(
+            ["local:vllm", "local:vllm/m", "local:other"], RateLimits(rpm=30)
+        ),
+        **setting,
+    )
+    [warning] = [text for text in caplog.messages if "LLMConfig.rate_limits" in text]
+    assert "'local:other'" in warning
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "provider"),
+    [
+        (MINI, "openai/gpt-brand-new", "OpenAI"),
+        ("openai/gpt-brand-new", MINI, "OpenAI"),
+        ("anthropic/claude-new", "anthropic/claude-newer", "Anthropic"),
+    ],
+    ids=["a known one first", "a new one first", "a host that is not in use"],
+)
+def test_a_hosts_entry_holds_for_a_model_that_is_not_in_the_catalogue(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    first: str,
+    second: str,
+    provider: str,
+) -> None:
+    """Fails if a new model escapes its host's limit, or is counted apart from it."""
+    clock = Clock(monkeypatch)
+    log = tmp_path / "rate.db"
+    models = applied(
+        ScriptedTransport(tokens=12),
+        rate_throttle=True,
+        rate_db_path=log,
+        rate_limits={
+            "openai": RateLimits(rpm=1),
+            "anthropic": RateLimits(rpm=1),
+        },
+    )
+    models.complete(PROMPT, model=first, max_tokens=500)
+    models.complete(PROMPT, model=second, max_tokens=500)
+    assert clock.slept == [pytest.approx(60.0)]
+    rows = _query(log, "SELECT provider, name FROM requests")
+    assert rows == [(provider, first), (provider, second)]
+
+
+def test_a_new_model_with_its_own_entry_counts_for_its_host_too(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Fails if it is logged as a stranger's, so that the host's limit does not see it."""
+    clock = Clock(monkeypatch)
+    new = "openai/gpt-brand-new"
+    models = applied(
+        ScriptedTransport(),
+        rate_throttle=True,
+        rate_db_path=tmp_path / "rate.db",
+        rate_limits={"openai": RateLimits(rpm=1), new: RateLimits(rpm=30)},
+    )
+    models.complete(PROMPT, model=new)
+    models.complete(PROMPT, model=MINI)
+    assert clock.slept == [pytest.approx(60.0)]
+
+
+@pytest.mark.parametrize(
+    ("name", "entries"),
+    [
+        ("openai/gpt-brand-new", {}),
+        ("openai/gpt-brand-new", {"anthropic": RateLimits(rpm=1)}),
+        ("gpt-brand-new", {"openai": RateLimits(rpm=1)}),
+        ("nohost/model", {"nohost": RateLimits(rpm=1)}),
+    ],
+    ids=["no entry", "another host's", "no prefix", "a prefix that is no host"],
+)
+def test_other_models_outside_the_catalogue_are_not_limited(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    name: str,
+    entries: dict[str, RateLimits],
+) -> None:
+    """Fails if a model is limited or logged that no entry holds for."""
+    clock = Clock(monkeypatch)
+    log = tmp_path / "rate.db"
+    models = applied(
+        ScriptedTransport(), rate_throttle=True, rate_db_path=log, rate_limits=entries
+    )
+    models.complete(PROMPT, model=name)
+    models.complete(PROMPT, model=name)
+    assert clock.slept == []
+    assert not log.exists() or _reserved(log) == []
+
+
+def test_an_unknown_name_in_rate_limits_is_reported_once(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Fails if a typing mistake lifts a limit in silence, or a good name is reported.
+
+    ``anthropic`` is known but not in use. The server ``box`` does not answer, so
+    nobody knows what it serves; ``full`` does, and has no model ``b``.
+    """
+
+    def get_json(self: LLMs, url: str, *args: object, **kwargs: object) -> Any:
+        return {"data": [{"id": "a"}]} if "full" in url else None
+
+    monkeypatch.setattr(LLMs, "_http_get_json", get_json)
+    good = ["openai", "anthropic", MINI, HAIKU, "local:box", "local:box/a"]
+    good += ["local:full", "local:full/a"]
+    bad = ["opnai", "openai/gpt-5-mni", "box", "gpt-5-mini", "local:full/b"]
+    models = applied(
+        ScriptedTransport(),
+        local_endpoints=[
+            LocalEndpoint(name="box", base_url="http://box:1", models={}),
+            LocalEndpoint(name="full", base_url="http://full:1", models={}),
+        ],
+        rate_limits=dict.fromkeys(good + bad, RateLimits(rpm=30)),
+    )
+    models.refresh_selection()
+    models.complete(PROMPT, model=MINI)
+    told = [text for text in caplog.messages if "LLMConfig.rate_limits" in text]
+    assert len(told) == len(bad)
+    for name, warning in zip(bad, told, strict=True):
+        assert repr(name) in warning
+
+
+@pytest.mark.parametrize(
+    "wrong",
+    [
+        {"openai": {"rpm": 5}},
+        {MINI: 5},
+        [("openai", RateLimits(rpm=5))],
+        {None: RateLimits(rpm=5)},
+    ],
+    ids=["a dict", "a number", "no mapping", "a key that is no text"],
+)
+def test_an_entry_that_is_no_rate_limits_is_refused(wrong: Any, tmp_path: Path) -> None:
+    """Fails if it is found out only during a call, or puts out the config in force."""
+    log = tmp_path / "rate.db"
+    models = applied(
+        ScriptedTransport(), max_tokens=77, rate_throttle=True, rate_db_path=log
+    )
+    config = replace(models.get_config(), max_tokens=99, rate_limits=wrong)
+    with pytest.raises(TypeError, match=r"LLMConfig\.rate_limits"):
+        models.apply_config(config)
+    assert models.get_config().max_tokens == 77
+    models.refresh_selection()
+    assert models.get_config().max_tokens == 77
+    assert models.complete(PROMPT).model == MINI
+    with pytest.raises(ValueError, match=r"LLMConfig\.rate_limits"):
+        models.alternative_model(strategy="cheapest", rate_limits=wrong)
+
+
+@pytest.mark.parametrize("kind", ["a text file", "a folder"])
+def test_a_broken_rate_log_does_not_stop_a_call(tmp_path: Path, kind: str) -> None:
+    """Fails if the answer is lost, or changed, because the rate log cannot be used."""
+    log = tmp_path / "rate.db"
+    if kind == "a folder":
+        log.mkdir()
+    else:
+        log.write_text("This is no database.\n" * 100)
+    answer = Reply("In the gyre.", "stop", 1000, 500, headers=OPENAI_LIMITS)
+    models = applied(ScriptedTransport(answer), rate_throttle=True, rate_db_path=log)
+    done = models.complete(PROMPT, model=MINI)
+    assert (done.text, done.model, done.cost) == (
+        "In the gyre.",
+        MINI,
+        pytest.approx(0.00075),
+    )
+    assert [made.outcome for made in done.attempts] == ["ok"]
+    assert _shown(models, MINI) == ASSUMED
+
+
+def test_the_log_is_left_alone_if_throttling_is_off(tmp_path: Path) -> None:
+    """Fails if the setting only stops the waits, and what replies say is still kept."""
+    refused = RateLimitedError("slow down", headers=OPENAI_LIMITS)
+    answer = Reply("x", "stop", 12, 20, headers=OPENAI_LIMITS)
+    log = tmp_path / "rate.db"
+    models = applied(
+        ScriptedTransport(refused, answer), retries_per_model=0, rate_db_path=log
+    )
+    assert len(models.complete(PROMPT).attempts) == 2
+    models.describe_selection()
+    assert not log.exists()
+
+
+def test_what_was_learned_does_not_count_if_throttling_is_off(tmp_path: Path) -> None:
+    """Fails if the file is read although the setting says to leave it alone."""
+    log = tmp_path / "rate.db"
+    RateLog(log).finish(MINI, None, learned=RateLimits(rpm=600))
+    models = applied(ScriptedTransport(), rate_throttle=False, rate_db_path=log)
+    assert _shown(models, MINI) == ASSUMED
+    assert dict(models.model_info[MINI]["rate_limit"]) == ASSUMED
 
 
 # ---- with and without LiteLLM ----
@@ -1482,7 +2435,7 @@ def test_without_litellm_no_time_is_spent_on_remote_models(
         "local:box",
     ]
     assert naps == []
-    assert _throttled(log) == []
+    assert not log.exists()  # local requests are not logged either
 
 
 def test_without_litellm_the_request_that_was_asked_for_is_not_logged(
@@ -1576,11 +2529,162 @@ def test_counting_that_fails_shows_no_prompt(
 
 
 def test_the_result_types_are_in_the_package() -> None:
-    """Fails if a caller cannot name the result or the error without knowing where it is."""
+    """Fails if a caller has to know where a result, an error or a setting is defined."""
     import emmykit
     from emmykit.llm import failover
 
     assert emmykit.Completion is Completion
     assert emmykit.FailoverError is FailoverError
     assert emmykit.Attempt is failover.Attempt
-    assert {"Completion", "FailoverError", "Attempt"} <= set(emmykit.__all__)
+    assert emmykit.RateLimits is RateLimits
+    names = {"Completion", "FailoverError", "Attempt", "RateLimits"}
+    assert names <= set(emmykit.__all__)
+
+
+def _by_model(outcomes: dict[str, Outcome], otherwise: Outcome = "ok") -> Outcome:
+    """Script what comes of a request by the model that it asks."""
+    return lambda request: outcomes.get(request.model, otherwise)
+
+
+def _floored(log: Path, fake: ScriptedTransport, **tokens_per_second: int) -> LLMs:
+    """Apply a floor of 60 tokens a second to OpenAI's models, with replies measured.
+
+    Args:
+        log: Where to write the rate log.
+        fake: What to send with.
+        **tokens_per_second: ``luna`` or ``sol`` -> the speed of its one 2 s reply.
+
+    Returns:
+        The object.
+    """
+    names = {"luna": LUNA, "sol": SOL}
+    for model, rate in tokens_per_second.items():
+        RateLog(log).finish(names[model], None, tokens_out=2 * rate, seconds=2.0)
+    return applied(fake, rate_throttle=True, rate_db_path=log, speed_floor=60.0)
+
+
+def test_a_floor_lets_unmeasured_and_slower_models_stand_in(tmp_path: Path) -> None:
+    """Fails if the floor removes stand-ins: of unknown speed (mini) or below it (sol).
+
+    Only luna reaches the floor, so it is selected; mini is the cheaper of the others.
+    """
+    gone = ModelUnavailableError("gone")
+    fake = ScriptedTransport(otherwise=_by_model({LUNA: gone, MINI: gone, SOL: "Yes."}))
+    models = _floored(tmp_path / "rate.db", fake, luna=80, sol=50)
+    assert models.model == LUNA
+    done = models.complete(PROMPT, model=LUNA)
+    assert (done.text, done.model) == ("Yes.", SOL)
+    assert [made.model for made in done.attempts] == [LUNA, MINI, SOL]
+
+
+def test_stand_ins_that_reach_the_floor_are_asked_first(tmp_path: Path) -> None:
+    """Fails if the cheaper mini comes before sol, which reaches the floor.
+
+    It also fails if selection drops the floor once every model is left alone:
+    mini, the cheapest, would be selected then.
+    """
+    gone = ModelUnavailableError("gone")
+    fake = ScriptedTransport(otherwise=_by_model({LUNA: gone, SOL: gone, MINI: gone}))
+    models = _floored(tmp_path / "rate.db", fake, luna=80, sol=90)
+    with pytest.raises(FailoverError) as caught:
+        models.complete(PROMPT, model=LUNA)
+    assert [made.model for made in caught.value.attempts] == [LUNA, SOL, MINI]
+    models.refresh_selection()
+    assert models.model == LUNA
+    assert [mi.name for mi in models.list_candidates()] == [SOL, LUNA]
+
+
+def test_a_slower_local_model_has_the_last_place(
+    tmp_path: Path, two_local: dict[str, Any]
+) -> None:
+    """Fails if the floor keeps ``b`` from the place that is kept for a local model.
+
+    ``a`` reaches the floor but is left alone after the first call. Of the two
+    places of the second call, a remote model has one.
+    """
+    log = tmp_path / "rate.db"
+    RateLog(log).finish("local:box/a", None, tokens_out=160, seconds=2.0)
+    late = TransientError("late", timed_out=True)
+    gone = ModelUnavailableError("gone")
+    fake = ScriptedTransport(late, "ok", gone, "In the gyre.")
+    models = applied(
+        fake,
+        **two_local,
+        max_failover_candidates=2,
+        rate_throttle=True,
+        rate_db_path=log,
+        speed_floor=60.0,
+    )
+    models.complete(PROMPT, model="local:box/a")
+    done = models.complete(PROMPT, model=MINI)
+    assert [made.model for made in done.attempts] == [MINI, "local:box/b"]
+    assert done.text == "In the gyre."
+
+
+def test_a_slower_local_model_gets_the_place_kept_for_one(
+    tmp_path: Path, two_local: dict[str, Any]
+) -> None:
+    """Fails if the last resort leaves out ``b`` because ``a`` reaches the floor.
+
+    Every other model reaches it too, so ``b`` has no turn before the kept place.
+    """
+    log = tmp_path / "rate.db"
+    for name in ("local:box/a", MINI, HAIKU, SMALL):
+        RateLog(log).finish(name, None, tokens_out=160, seconds=2.0)
+    late = TransientError("late", timed_out=True)
+    gone = ModelUnavailableError("gone")
+    fake = ScriptedTransport(late, "ok", gone, gone, "In the gyre.")
+    models = applied(
+        fake,
+        **two_local,
+        max_failover_candidates=3,
+        rate_throttle=True,
+        rate_db_path=log,
+        speed_floor=60.0,
+    )
+    models.complete(PROMPT, model="local:box/a")
+    done = models.complete(PROMPT, model=MINI)
+    assert (done.model, len(done.attempts)) == ("local:box/b", 3)
+
+
+def test_a_strategy_that_fails_on_the_fast_models_still_ranks_the_others(
+    tmp_path: Path,
+) -> None:
+    """Fails if mini is not asked because the strategy cannot rank sol.
+
+    Sol is the only stand-in that reaches the floor.
+    """
+
+    def without_sol(cands: Sequence[ModelInfo], ctx: SelectionContext) -> ModelInfo:
+        return next(mi for mi in cands if mi.name != SOL)
+
+    log = tmp_path / "rate.db"
+    for name in (LUNA, SOL):
+        RateLog(log).finish(name, None, tokens_out=160, seconds=2.0)
+    fake = ScriptedTransport(
+        otherwise=_by_model({LUNA: ModelUnavailableError("gone")}, "Yes.")
+    )
+    models = applied(
+        fake,
+        strategies={"no_sol": without_sol},
+        selection_strategy="no_sol",
+        rate_throttle=True,
+        rate_db_path=log,
+        speed_floor=60.0,
+    )
+    done = models.complete(PROMPT, model=LUNA)
+    assert [made.model for made in done.attempts] == [LUNA, MINI]
+
+
+def test_an_error_that_skips_the_base_class_still_fails_over(tmp_path: Path) -> None:
+    """Fails if a caller's own error without ``sent`` ends the call."""
+
+    class Mine(RequestRejectedError):
+        def __init__(self) -> None:
+            """Set nothing, as a careless subclass does."""
+
+    fake = ScriptedTransport(otherwise=_by_model({MINI: Mine()}, "Yes."))
+    models = applied(fake, rate_throttle=True, rate_db_path=tmp_path / "rate.db")
+    done = models.complete(PROMPT)
+    assert (done.text, done.attempts[0].model) == ("Yes.", MINI)
+    assert done.model != MINI

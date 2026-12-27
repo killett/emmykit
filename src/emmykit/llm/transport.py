@@ -8,6 +8,7 @@ is the caller's business.
 
 from __future__ import annotations
 
+import itertools
 import json
 import logging
 import math
@@ -25,6 +26,7 @@ _log = logging.getLogger(__name__)
 CONNECT_TIMEOUT: Final = 10.0  # seconds; the answer may take longer
 MAX_MESSAGE: Final = 300  # characters of an error message
 _PIECE: Final = 20  # characters that show that a text repeats a prompt
+_MAX_PLACES: Final = 20  # places of one phrase that are looked at
 
 # What providers write in a refusal, in lower case.
 SPENT_QUOTA: Final = "exceeded your current quota"
@@ -107,22 +109,32 @@ class TransportError(RuntimeError):
     Attributes:
         kind: Short name of the kind of failure.
         headers: Headers of the refusal, under lower-case names; may be empty.
+        sent: Whether the request was sent. A transport that refuses before it
+            sends says ``False``, so that nothing stays counted against the
+            rate limits. An error whose class does not set it counts as sent.
     """
 
     kind: ClassVar[str]
     headers: Mapping[str, str]
+    sent: bool = True  # for a caller's subclass that does not call __init__
 
     def __init__(
-        self, message: str, *, headers: Mapping[str, str] | None = None
+        self,
+        message: str,
+        *,
+        headers: Mapping[str, str] | None = None,
+        sent: bool = True,
     ) -> None:
         """Describe a failure.
 
         Args:
             message: What went wrong, without keys, prompt or reply text.
             headers: Headers of the refusal.
+            sent: Whether the request was sent.
         """
         super().__init__(message)
         self.headers = {name.lower(): value for name, value in (headers or {}).items()}
+        self.sent = sent
 
 
 class RateLimitedError(TransportError):
@@ -140,6 +152,7 @@ class RateLimitedError(TransportError):
         *,
         headers: Mapping[str, str] | None = None,
         retry_after: float | None = None,
+        sent: bool = True,
     ) -> None:
         """Describe a rate limit.
 
@@ -147,8 +160,9 @@ class RateLimitedError(TransportError):
             message: What went wrong, without keys, prompt or reply text.
             headers: Headers of the refusal.
             retry_after: Seconds the provider asks to wait.
+            sent: Whether the request was sent.
         """
-        super().__init__(message, headers=headers)
+        super().__init__(message, headers=headers, sent=sent)
         self.retry_after = retry_after
 
 
@@ -187,6 +201,7 @@ class TransientError(TransportError):
         headers: Mapping[str, str] | None = None,
         connection: bool = False,
         timed_out: bool = False,
+        sent: bool | None = None,
     ) -> None:
         """Describe a temporary failure.
 
@@ -195,8 +210,11 @@ class TransientError(TransportError):
             headers: Headers of the refusal.
             connection: Whether the host was not reached at all.
             timed_out: Whether the request timed out.
+            sent: Whether the request was sent. ``None``, the default, means that
+                it was, unless the host was not reached.
         """
-        super().__init__(message, headers=headers)
+        sent = not connection if sent is None else sent
+        super().__init__(message, headers=headers, sent=sent)
         self.connection = connection
         self.timed_out = timed_out
 
@@ -214,7 +232,8 @@ class Transport(Protocol):
     it to ``request.host``. It sends the request to that host's own address with that
     host's own key, whatever a variable or a setting of its library says, and adds no
     other service's credential. If it cannot be sure of that, it sends nothing and
-    raises a :class:`TransportError`. ``LLMs`` relies on this: it checks what is known
+    raises a :class:`TransportError` with ``sent=False``, as for any failure before
+    it sends. ``LLMs`` relies on this: it checks what is known
     to be in LiteLLM's way, and not what another transport does.
     """
 
@@ -488,3 +507,63 @@ def repeats_prompt(text: str, messages: Iterable[Mapping[str, str]]) -> bool:
             elif any(piece in form for piece in pieces):
                 return True
     return False
+
+
+def account_words(words: str, messages: Iterable[Mapping[str, str]]) -> list[str]:
+    """Find what a refusal says about the account, leaving out a quoted prompt.
+
+    A phrase of :data:`ACCOUNT_WORDS` that the prompt holds does not count where
+    the refusal repeats the prompt around it. It still counts if it also stands
+    elsewhere in the refusal. To bound the work, only its first 20 places are
+    looked at.
+
+    Args:
+        words: What the refusal says, in lower case.
+        messages: The messages of the request.
+
+    Returns:
+        The phrases that count, in the order of :data:`ACCOUNT_WORDS`.
+    """
+    found = [phrase for phrase in ACCOUNT_WORDS if phrase in words]
+    if not found:
+        return found
+    # Lower case only: repeats_prompt() needs the line breaks to know their escapes.
+    prompt = [
+        {"content": str(message.get("content") or "").lower()} for message in messages
+    ]
+    reduced = [" ".join(message["content"].split()) for message in prompt]
+    # A response body escapes a quote's backslashes once more.
+    text = " ".join(words.replace("\\\\", "\\").split())
+    counted = []
+    for phrase in found:
+        places = itertools.islice(re.finditer(re.escape(phrase), text), _MAX_PLACES)
+        if not any(phrase in content for content in reduced) or not all(
+            _is_quoted(text, at.start(), len(phrase), prompt) for at in places
+        ):
+            counted.append(phrase)
+    return counted
+
+
+def _is_quoted(
+    text: str, at: int, length: int, messages: Iterable[Mapping[str, str]]
+) -> bool:
+    """Say whether one part of an error text stands in a repetition of the prompt.
+
+    :func:`repeats_prompt` reads only the start of a text, so it is given each
+    short stretch that holds the whole part.
+
+    Args:
+        text: The error text, with its white space reduced.
+        at: Where the part starts.
+        length: Its length.
+        messages: The messages of the request.
+
+    Returns:
+        Whether one of the stretches repeats the prompt.
+    """
+    width = max(_PIECE, length)
+    first = max(0, at + length - width)
+    return any(
+        repeats_prompt(text[start : start + width], messages)
+        for start in range(first, at + 1)
+    )
