@@ -26,6 +26,7 @@ from __future__ import annotations
 import argparse
 import importlib
 import json
+import math
 import os
 import platform
 import re
@@ -173,12 +174,14 @@ def choose_cases(
         if not refusing:
             return []
         cheapest = refusing[0]
+    # A provider that accepts any limit can answer with as much as the model gives.
+    longest = cheapest.max_output or cheapest.context or MAX_TOKENS
     cases = [
         Case("library", cheapest, None),
         Case("success", cheapest),
         Case("bad key", cheapest, {"api_key": BAD_KEY}, 0),
         Case("unknown model", cheapest, {"model": "no-such-model-live-check"}, 0),
-        Case("too many tokens", cheapest, {"max_tokens": 10**9}),
+        Case("too many tokens", cheapest, {"max_tokens": 10**9}, longest),
         Case("timeout", cheapest, {"timeout": 0.001}),
     ]
     if refusing:
@@ -265,7 +268,8 @@ def run_library(
     """Send the prompt through `LLMs`.
 
     There is no other model to fall back on, unless the case has one behind a
-    wrong key.
+    wrong key. Each model gets one request, as the cost that was shown says: a
+    failure that may pass is neither tried again nor waited for.
     """
     rows = [row for row in (case.row, case.behind) if row is not None]
     try:
@@ -274,6 +278,9 @@ def run_library(
             _config(
                 [row.host for row in rows],
                 candidate_models=[row.name for row in rows],
+                retries_per_model=0,
+                rate_retry_max_wait=0,
+                request_timeout=TIMEOUT_SECONDS,
             )
         )
         wrong = llms._hosts[case.row.host].env if case.behind is not None else ()
@@ -428,7 +435,9 @@ def main(
         make_llms: Makes the object whose models are tried.
 
     Returns:
-        0 if every provider with a key answered through `LLMs`, else 1.
+        0 if every request through `LLMs` was answered by the model that it was
+        meant for, those with a wrong key included, and the results were written;
+        else 1.
     """
     args = _parse(argv)
     names = ", ".join(f"{host.upper()}_API_KEY" for host in args.hosts)
@@ -461,11 +470,15 @@ def main(
         print(f"{host}: {len(mine)} requests, {models or 'none (no key set)'}")
     if any(case.behind for case in cases):
         print("Each provider's first model is also asked with a wrong key.")
-    print(f"This can cost ${most_it_can_cost(cases):.2f} at most.")
+    # Up to the next cent, and not one more for a trifle that a float is off by.
+    cents = math.ceil(round(most_it_can_cost(cases) * 100, 6))
+    print(f"This can cost ${cents / 100:.2f} at most.")
     if ask("Send these requests? [y/N] ").strip().lower() not in ("y", "yes"):
         print("Nothing was sent.")
         return 1
 
+    # What an earlier run sent is no reason to wait, or to pass a model over.
+    THROTTLE_DB.unlink(missing_ok=True)
     os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
     litellm = importlib.import_module("litellm")
     setattr(litellm, "suppress_debug_info", True)  # noqa: B010 - untyped module

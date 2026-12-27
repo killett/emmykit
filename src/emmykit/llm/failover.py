@@ -479,12 +479,13 @@ class _Run:
             What was tried, or why nothing was.
         """
         asked = {made.model for made in self.attempts}
-        cooling = {
-            model: max(rest.seconds for rest in rests)
-            for model, host in self._later.items()
-            if model not in asked and (rests := self._rests(model, host))
-        }
-        return _summary(self.attempts, cooling)
+        left_alone: dict[str, Rest] = {}  # by model or host, whichever rests longest
+        for model, host in self._later.items():
+            rests = self._rests(model, host)
+            if model not in asked and rests:
+                name, rest = max(rests, key=lambda named: named[1].seconds)
+                left_alone[name] = rest
+        return _summary(self.attempts, left_alone)
 
     def _all_but_one(
         self, candidates: Iterator[tuple[str, str]]
@@ -640,7 +641,7 @@ class _Run:
         if not isinstance(error, ContextTooLongError):
             self._struggling.add(host)
 
-    def _rests(self, model: str, host: str) -> list[Rest]:
+    def _rests(self, model: str, host: str) -> list[tuple[str, Rest]]:
         """Find what keeps a model from being asked now.
 
         Args:
@@ -648,17 +649,17 @@ class _Run:
             host: Its host.
 
         Returns:
-            Its own rest, its host's, and the time until its request can be made, as
-            far as they are in force.
+            Its host's rest, its own, and the time until its request can be made, as
+            far as they are in force, each with the name of who rests.
         """
         ready_at, reason = self._ready_at.get(model, (-math.inf, ""))
         left = ready_at - self._clock()
         found = (
-            self._cooldowns.model_rest(model),
-            self._cooldowns.host_rest(host),
-            Rest(left, _NOT_READY, reason) if left > 0 else None,
+            (host, self._cooldowns.host_rest(host)),
+            (model, self._cooldowns.model_rest(model)),
+            (model, Rest(left, _NOT_READY, reason) if left > 0 else None),
         )
-        return [rest for rest in found if rest is not None]
+        return [(name, rest) for name, rest in found if rest is not None]
 
     def _back_first(self) -> tuple[float, str] | None:
         """Find the model that is usable again first.
@@ -669,7 +670,7 @@ class _Run:
         """
         waits = []
         for model, host in self._later.items():
-            rests = self._rests(model, host)
+            rests = [rest for _, rest in self._rests(model, host)]
             if all(rest.kind in _PASSING for rest in rests):
                 waits.append(
                     (max((rest.seconds for rest in rests), default=0.0), model)
@@ -788,40 +789,53 @@ def _describe(attempt: Attempt) -> str:
     return f"{attempt.model}: {attempt.outcome}{detail}"
 
 
-def _summary(attempts: Sequence[Attempt], cooling: Mapping[str, float]) -> str:
+def _summary(attempts: Sequence[Attempt], left_alone: Mapping[str, Rest]) -> str:
     """Say why there is no answer.
 
     Args:
         attempts: The requests that were made.
-        cooling: Seconds left for each model that was passed over because it was
-            cooling down.
+        left_alone: The models that were not asked, or their hosts, and why.
 
     Returns:
         One entry for each model and kind of failure, with the last detail, and
-        how many models were cooling; or, if no request was made, the reason.
+        what was left alone; or, if no request was made, the reason.
     """
     if attempts:
         alike: dict[tuple[str, str], list[Attempt]] = {}
         for made in attempts:
             alike.setdefault((made.model, made.outcome), []).append(made)
-        parts = [
+        text = "No model answered: " + "; ".join(
             _describe(group[-1]) + (f", {len(group)} times" if len(group) > 1 else "")
             for group in alike.values()
-        ]
-        if cooling:
-            were = "was" if len(cooling) == 1 else "were"
-            parts.append(f"{len(cooling)} more {were} cooling down")
-        return "No model answered: " + "; ".join(parts)
-    if not cooling:
-        return "No model was tried, as there were no candidates"
-    model = min(cooling, key=cooling.__getitem__)  # the first if equal
-    left = cooling[model]
-    if math.isinf(left):
-        return (
-            f"No model was tried, as every candidate, such as {model}, "
-            "is out for this session"
         )
-    return (
-        "No model was tried, as every candidate is cooling down. "
-        f"The first to be usable again is {model}, in {math.ceil(left)} s"
-    )
+        if left_alone:
+            text += ". Left alone: "
+    elif left_alone:
+        text = "No model was tried, as every candidate is left alone: "
+    else:
+        return "No model was tried, as there were no candidates"
+    text += _describe_rests(left_alone)
+    if any(rest.kind != _NOT_READY for rest in left_alone.values()):
+        text += ". A new LLMs object starts afresh"
+    return text
+
+
+def _describe_rests(left_alone: Mapping[str, Rest]) -> str:
+    """Put into words who is left alone, for how long and why.
+
+    Args:
+        left_alone: The models or hosts.
+
+    Returns:
+        One entry for all that rest alike, the one that is back first first.
+    """
+    alike: dict[str, list[str]] = {}
+    for name, rest in sorted(left_alone.items(), key=lambda named: named[1].seconds):
+        period = (
+            "for the rest of this session"
+            if math.isinf(rest.seconds)
+            else f"for {math.ceil(rest.seconds)} s"
+        )
+        why = ": ".join(filter(None, (rest.kind, rest.detail)))
+        alike.setdefault(period + (f" ({why})" if why else ""), []).append(name)
+    return "; ".join(f"{', '.join(names)} {text}" for text, names in alike.items())

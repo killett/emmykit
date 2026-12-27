@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import itertools
 import json
@@ -10,9 +11,11 @@ import os
 import socket
 import sys
 import time
+import tomllib
 import types
 from collections.abc import Callable, Iterator
-from importlib.metadata import version
+from importlib.metadata import PackageNotFoundError, version
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -21,6 +24,7 @@ from emmykit.llm import litellm_transport
 from emmykit.llm.catalogue import CatalogueEntry, HostInfo
 from emmykit.llm.litellm_transport import (
     HOST_ADDRESS,
+    MINIMUM_LITELLM,
     LiteLLMTransport,
     can_pin,
     classify,
@@ -202,8 +206,9 @@ def test_nothing_listening(provider: str) -> None:
     error = refusal(server, provider)
     assert isinstance(error, TransientError)
     assert (error.connection, error.timed_out) == (True, False)
-    assert "HTTP" not in str(error)
+    assert str(error).startswith("could not connect: ")
     assert "Connection refused" in str(error)
+    assert str(error).endswith("Error)")  # the names of the classes
 
 
 @pytest.mark.usefixtures("litellm")
@@ -214,6 +219,7 @@ def test_no_answer_in_time(provider: str) -> None:
         error = refusal(server, provider, timeout=0.2)
     assert isinstance(error, TransientError)
     assert (error.connection, error.timed_out) == (False, True)
+    assert str(error).startswith("timed out after 0.2 s (")
     assert len(server.received) == 1
 
 
@@ -227,6 +233,7 @@ def test_no_connection_in_time(provider: str) -> None:
         with pytest.raises(TransientError) as caught:
             transport.send(make_request(provider, timeout=0.3))
     assert (caught.value.connection, caught.value.timed_out) == (True, True)
+    assert str(caught.value).startswith("could not connect in time (")
 
 
 @pytest.mark.usefixtures("litellm")
@@ -328,7 +335,7 @@ def test_an_answer_without_choices_is_rejected(provider: str) -> None:
 @pytest.mark.parametrize(
     ("status", "expected"),
     [
-        (402, RequestRejectedError),
+        (402, AccountError),
         (409, RequestRejectedError),
         (413, ContextTooLongError),
         (422, RequestRejectedError),
@@ -512,6 +519,7 @@ def test_the_providers_words_decide(
     ("status", "expected"),
     [
         (401, AccountError),
+        (402, AccountError),
         (403, ModelUnavailableError),
         (404, ModelUnavailableError),
         (418, RequestRejectedError),
@@ -542,6 +550,10 @@ def test_no_connection_is_found_in_the_chain(cause: Exception, timed_out: bool) 
     error = classify(linked(outer, Exception("between"), cause))
     assert isinstance(error, TransientError)
     assert (error.connection, error.timed_out) == (True, timed_out)
+    names = f"(Timeout, Exception, {type(cause).__name__})"
+    reason = f": {cause}" if isinstance(cause, OSError) else ""
+    in_time = " in time" if timed_out else ""
+    assert str(error) == f"could not connect{in_time}{reason} {names}"
 
 
 def test_the_chain_is_followed_for_ten_links() -> None:
@@ -584,6 +596,7 @@ def test_a_timeout_needs_one_of_the_http_library() -> None:
     real = classify(linked(Refused(500), late, TimeoutError("timed out")))
     assert isinstance(real, TransientError)
     assert (real.connection, real.timed_out) == (False, True)
+    assert str(real) == "timed out (Refused, ReadTimeout, TimeoutError)"
     # The status came, and only the text after it was late.
     answer = type("HTTPStatusError", (Exception,), {})()
     answer.response = types.SimpleNamespace(status_code=401, headers={})
@@ -1182,6 +1195,21 @@ def test_obstacles_are_named_unless_the_known_address_overrules_them(
     assert sorted(obstacles(make_host(host), environ)) == sorted(expected)
 
 
+@pytest.mark.parametrize("host", ["openai", "google"])
+def test_a_setting_that_nobody_knows_to_be_harmless_is_an_obstacle(
+    host: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fails if a setting that is added to the list alone is dropped in silence.
+
+    That is how it was for the hosts whose address is known, those that matter most.
+    """
+    found = ["litellm.api_base", "litellm.next_years_setting"]
+    monkeypatch.setattr(litellm_transport, "library_redirects", lambda: found)
+    environ = {"OPENAI_API_BASE": "http://x", "OPENAI_PROXY_BASE_URL": "http://x"}
+    named = obstacles(make_host(host), environ)
+    assert named == (found[1:] if host == "openai" else found)
+
+
 @pytest.mark.usefixtures("litellm")
 @pytest.mark.parametrize(
     ("provider", "name"),
@@ -1352,6 +1380,89 @@ def test_handles() -> None:
     assert transport.handles(make_host("xai"))
     assert transport.handles(None)
     assert not transport.handles(HostInfo(id="local:box", name="box", is_local=True))
+
+
+# ---- LiteLLM's own habits, and its version ----
+
+
+@pytest.mark.parametrize("fails", [True, False])
+def test_litellm_writes_nothing_to_the_programs_output(
+    fails: bool, litellm: Any, monkeypatch: pytest.MonkeyPatch, capfd: Any
+) -> None:
+    """Fails if its advice, such as "Give Feedback", mixes with what a program prints."""
+    monkeypatch.setattr(litellm, "suppress_debug_info", False)
+    answer = REFUSALS["error 500", "openai"] if fails else reply("openai")
+    with serve(answer) as server, contextlib.suppress(TransientError):
+        transport_to(server).send(make_request("openai"))
+    printed = capfd.readouterr()
+    assert (printed.out, printed.err) == ("", "")
+    assert litellm.suppress_debug_info is True
+
+
+@pytest.fixture
+def pretended(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[[str | None], Any]]:
+    """Let the installed LiteLLM have another version; the first request is still to come."""
+
+    def pretend(release: str | None) -> None:
+        def installed(name: str) -> str:
+            assert name == "litellm"
+            if release is None:
+                raise PackageNotFoundError(name)
+            return release
+
+        monkeypatch.setattr(litellm_transport, "version", installed)
+        litellm_transport._warn_if_too_old.cache_clear()
+
+    module = types.SimpleNamespace(completion=lambda **arguments: PONG)
+    monkeypatch.setitem(sys.modules, "litellm", module)  # type: ignore[arg-type]
+    pytest.importorskip("httpx")
+    yield pretend
+    litellm_transport._warn_if_too_old.cache_clear()
+
+
+PONG = types.SimpleNamespace(
+    choices=[types.SimpleNamespace(message=types.SimpleNamespace(content="pong"))]
+)
+
+
+@pytest.mark.parametrize("release", ["1.73.6", "1.111.99", "1.99.0rc1", "0.9"])
+def test_an_old_litellm_is_reported_once(
+    release: str, pretended: Callable[[str | None], Any], caplog: Any
+) -> None:
+    """Fails if a conda user never learns what is missing, or is told at each request."""
+    pretended(release)
+    for _ in range(3):
+        LiteLLMTransport().send(make_request("openai"))
+        LiteLLMTransport().send(make_request("mistral"))
+    [record] = caplog.records
+    assert record.levelno == logging.WARNING
+    text = record.getMessage()
+    for part in (release, MINIMUM_LITELLM, "connect", "max_tokens"):
+        assert part in text
+    assert "pip install 'emmykit[llm]'" in text
+
+
+@pytest.mark.parametrize("release", ["1.112.0", "1.114.2", "2.0", None, "unknown"])
+def test_a_litellm_that_is_new_enough_is_no_cause_for_a_warning(
+    release: str | None, pretended: Callable[[str | None], Any], caplog: Any
+) -> None:
+    """Fails if versions are compared as texts, or one that cannot be read is an error."""
+    pretended(release)
+    assert LiteLLMTransport().send(make_request("openai")).text == "pong"
+    assert caplog.records == []
+
+
+def test_the_lowest_version_is_that_of_the_extra() -> None:
+    """Fails if the number in the code and the one that pip reads drift apart."""
+    project = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text())
+    extras = project["project"]["optional-dependencies"]
+    pinned = [
+        requirement
+        for names in extras.values()
+        for requirement in names
+        if requirement.startswith("litellm")
+    ]
+    assert set(pinned) == {f"litellm>={MINIMUM_LITELLM}"}
 
 
 # ---- without LiteLLM, and counting ----

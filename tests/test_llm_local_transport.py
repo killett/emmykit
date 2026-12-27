@@ -263,6 +263,7 @@ def _llama_cpp(message: str, kind: str) -> dict[str, Any]:
         (400, {"message": "insufficient_quota"}, AccountError),
         (429, {"message": "You exceeded your current quota"}, AccountError),
         (401, {"error": "Unauthorized"}, AccountError),
+        (402, {"error": "Payment Required"}, AccountError),
         (403, b"Forbidden", AccountError),
         (404, {"message": "The model does not exist."}, ModelUnavailableError),
         (405, b"", RequestRejectedError),
@@ -346,7 +347,9 @@ def test_no_server_to_talk_to(scheme: str) -> None:
 
     assert isinstance(error, TransientError)
     assert (error.connection, error.timed_out) == (True, False)
+    assert str(error).startswith("could not connect: ")
     assert "refused" in str(error)
+    assert str(error).endswith(" (ConnectionRefusedError)")
 
 
 @pytest.mark.parametrize(("timeout", "limit"), [(5.0, 0.2), (0.2, 5.0)])
@@ -362,6 +365,7 @@ def test_no_connection_in_time(
 
     assert isinstance(error, TransientError)
     assert (error.connection, error.timed_out) == (True, True)
+    assert str(error) == "could not connect in time (TimeoutError)"
     assert elapsed < 1.5
 
 
@@ -399,6 +403,7 @@ def _assert_timed_out(url: str) -> None:
 
     assert isinstance(error, TransientError)
     assert (error.connection, error.timed_out) == (False, True)
+    assert str(error) == "timed out after 0.2 s (TimeoutError)"
     assert elapsed < 1.5
 
 
@@ -442,6 +447,7 @@ def test_a_connection_that_breaks(start: bytes) -> None:
 
     assert isinstance(error, TransientError)
     assert (error.connection, error.timed_out) == (False, False)
+    assert str(error).startswith("No usable answer")
 
 
 def test_an_answer_without_a_length_ends_with_the_connection() -> None:

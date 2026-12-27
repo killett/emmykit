@@ -39,6 +39,7 @@ from emmykit.llm.transport import (
     RequestRejectedError,
     TransientError,
     TransportError,
+    no_answer,
     repeats_prompt,
     reply_text,
     retry_delay,
@@ -251,7 +252,7 @@ class LocalTransport:
         except urlerror.HTTPError as error:
             raise _refusal(error, request) from None
         except (OSError, http.client.HTTPException) as error:
-            raise _broken(error, exchange.connected) from None
+            raise _broken(error, exchange.connected, request.timeout) from None
         except ValueError as error:
             raise RequestRejectedError(
                 f"The request could not be made ({type(error).__name__})"
@@ -387,7 +388,7 @@ def _refusal(error: urlerror.HTTPError, request: Request) -> TransportError:
         raw = ""  # the status says enough
     message = _message(status, raw, request)
 
-    if status == 401 or status == 403:
+    if status in (401, 402, 403):
         return AccountError(message, headers=headers)
     if status == 404:
         return ModelUnavailableError(message, headers=headers)
@@ -428,12 +429,13 @@ def _message(status: int, text: str, request: Request) -> str:
     return f"HTTP {status}: {text}"[:MAX_MESSAGE]
 
 
-def _broken(error: Exception, connected: bool) -> TransientError:
+def _broken(error: Exception, connected: bool, timeout: float) -> TransientError:
     """Say how an exchange without an answer failed.
 
     Args:
         error: What the library raised.
         connected: Whether the server was reached.
+        timeout: Seconds that the exchange had.
 
     Returns:
         The failure.
@@ -441,11 +443,9 @@ def _broken(error: Exception, connected: bool) -> TransientError:
     cause = error
     if isinstance(error, urlerror.URLError) and isinstance(error.reason, Exception):
         cause = error.reason
+    late = isinstance(cause, TimeoutError)
     # What the system says is safe to repeat; a line of the answer is not.
-    reason = f": {cause}" if isinstance(cause, OSError) else ""
-    message = f"No usable answer ({type(cause).__name__}){reason}"[:MAX_MESSAGE]
-    return TransientError(
-        message,
-        connection=not connected,
-        timed_out=isinstance(cause, TimeoutError),
+    message = no_answer(
+        [cause], connection=not connected, timed_out=late, timeout=timeout
     )
+    return TransientError(message, connection=not connected, timed_out=late)

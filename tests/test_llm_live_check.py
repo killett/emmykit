@@ -7,6 +7,7 @@ import json
 import os
 import re
 import sys
+import time
 import types
 from collections.abc import Callable
 from dataclasses import replace
@@ -244,7 +245,7 @@ def test_the_temperature_cases_differ_only_in_drop_params(
 
 
 def test_the_long_prompt_is_only_sent_when_asked_for(
-    sent: list[dict[str, Any]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    sent: list[dict[str, Any]],
 ) -> None:
     """Fails if the costly case runs by default, or fits the model's context.
 
@@ -254,8 +255,6 @@ def test_the_long_prompt_is_only_sent_when_asked_for(
     _run()
     assert max(len(r["messages"][-1]["content"].split()) for r in sent) == 1
     sent.clear()
-    # A file of its own, or the second run waits for the rate limits of the first.
-    monkeypatch.setattr(live, "THROTTLE_DB", tmp_path / "second.db")
     _run("y", "--long-prompt")
     long = [r for r in sent if len(r["messages"][-1]["content"].split()) > 200_000]
     assert sorted(r["model"] for r in long) == [
@@ -497,6 +496,69 @@ def test_a_wrong_key_case_without_an_answer_fails_and_keeps_its_attempts(
     assert case["outcome"] == "error"
     assert [a["model"] for a in case["attempts"]] == [MINI, HAIKU]
     assert f"FAILED  {MINI} with a wrong key" in capsys.readouterr().out
+
+
+class ServiceUnavailableError(Exception):
+    """A failure that may pass, shaped as LiteLLM's."""
+
+    status_code = 503
+
+
+def test_a_case_through_llms_is_one_request_with_the_scripts_time_limit(
+    sent: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fails if a provider in trouble is asked again, waited for, or given minutes.
+
+    The cost that the owner agrees to counts one request for each case.
+    """
+    monkeypatch.setattr(time, "sleep", lambda seconds: pytest.fail("it waited"))
+
+    def busy(**kwargs: Any) -> Any:
+        sent.append(kwargs)
+        raise ServiceUnavailableError("overloaded")
+
+    monkeypatch.setattr(sys.modules["litellm"], "completion", busy)
+    assert _run() == 1
+    through = [r for r in sent if len(r["messages"]) == 2]
+    # Three library cases, and two with a wrong key that ask two models each.
+    assert len(through) == 3 + 2 * 2
+    assert {r["timeout"].read for r in through} == {live.TIMEOUT_SECONDS}
+
+
+def test_a_second_run_does_not_wait_for_the_first(
+    sent: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fails if the requests of an earlier run hold this one up, or fail its cases."""
+    monkeypatch.setattr(time, "sleep", lambda seconds: pytest.fail("it waited"))
+    assert [_run() for _ in range(4)] == [0] * 4
+
+
+@pytest.mark.parametrize(
+    ("cost", "shown"),
+    [(0.0201, "$0.03"), (0.0249, "$0.03"), (0.0001, "$0.01"), (0.07, "$0.07")],
+)
+def test_the_cost_is_rounded_up(
+    cost: float,
+    shown: str,
+    sent: list[dict[str, Any]],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Fails if the owner agrees to less than the run can cost."""
+    monkeypatch.setattr(live, "most_it_can_cost", lambda cases: cost)
+    _run("n")
+    assert f"This can cost {shown} at most." in capsys.readouterr().out
+
+
+def test_a_reply_without_a_limit_is_priced_at_the_longest_one() -> None:
+    """Fails if the request for a billion tokens is priced as one for 1,024.
+
+    A provider that takes it can answer with as much as the model gives.
+    """
+    row = replace(sample_catalogue().entries[MINI], max_output=128_000)
+    [case] = [c for c in live.choose_cases([row]) if c.name == "too many tokens"]
+    # 102 tokens in at $0.25 per million, and 128,000 out at $1.
+    assert live.most_it_can_cost([case]) == pytest.approx(25.5e-6 + 0.128)
 
 
 def test_the_cost_of_a_wrong_key_case_is_that_of_the_model_behind() -> None:

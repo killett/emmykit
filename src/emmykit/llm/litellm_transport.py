@@ -19,15 +19,18 @@ also fetches a list of header names from GitHub, without any key or prompt, unle
 
 from __future__ import annotations
 
+import functools
+import logging
 import os
 import re
 import socket
 import sys
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import UTC, datetime
+from importlib.metadata import PackageNotFoundError, version
 from typing import Any, Final
 
-from emmykit.llm.catalogue import PROXY_SWITCH, HostInfo, redirect_variables
+from emmykit.llm.catalogue import HostInfo, redirect_variables
 from emmykit.llm.transport import (
     ACCOUNT_WORDS,
     CONNECT_TIMEOUT,
@@ -43,11 +46,17 @@ from emmykit.llm.transport import (
     RequestRejectedError,
     TransientError,
     TransportError,
+    no_answer,
     repeats_prompt,
     reply_text,
     retry_delay,
     whole_number,
 )
+
+_log = logging.getLogger(__name__)
+
+# The lowest version that all of this works with; pyproject.toml asks pip for it.
+MINIMUM_LITELLM: Final = "1.112.0"
 
 # Host id -> LiteLLM's name for the provider, where they differ.
 PROVIDER_PREFIX: Final[dict[str, str]] = {"google": "gemini"}
@@ -62,19 +71,10 @@ HOST_ADDRESS: Final[dict[str, str]] = {
 # The OpenAI library adds the headers named here to its requests.
 _HEADER_VARIABLE: Final = "OPENAI_CUSTOM_HEADERS"
 
-# What an explicit address and key do not overrule: the proxy, other models, and
-# headers that are added to the request.
-_STRONGER: Final = frozenset(
-    {
-        PROXY_SWITCH,
-        "litellm.use_litellm_proxy",
-        "litellm.model_fallbacks",
-        "litellm.model_alias_map",
-        "litellm.headers",
-        "litellm.proxy_auth",
-        _HEADER_VARIABLE,
-    }
-)
+# What an explicit address and key are known to overrule: the variables of
+# redirects() that end like this, and one setting of LiteLLM.
+_ADDRESS_ENDINGS: Final = ("BASE_URL", "API_BASE")
+_ADDRESS_SETTING: Final = "litellm.api_base"
 
 # LiteLLM 1.73.6 drops max_retries for these providers, and the OpenAI library
 # then makes two retries of its own, unless the argument is allowed by name. For
@@ -136,7 +136,7 @@ class LiteLLMTransport:
             ``False`` if :meth:`send` would raise ``ImportError``.
         """
         try:
-            import litellm  # noqa: F401 - only whether it can be
+            _import_litellm()
         except ImportError:
             return False
         return True
@@ -156,12 +156,13 @@ class LiteLLMTransport:
         """
         handled = sys.exc_info()[1]
         try:
-            import litellm
+            litellm = _import_litellm()
         except ImportError as error:
             raise ImportError(
                 "LiteLLM is needed to send to remote models: "
                 f"pip install 'emmykit[llm]' ({error})"
             ) from error
+        _warn_if_too_old()
         arguments = request_arguments(request)
         if request.pin_address:
             arguments.update(self._pinned(request.host))
@@ -181,8 +182,7 @@ class LiteLLMTransport:
             The number of tokens, or ``None`` if LiteLLM cannot say.
         """
         try:
-            import litellm
-
+            litellm = _import_litellm()
             arguments = request_arguments(request)
             count = litellm.token_counter(
                 model=arguments["model"], messages=arguments["messages"]
@@ -227,6 +227,53 @@ class LiteLLMTransport:
         if host.id in self._addresses:
             pinned["api_base"] = self._addresses[host.id]
         return pinned
+
+
+def _import_litellm() -> Any:
+    """Import LiteLLM, and keep it from writing advice to the program's output.
+
+    Returns:
+        The module.
+
+    Raises:
+        ImportError: It is not installed.
+    """
+    import litellm
+
+    litellm.suppress_debug_info = True
+    return litellm
+
+
+@functools.cache  # so once per process
+def _warn_if_too_old() -> None:
+    """Warn if the LiteLLM that is installed is older than what the extra asks for."""
+    try:
+        installed = version("litellm")
+    except PackageNotFoundError:
+        return
+    release = _release(installed)
+    if release and release < _release(MINIMUM_LITELLM):
+        _log.warning(
+            "LiteLLM %s is older than %s: a request to a host that does not let us "
+            "connect can take as long as one that is answered slowly, except to "
+            "OpenAI, and newer OpenAI models can refuse a request for its "
+            "max_tokens. pip install 'emmykit[llm]' brings a newer one",
+            installed,
+            MINIMUM_LITELLM,
+        )
+
+
+def _release(text: str) -> tuple[int, ...]:
+    """Read a version.
+
+    Args:
+        text: The version, such as ``"1.112.0rc1"``.
+
+    Returns:
+        Its first three numbers; empty if it does not begin with one.
+    """
+    found = re.match(r"\d+(?:\.\d+){0,2}", text)
+    return tuple(int(part) for part in found[0].split(".")) if found else ()
 
 
 def request_arguments(request: Request) -> dict[str, Any]:
@@ -321,7 +368,7 @@ def can_pin(
 
     Returns:
         ``True`` if nothing redirects the host or adds headers, or if its address is
-        known and nothing that is stronger than an address and a key is set.
+        known and nothing is set but what an address and a key overrule.
     """
     return not obstacles(host, environ, addresses)
 
@@ -332,6 +379,9 @@ def obstacles(
     addresses: Mapping[str, str] = HOST_ADDRESS,
 ) -> list[str]:
     """List what keeps requests from a host's own address and key alone.
+
+    For a host whose address is known, what an address and a key overrule is left out.
+    A setting that nothing here knows to be overruled is an obstacle.
 
     Args:
         host: The host.
@@ -348,9 +398,13 @@ def obstacles(
     # Not a redirect of the address, so redirects() does not list it.
     if environ.get(_HEADER_VARIABLE, "").strip():
         found.append(_HEADER_VARIABLE)
-    if host.id in addresses:
-        return [name for name in found if name in _STRONGER]
-    return found
+    if host.id not in addresses:
+        return found
+    return [
+        name
+        for name in found
+        if name != _ADDRESS_SETTING and not name.endswith(_ADDRESS_ENDINGS)
+    ]
 
 
 def classify(
@@ -387,18 +441,23 @@ def classify(
     # A text that comes with a guess can quote the reply.
     answer = _answer_text(links)
     if status is None:
-        text = _outline(links)
+        text = no_answer(links)
     else:
         text = _message(error, answered, answer, request)
 
     late = any(_is_named(link, "TimeoutException") for link in links)
     if any(_is_no_connection(link) for link in links):
+        text = no_answer(links, connection=True, timed_out=late)
         return TransientError(text, headers=headers, connection=True, timed_out=late)
-    if status == 408 or (late and answered is None):
+    if late and answered is None:
+        limit = None if request is None else request.timeout
+        text = no_answer(links, timed_out=True, timeout=limit)
+        return TransientError(text, headers=headers, timed_out=True)
+    if status == 408:
         return TransientError(text, headers=headers, timed_out=True)
     if any(_is_named(link, *_BROKEN) for link in links):
         return TransientError(text, headers=headers)
-    if status == 401:
+    if status in (401, 402):
         return AccountError(text, headers=headers)
     if status in (403, 404):
         return ModelUnavailableError(text, headers=headers)
@@ -422,7 +481,7 @@ def classify(
     # A 500 that no server sent is LiteLLM's own: it could not read the answer.
     if status is not None and 500 <= status < 600 and (answered or status != 500):
         return TransientError(text, headers=headers)
-    return RequestRejectedError(_outline(links), headers=headers)
+    return RequestRejectedError(no_answer(links), headers=headers)
 
 
 def _chain(error: BaseException, handled: BaseException | None) -> list[BaseException]:
@@ -651,22 +710,6 @@ def _reply_headers(response: Any) -> dict[str, str]:
         if name.startswith(prefix)
     }
     return own or named
-
-
-def _outline(links: Sequence[BaseException]) -> str:
-    """Describe a failure that no server explained, without quoting any answer.
-
-    Args:
-        links: The chain of exceptions.
-
-    Returns:
-        The names of the exceptions, and what the system said if it was the cause;
-        at most 300 characters.
-    """
-    names = ", ".join(dict.fromkeys(type(link).__name__ for link in links))
-    root = links[-1]
-    reason = f": {root}" if isinstance(root, OSError) else ""
-    return f"No usable answer ({names}){reason}"[:MAX_MESSAGE]
 
 
 def _message(

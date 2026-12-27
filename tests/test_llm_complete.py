@@ -667,7 +667,9 @@ def test_the_error_says_which_model_is_usable_first(naps: list[float]) -> None:
     models = applied(ScriptedTransport(no, late, no), rate_retry_max_wait=29)
     with pytest.raises(FailoverError):
         models.complete(PROMPT)
-    with pytest.raises(FailoverError, match=f"usable again is {LUNA}, in "):
+    with pytest.raises(
+        FailoverError, match=f"left alone: {LUNA} for .*too slow.*{MINI}"
+    ):
         models.complete(PROMPT)
 
 
@@ -743,7 +745,7 @@ def test_a_passed_over_model_without_a_stand_in_is_told_once(
     models = applied(fake)
     with pytest.raises(FailoverError):
         models.complete(PROMPT)
-    with pytest.raises(FailoverError, match="is out for this session"):
+    with pytest.raises(FailoverError, match="for the rest of this session"):
         models.complete(PROMPT)
     assert len(fake.requests) == 3
     assert _passed_over(caplog) == []
@@ -1392,8 +1394,36 @@ def test_without_litellm_another_local_model_stands_in(
         "openai",
     ]
     assert {(made.outcome, made.detail) for made in remote} == {
-        ("library missing", "LiteLLM is not installed")
+        ("library missing", "LiteLLM is needed to send to remote models")
     }
+
+
+def test_a_library_that_another_transport_misses_is_named(
+    two_local: dict[str, Any],
+) -> None:
+    """Fails if a caller's own transport is told that LiteLLM is not installed.
+
+    The text of the error can be long, or on several lines.
+    """
+    missing = ImportError("No module named\n 'groq'" + "x" * 400)
+
+    def answer(request: Request) -> Outcome:
+        local = request.host is not None and request.host.is_local
+        return RequestRejectedError("no") if local else missing
+
+    with pytest.raises(FailoverError) as caught:
+        applied(ScriptedTransport(otherwise=answer), **two_local).complete(
+            PROMPT, model="local:box/a"
+        )
+    details = {
+        made.detail
+        for made in caught.value.attempts
+        if made.outcome == "library missing"
+    }
+    [detail] = details
+    assert detail.startswith("No module named 'groq'x")
+    assert len(detail) == 300
+    assert "LiteLLM" not in str(caught.value)
 
 
 def test_without_litellm_no_time_is_spent_on_remote_models(
@@ -1452,7 +1482,7 @@ def test_without_litellm_the_error_lists_every_attempt(
     assert {"local:box/a", "local:box/b"} < set(asked)
     assert len(asked) == 5
     assert naps == []
-    assert "LiteLLM is not installed" in str(caught.value)
+    assert "library missing (LiteLLM is needed" in str(caught.value)
 
 
 # ---- counting ----

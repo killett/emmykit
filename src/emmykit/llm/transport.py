@@ -426,6 +426,38 @@ def whole_number(value: Any) -> int | None:
     return None
 
 
+def no_answer(
+    links: Iterable[BaseException],
+    *,
+    connection: bool = False,
+    timed_out: bool = False,
+    timeout: float | None = None,
+) -> str:
+    """Word a failure that no server explained, without quoting any answer.
+
+    Args:
+        links: The exception and its causes, the root last.
+        connection: Whether the host was not reached at all.
+        timed_out: Whether the request timed out.
+        timeout: Seconds that the answer had, if known.
+
+    Returns:
+        What happened, then what the system said if it was the cause, and the names
+        of the exceptions last; at most 300 characters.
+    """
+    chain = list(links)
+    if connection:
+        what = "could not connect in time" if timed_out else "could not connect"
+    elif timed_out:
+        what = "timed out" if timeout is None else f"timed out after {timeout:g} s"
+    else:
+        what = "No usable answer"
+    root = chain[-1]
+    reason = f": {root}" if isinstance(root, OSError) and not timed_out else ""
+    names = ", ".join(dict.fromkeys(type(link).__name__ for link in chain))
+    return f"{what}{reason} ({names})"[:MAX_MESSAGE]
+
+
 def repeats_prompt(text: str, messages: Iterable[Mapping[str, str]]) -> bool:
     """Say whether an error text repeats some of the prompt.
 

@@ -1100,12 +1100,12 @@ class LLMs:
             self._assert_sendable(name)  # again, as the throttle can have waited for a minute
             try:
                 return transport.send(request)
-            except ImportError:
+            except ImportError as error:
                 if name == requested:
                     raise
                 # The caller did not ask for this one, and a local model may still answer. Nothing was sent, so it
                 # takes no place among the models that are asked.
-                raise _LibraryMissingError("LiteLLM is not installed", connection=True, timed_out=True) from None
+                raise _LibraryMissingError(" ".join(str(error).split()), connection=True, timed_out=True) from None
 
         # A refusal and a prompt that does not fit are found before each request too. But the engine passes
         # over a model that is cooling down, and what the caller is told must not depend on that.

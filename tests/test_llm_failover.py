@@ -1364,7 +1364,7 @@ def test_the_second_phase_waits_for_a_model_that_was_not_free(
         return 0.0
 
     if answer is None:
-        with pytest.raises(FailoverError):
+        with pytest.raises(FailoverError, match="two/c for 61 s"):
             world.run(A, C, prepare=prepare)
     else:
         assert world.run(A, C, prepare=prepare)[1].text == answer
@@ -1496,28 +1496,26 @@ def test_the_error_lists_every_model_and_why() -> None:
     ]
 
 
-def test_the_error_counts_the_models_that_were_cooling() -> None:
+def test_the_error_says_what_was_left_alone_and_why() -> None:
     """Fails if the user cannot tell why, say, the local model was not asked."""
     world = World({"one/a": [TransientError("down", connection=True)]})
-    world.cooldowns.cool_model("two/c", 20.0)
+    world.cooldowns.cool_model("two/c", 20.0, "rate limited", "slow down")
 
     with pytest.raises(FailoverError) as caught:
         world.run(A, C, B, C, A, retries=0, max_wait=SHORT)
 
-    # ``one/b`` is one of them: its host was found unreachable during this run.
+    # ``one/b`` was not asked, as its host was found unreachable during this run.
     assert str(caught.value) == (
-        "No model answered: one/a: temporary failure (down); 2 more were cooling down"
+        "No model answered: one/a: temporary failure (down). "
+        "Left alone: two/c for 18 s (rate limited: slow down); "
+        "one for 30 s (temporary failure: down). A new LLMs object starts afresh"
     )
 
 
-def test_a_model_that_was_asked_after_all_is_not_counted_as_cooling() -> None:
+def test_a_model_that_was_asked_after_all_was_not_left_alone() -> None:
     """Fails if a model that was offered twice is reported both ways."""
-    world = World(
-        {
-            "one/a": [RequestRejectedError("no")],
-            "one/b": [RequestRejectedError("no")],
-        }
-    )
+    no = RequestRejectedError("no")
+    world = World({"one/a": [no], "one/b": [no]})
     world.cooldowns.cool_model("one/b", TOOK)
     world.cooldowns.cool_model("two/c", 20.0)
 
@@ -1526,7 +1524,21 @@ def test_a_model_that_was_asked_after_all_is_not_counted_as_cooling() -> None:
 
     assert str(caught.value) == (
         "No model answered: one/a: request rejected (no); "
-        "one/b: request rejected (no); 1 more was cooling down"
+        "one/b: request rejected (no). "
+        "Left alone: two/c for 16 s. A new LLMs object starts afresh"
+    )
+
+
+def test_a_model_that_was_not_free_is_not_blamed_on_an_earlier_failure() -> None:
+    """Fails if the caller is sent looking for a fault, or to a new object, in vain."""
+    world = World({"one/a": [RequestRejectedError("no")]})
+
+    with pytest.raises(FailoverError) as caught:
+        world.run(A, C, max_wait=SHORT, prepare=_not_ready(world, c=world.now + 47.0))
+
+    assert str(caught.value) == (
+        "No model answered: one/a: request rejected (no). "
+        "Left alone: two/c for 45 s (not ready: no room)"
     )
 
 
@@ -1544,38 +1556,36 @@ def test_a_long_detail_is_cut(caplog: pytest.LogCaptureFixture) -> None:
     assert caplog.messages == [described]
 
 
-def test_the_error_says_which_cooling_model_is_usable_first() -> None:
-    """Fails if a host's cooldown is overlooked, or if the time is rounded down."""
+def test_the_error_says_why_each_model_and_host_rests() -> None:
+    """Fails if a caller with a wrong key learns only that everything is resting.
+
+    The one that is back first comes first. A host is named once for all its models,
+    unless a model rests for longer than its host. The time is rounded up.
+    """
     world = World({})
-    world.cooldowns.cool_model("one/a", 10.0)
-    world.cooldowns.cool_host("one", 600.0)
-    world.cooldowns.cool_model("two/c", 44.2)
-    world.cooldowns.cool_model("two/d", math.inf)
+    world.cooldowns.cool_model("one/a", 10.0, "temporary failure", "503")
+    world.cooldowns.cool_host("one", 600.0, "account refused", "HTTP 401: bad key")
+    world.cooldowns.cool_model("two/c", 44.2, "request rejected")
+    world.cooldowns.cool_model("two/d", math.inf, "model unavailable", "gone")
 
     with pytest.raises(FailoverError) as caught:
-        world.run(A, C, ("two/d", "two"))
+        world.run(A, B, C, ("two/d", "two"))
 
     assert str(caught.value) == (
-        "No model was tried, as every candidate is cooling down. "
-        "The first to be usable again is two/c, in 45 s"
+        "No model was tried, as every candidate is left alone: "
+        "two/c for 45 s (request rejected); "
+        "one for 600 s (account refused: HTTP 401: bad key); "
+        "two/d for the rest of this session (model unavailable: gone). "
+        "A new LLMs object starts afresh"
     )
     assert caught.value.attempts == ()
     assert world.asked == []
 
 
-def test_the_best_of_several_that_are_usable_at_once_is_named() -> None:
-    """Fails if the models of one cooling host are compared by name, not rank."""
-    world = World({})
-    world.cooldowns.cool_host("one", 600.0)
-
-    with pytest.raises(FailoverError, match="usable again is one/b, in 600 s"):
-        world.run(B, A)
-
-
-def test_the_error_says_when_every_model_is_out_for_the_session() -> None:
-    """Fails if the user is told to wait for ``inf`` seconds."""
-    gone = ModelUnavailableError("gone")
-    world = World({"one/a": [gone], "one/b": [gone]})
+def test_models_that_rest_alike_share_an_entry() -> None:
+    """Fails if a firewall that refused forty models makes a message of forty parts."""
+    refused = ModelUnavailableError("blocked")
+    world = World({"one/a": [refused], "one/b": [refused]})
     with pytest.raises(FailoverError):
         world.run(B, A)
 
@@ -1583,7 +1593,9 @@ def test_the_error_says_when_every_model_is_out_for_the_session() -> None:
         world.run(B, A)
 
     assert str(caught.value) == (
-        "No model was tried, as every candidate, such as one/b, is out for this session"
+        "No model was tried, as every candidate is left alone: one/b, one/a "
+        "for the rest of this session (model unavailable: blocked). "
+        "A new LLMs object starts afresh"
     )
 
 
