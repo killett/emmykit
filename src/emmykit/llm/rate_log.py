@@ -31,6 +31,7 @@ MIN_SPEED_TOKENS = 50  # a shorter reply says little about speed
 
 _WINDOW = 60.0  # seconds
 _DAY = 86_400.0  # seconds
+_MOST = 2**63 - 1  # the largest whole number that SQLite holds
 _KEPT = _DAY  # requests older than this are deleted
 # The longest waits for a lock, in seconds: before a request, and for everything else.
 _SEND_WAIT = 5.0
@@ -117,7 +118,7 @@ class RateLog:
         """Log a request if the limits have room for it in the last 60 seconds.
 
         The reply is expected to be no longer than the model's longest recent one.
-        With assumed limits, models that have learned their own are not counted.
+        With assumed limits, other models that have learned their own are not counted.
         A request that is too large for any window is let through once the window is empty.
 
         Args:
@@ -173,7 +174,8 @@ class RateLog:
 
         SQLite gives the ids of deleted rows out again, so a row is corrected only
         if it is the model's. The caller must settle a reservation only once.
-        Negative figures count as not given.
+        A figure that is not a finite number of 0 or more that SQLite can hold, or
+        a count that is not a whole number, counts as not given.
 
         Args:
             model: The model's canonical name.
@@ -184,11 +186,16 @@ class RateLog:
             learned: The limits the response stated; a field of 0 changes nothing.
         """
         tokens_in, tokens_out = _count(tokens_in), _count(tokens_out)
-        if seconds is not None and not 0.0 <= seconds < math.inf:
+        if not isinstance(seconds, (int, float)) or not 0.0 <= seconds < math.inf:
             seconds = None
         corrected = row is not None and (tokens_in, tokens_out) != (None, None)
         timed = seconds is not None and tokens_out is not None
-        stated = learned is not None and learned != RateLimits()
+        figures = (
+            (0,) * 4
+            if learned is None
+            else tuple(_count(figure) or 0 for figure in astuple(learned))
+        )
+        stated = any(figures)
         if not (corrected or timed or stated):
             return
         try:
@@ -215,7 +222,7 @@ class RateLog:
                         "ORDER BY ts DESC, rowid DESC LIMIT ?)",
                         (model, model, RECENT_CALLS),
                     )
-                if learned is not None and stated:
+                if stated:
                     conn.execute(
                         "INSERT INTO limits(model, rpm, tpm_in, tpm_out, tpm_sum, ts) "
                         "VALUES (?,?,?,?,?,?) ON CONFLICT(model) DO UPDATE SET "
@@ -224,7 +231,7 @@ class RateLog:
                         "tpm_out=COALESCE(NULLIF(excluded.tpm_out, 0), tpm_out), "
                         "tpm_sum=COALESCE(NULLIF(excluded.tpm_sum, 0), tpm_sum), "
                         "ts=excluded.ts",
-                        (model, *astuple(learned), now),
+                        (model, *figures, now),
                     )
         except Exception as error:  # noqa: BLE001 - fail open
             logging.debug(  # noqa: LOG015 - as in llm/__init__
@@ -321,8 +328,11 @@ class RateLog:
             # After a reply, do not risk a second wait on a file that is in use.
             if new or wait >= _SEND_WAIT:
                 # It fails at once if programs make the file together; any mode works.
+                # Without waiting: the statements that follow wait if they must.
+                conn.execute("PRAGMA busy_timeout=0")
                 with suppress(Exception):
                     conn.execute("PRAGMA journal_mode=WAL;")
+                conn.execute(f"PRAGMA busy_timeout={int(wait * 1000)}")
             for statement in _SCHEMA:
                 conn.execute(statement)
             if not _has_name_column(conn):
@@ -402,8 +412,14 @@ class RateLog:
                 where += " AND name=?"
                 params += (model,)
             if applied.source == "assumed":
-                # Models with limits of their own do not use up the assumed ones.
-                where += " AND (name IS NULL OR name NOT IN (SELECT model FROM limits))"
+                # Other models with limits of their own do not use up the assumed ones.
+                # The asking model counts: its requests may have waited since before
+                # it learned any.
+                where += (
+                    " AND (name IS NULL OR name=? "
+                    "OR name NOT IN (SELECT model FROM limits))"
+                )
+                params += (model,)
             rows: list[tuple[float, int, int]] = conn.execute(
                 f"SELECT ts, tokens_in, tokens_out FROM requests WHERE {where} ORDER BY ts",
                 params,
@@ -455,8 +471,10 @@ class RateLog:
 
 
 def _count(value: int | None) -> int | None:
-    """Return a count of 0 or more as it is, and None for anything else."""
-    return value if value is not None and value >= 0 else None
+    """Return a whole number of 0 or more that SQLite can hold, and None for anything else."""
+    if not isinstance(value, int) or isinstance(value, bool):
+        return None
+    return value if 0 <= value <= _MOST else None
 
 
 def _has_name_column(conn: sqlite3.Connection) -> bool:

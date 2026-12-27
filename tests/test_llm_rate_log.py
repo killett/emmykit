@@ -673,3 +673,121 @@ def test_a_log_that_cannot_be_read_does_not_hold_up_a_reply(tmp_path: Path) -> N
             assert time.monotonic() - began < 1.8
     finally:
         holder.close()
+
+
+def test_a_model_still_counts_its_own_requests_once_it_has_learned_limits(
+    tmp_path: Path, now: list[float]
+) -> None:
+    """Fails if requests that waited under assumed limits are all let through at once.
+
+    Five rows fill the assumed 5 a minute; the first reply then teaches a limit.
+    """
+    log = _exact(tmp_path / "rate.db")
+    five = AppliedLimits(RateLimits(rpm=5), "assumed", "provider")
+    for _ in range(5):
+        log.reserve("OpenAI", "openai/a", five, 1, 1)
+    log.finish("openai/a", None, learned=RateLimits(rpm=3))
+
+    assert log.reserve("OpenAI", "openai/a", five, 1, 1) == Grant(60.0, None)
+
+
+def test_opening_a_file_in_use_waits_for_it_only_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fails if setting the journal mode waits, and then the write waits again."""
+    path = tmp_path / "rate.db"
+    log = _exact(path)
+    log.reserve("OpenAI", "openai/a", LIMITS, 1, 1)
+    _query(path, "PRAGMA journal_mode=DELETE")
+    reader = sqlite3.connect(path, isolation_level=None)
+    reader.execute("BEGIN")
+    reader.execute("SELECT * FROM requests").fetchall()
+    monkeypatch.setattr(rate_log, "_SEND_WAIT", 1.0)  # 5 s, shortened for the test
+    try:
+        began = time.monotonic()
+        assert log.reserve("OpenAI", "openai/a", LIMITS, 1, 1) == Grant()
+        assert time.monotonic() - began < 1.6
+    finally:
+        reader.close()
+
+
+def test_the_wait_for_a_lock_is_restored_after_the_journal_mode(
+    tmp_path: Path,
+) -> None:
+    """Fails if the tables are then made without waiting for other programs."""
+    conn = _exact(tmp_path / "rate.db")._open(5.0)
+    with closing(conn):
+        assert conn.execute("PRAGMA busy_timeout").fetchone() == (5000,)
+
+
+def test_a_reply_corrects_the_prompt_and_replaces_learned_token_limits(
+    tmp_path: Path, now: list[float]
+) -> None:
+    """Fails if tokens_in is not written, or a learned token limit is never updated."""
+    path = tmp_path / "rate.db"
+    log = _exact(path)
+    grant = log.reserve("OpenAI", "openai/a", OUT, 7, 800)
+    log.finish("openai/a", None, learned=RateLimits(tpm_in=10, tpm_out=20))
+
+    log.finish(
+        "openai/a",
+        grant.row,
+        tokens_in=9,
+        tokens_out=100,
+        seconds=1.0,
+        learned=RateLimits(tpm_in=30, tpm_out=40),
+    )
+
+    assert _query(path, "SELECT tokens_in, tokens_out FROM requests") == [(9, 100)]
+    assert _query(path, "SELECT tokens_in, tokens_out FROM calls") == [(9, 100)]
+    assert log.learned() == {"openai/a": RateLimits(tpm_in=30, tpm_out=40)}
+
+
+@pytest.mark.parametrize("seconds", [float("inf"), float("nan"), "2"])
+def test_a_time_that_is_no_time_stores_no_call(
+    tmp_path: Path, now: list[float], seconds: Any
+) -> None:
+    """Fails if it raises, is stored, or takes the reply's count down with it."""
+    path = tmp_path / "rate.db"
+    log = _exact(path)
+    grant = log.reserve("OpenAI", "openai/a", OUT, 7, 800)
+
+    log.finish("openai/a", grant.row, tokens_out=100, seconds=seconds)
+
+    assert _query(path, "SELECT tokens_out FROM requests") == [(100,)]
+    assert _query(path, "SELECT COUNT(*) FROM calls") == [(0,)]
+
+
+@pytest.mark.parametrize("figure", ["5", 5.5, True, 2**63])
+def test_a_figure_that_is_no_count_is_taken_as_not_given(
+    tmp_path: Path, now: list[float], figure: Any
+) -> None:
+    """Fails if it raises, is stored, or makes SQLite refuse the other figures."""
+    path = tmp_path / "rate.db"
+    log = _exact(path)
+    grant = log.reserve("OpenAI", "openai/a", OUT, 7, 800)
+
+    log.finish("openai/a", grant.row, tokens_in=figure, tokens_out=100)
+    log.finish("openai/a", None, tokens_out=figure, seconds=1.0)
+
+    assert _query(path, "SELECT tokens_in, tokens_out FROM requests") == [(7, 100)]
+    assert _query(path, "SELECT COUNT(*) FROM calls") == [(0,)]
+
+
+def test_a_learned_limit_too_large_to_store_does_not_lose_the_rest(
+    tmp_path: Path, now: list[float]
+) -> None:
+    """Fails if one figure of 2**63 makes SQLite refuse the whole settlement."""
+    path = tmp_path / "rate.db"
+    log = _exact(path)
+    grant = log.reserve("OpenAI", "openai/a", OUT, 7, 800)
+
+    log.finish(
+        "openai/a",
+        grant.row,
+        tokens_out=100,
+        learned=RateLimits(rpm=2**63, tpm_sum=2**63 - 1),
+    )
+
+    assert _query(path, "SELECT tokens_out FROM requests") == [(100,)]
+    assert log.learned() == {"openai/a": RateLimits(tpm_sum=2**63 - 1)}
