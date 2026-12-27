@@ -37,6 +37,15 @@ merged on 2026-12-26 (pull request #3) and released as 0.9.0.
   "account refused" each time. The other requests were answered or refused as in
   the first run. Not seen: a real rate limit, an outage, a local server. The
   results are in the untracked `llm_live_stage3.json`; the same care applies.
+- **Live check of stage 4 (owner, 2026-12-27):** the finished code of the branch,
+  on the owner's own machine, with a key for each of OpenAI, Anthropic and
+  Mistral and LiteLLM 1.114.2. For each of the five models the limits were learned
+  from the first reply: requests a minute for all, tokens in and out apart for
+  Anthropic, and their sum for OpenAI and Mistral. Each time the rate log then
+  held the tokens that the reply used. A speed was measured for the cheapest model
+  of each provider. All other requests, those with a wrong key included, ended as
+  in the run of stage 3. Not seen: a real rate limit, an outage, a local server.
+  The results are in the untracked `llm_live_stage4.json`; the same care applies.
 - Inputs: `src/emmykit/llm/`; `old_conversation/` (untracked, the owner's
   material — read, do not commit or edit without being asked).
 - Plan for stage 3 (transport and client), approved by the owner on
@@ -48,9 +57,9 @@ merged on 2026-12-26 (pull request #3) and released as 0.9.0.
   `docs/superpowers/plans/2026-12-26-llm-limiter.md`. The owner approved it
   on 2026-12-26. Its working notes are in the git-ignored
   `.superpowers/sdd/2026-12-26-llm-limiter/progress.md`.
-- Tasks 0 to 6 of that plan are done.
-- **Next action:** Task 7 of the stage 4 plan, the owner's live run of
-  `scripts/llm_live_check.py`.
+- All 8 tasks of that plan are done.
+- **Next action:** with the owner's go-ahead, push `llm-limiter` and open its pull
+  request; after the merge, release 0.10.0 as `RELEASING.md` says.
 
 ## Deferred items
 
