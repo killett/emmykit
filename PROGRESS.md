@@ -48,7 +48,9 @@ merged on 2026-12-26 (pull request #3) and released as 0.9.0.
   `docs/superpowers/plans/2026-12-26-llm-limiter.md`. The owner approved it
   on 2026-12-26. Its working notes are in the git-ignored
   `.superpowers/sdd/2026-12-26-llm-limiter/progress.md`.
-- **Next action:** Task 6 of the stage 4 plan.
+- Tasks 0 to 6 of that plan are done.
+- **Next action:** Task 7 of the stage 4 plan, the owner's live run of
+  `scripts/llm_live_check.py`.
 
 ## Deferred items
 
@@ -294,6 +296,25 @@ Gaps, none of them urgent:
   no test filters.
 - Small test gap: the check of `max_input` when a catalogue file is read is
   untested.
+
+Deferred by the limiter plan (stage 4) and its reviews:
+
+- Anthropic's models of one class share a limit, and the headers do not say so.
+  emmykit counts each model's requests alone, so together they can go over it
+  and be refused.
+- A speed includes the time to the first token, which is not measured.
+- A refusal that LiteLLM's transport makes itself, before it sends ("nothing was
+  sent"), looks like a provider's, so the prompt's tokens stay counted for a
+  minute. It would need a mark on the error.
+- Learned limits never expire; the time stored with them is not read.
+- Short replies take up places among a model's 20 recent calls, so a model used
+  mostly for short ones may have a speed from few calls, or none.
+- A quoted prompt is told from the provider's own words by 20 characters that
+  they share. So a refusal for the account is classed otherwise if the prompt
+  holds the provider's wording, and a prompt with literal double backslashes
+  next to "credit balance", quoted as it is, still rests the host.
+- In `rate_log.py`, `RateLog._open()`, the condition
+  `new or wait >= _SEND_WAIT` is no longer needed and is not tested.
 
 ## Cross-cutting decisions
 

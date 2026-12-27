@@ -10,37 +10,55 @@ All notable changes to `emmykit` are documented here. Format follows
 
 - `LLMs` learns the rate limits of each OpenAI, Anthropic and Mistral model from
   the headers of its responses, refusals included, and keeps to them. All
-  programs that share the rate log use what one of them learned. Until then the
-  assumed limits hold as before, for all of a host's models together.
-- `LLMConfig.rate_limits` sets your own limits instead, for a model or for all
-  models of a host: `{"openai": RateLimits(rpm=500, tpm_sum=200_000)}`. A
-  host's entry also holds for a model that is not in the catalogue, if its name
-  starts with the host's id. It can also limit a local server. `RateLimits` is new in the package.
+  programs that share the rate log use what one of them learned.
+- `LLMConfig.rate_limits` sets your own limits, for a model or for all models of
+  a host, instead of the learned and assumed ones:
+  `{"openai": RateLimits(rpm=500, tpm_sum=200_000)}`. A field that you leave out
+  is not limited. A host's entry also holds for a model that is not in the
+  catalogue, if its name starts with the host's id. A local server is limited
+  only if it is named. `RateLimits` is new in the package.
 - `describe_selection()` shows the `rate_limit` of each model that was
   considered. There and in `model_info`, it now has `tpm_sum` (tokens in and out
   together) and `source`: `config`, `learned`, `assumed` or `none`.
-- The speed of a model is the one observed on this computer, in output tokens per
-  second of the whole request. `model_info`, `ModelInfo` and
+- The speed of a model is now measured: output tokens per second of the whole
+  request, the wait for the first token included, as the median of its recent
+  replies of 50 tokens or more. `model_info`, `ModelInfo` and
   `describe_selection()` hold it, with `speed_source` (`observed` or `none`)
-  beside it, and the strategy `fastest`, `speed_floor` and `weight_speed` now
-  work with it. Only models that were used have one.
+  beside it, and the strategy `fastest`, `speed_floor` and `weight_speed` work
+  with it. Only models that were used on this computer have a speed, so
+  `fastest` prefers one of those.
 - `python -m emmykit.llm show` has a column `tokens/s`.
 
 ### Changed
 
-- A request counts against the rate limits with the tokens that it used, once
-  that is known, and no longer with `max_tokens`. One that was never sent does
-  not count, and one that was refused counts only with its prompt. So short
+For programs that already used `rate_throttle`:
+
+- The limits of 50 requests, 30,000 tokens in and 8,000 out a minute now hold
+  only until a model's own are learned, so a program may wait less, or longer if
+  its account allows less. A learned limit counts the requests of its model
+  only. Models with nothing learned yet still share the assumed limits of their
+  host.
+- A request counts with the tokens that it used, once that is known, and no
+  longer with `max_tokens`. Until then its reply counts with `max_tokens`, or
+  with the model's longest recent reply if that is shorter. A request that was
+  never sent does not count, one that timed out keeps what was counted for it,
+  and one that failed in another way counts with its prompt only. So short
   replies and retries wait much less.
 - The warning that announces a wait says whether the limits are set in
   `LLMConfig.rate_limits`, learned or assumed. So does `FailoverError`, if a
   model was passed over because of them.
-- The rate log gains a `name` column that holds the model of each request, and
-  requests older than a day are deleted from it. A file of 0.9.0 keeps working,
-  and programs with either version can use it at the same time.
+- The rate log gains two tables, and a `name` column that holds the model of
+  each request. Requests older than a day are deleted from it. A file of 0.9.0
+  keeps working, and programs with either version can use it at the same time.
+- Requests to a local server are not counted in the rate log, unless
+  `rate_limits` names it. Only the time and the tokens of its replies are kept.
+- With `rate_throttle=False` the rate log is left alone: nothing is learned and
+  no speed is known.
 - `LLMConfig.rate_db_path` takes its default when a config is made, not when
-  emmykit is imported. Requests to a local server are not counted there, unless
-  `rate_limits` names it; only the time and the tokens of its replies are kept.
+  emmykit is imported.
+
+### Fixed
+
 - A refusal that quotes a prompt about, say, a "credit balance" is no longer
   taken for a problem with the account, which rested the host for ten minutes.
 

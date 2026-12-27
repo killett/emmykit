@@ -110,6 +110,22 @@ A program that starts without the internet uses its local models only, and
 complete() stays with them when the internet is back. Call
 refresh_selection() to choose among all models again.
 
+Rate limits:
+
+With rate_throttle on, the default, a request counts against the limits for a
+minute. When it is sent, it counts with the tokens of its prompt and, for the
+reply, with max_tokens, or with the model's longest recent reply if that is
+shorter (of its last 20 replies of the last 30 days). Once it is answered, it
+counts with the tokens that it used. One that never reached the provider does
+not count, one that timed out keeps what was counted for it, and one that
+failed in another way counts with its prompt only.
+
+A limit that was learned from a model's responses, refusals included, counts
+that model's requests only, and all your programs that share the rate log
+(rate_db_path) use it. The assumed limits are for the models of a remote host
+for which nothing is learned yet, all together. The settings rate_throttle and
+rate_limits are described below.
+
 Speed:
 
 A reply's speed is its tokens over the seconds of the whole request, the wait
@@ -135,6 +151,9 @@ What happens depends on the kind of failure, which each attempt states:
     library missing    LiteLLM, which this stand-in needs, is not installed: next
                        model; left alone 30 s
     request rejected   any other failure: next model; left alone 60 s
+
+A refusal can quote your prompt. Words about the account that are only in such
+a quote, such as "credit balance", do not count as "account refused".
 
 A host that could not be reached is left alone for as long as the model. After
 any failure but a prompt that is too long, the models of other hosts are asked
