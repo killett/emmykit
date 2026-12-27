@@ -602,3 +602,21 @@ def test_a_quoted_prompt_is_not_about_the_account(
         error = _failure(_request(server.url, prompt=prompt))
 
     assert type(error) is expected
+
+
+@pytest.mark.parametrize(
+    "prompt",
+    [
+        "Define:\ncredit balance\nThanks a lot.",
+        "Please explain these terms:\n- credit balance\n- debit",
+    ],
+)
+def test_a_quoted_prompt_of_several_lines_is_not_about_the_account(
+    prompt: str,
+) -> None:
+    """Fails if a quote that the body writes with \\n is not seen as one."""
+    body = {"message": f"Invalid input: {prompt}"}
+    with serve(Answer(status=400, body=body)) as server:
+        error = _failure(_request(server.url, prompt=prompt))
+
+    assert type(error) is RequestRejectedError

@@ -1561,3 +1561,28 @@ def test_a_phrase_that_the_prompt_only_begins_stays() -> None:
     request = _asking("What is an incorrect API key problem?")
     error = classify(Refused(400, "Incorrect API key provided."), request)
     assert type(error) is AccountError
+
+
+TERMS = "Define:\ncredit balance\nThanks a lot."
+LISTED = "Please explain these terms:\n- credit balance\n- debit"
+
+
+@pytest.mark.parametrize("prompt", [TERMS, LISTED])
+@pytest.mark.parametrize("escape", [json.dumps, repr])
+def test_a_quoted_prompt_of_several_lines_is_not_about_the_account(
+    prompt: str, escape: Callable[[str], str]
+) -> None:
+    """Fails if a quote that writes its line breaks as \\n is not seen as one."""
+    refused = Refused(400, f"Invalid input: {escape(prompt)}")
+    assert type(classify(refused, _asking(prompt))) is RequestRejectedError
+
+
+@pytest.mark.parametrize(
+    ("times", "expected"), [(20, RequestRejectedError), (21, AccountError)]
+)
+def test_only_so_many_quoted_places_are_looked_at(
+    times: int, expected: type[TransportError]
+) -> None:
+    """Fails if the work on a long quote has no bound, or the bound is off by one."""
+    words = " ".join([QUOTED] * times)
+    assert type(classify(Refused(400, words), _asking(CREDIT_PROMPT))) is expected
