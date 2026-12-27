@@ -297,12 +297,14 @@ def test_a_provider_that_rejects_every_request(world: World, tmp_path: Path) -> 
     ],
     ids=["403", "sign-in page"],
 )
+@pytest.mark.parametrize("places", [6, 3, 2])
 def test_a_firewall_in_front_of_every_provider(
-    world: World, tmp_path: Path, error: TransportError
+    world: World, tmp_path: Path, error: TransportError, places: int
 ) -> None:
     """Fails if the local model has to wait until every remote one has been refused.
 
-    It has no skill of its own, so it ranks last.
+    It has no skill of its own, so it ranks last. The last place is kept for it, even
+    if there are no more places than providers.
     """
     world.box_is_up = True
     skills = {f"{host}/m{n}": {"general": 0.9} for host in HOSTS for n in range(8)}
@@ -316,9 +318,76 @@ def test_a_firewall_in_front_of_every_provider(
         answer,
         local_endpoints=[BOX],
         rate_throttle=False,
+        max_failover_candidates=places,
         selection_strategy="general_skill_then_price",
         model_scores=skills,
     )
     assert loop(models, OPENAI, 100) == {"local:box": 100}
-    # Each provider is asked at most once in a call.
-    assert len(transport.requests) <= 100 * (len(HOSTS) + 1)
+    # Each provider is asked at most once in a call, and only a few models in all.
+    assert len(transport.requests) <= 100 * min(len(HOSTS) + 1, places)
+
+
+# ---- a local server that comes up late ----
+
+
+@pytest.mark.parametrize("strict", [True, False])
+def test_a_local_server_that_comes_up_an_hour_later(
+    world: World, tmp_path: Path, strict: bool
+) -> None:
+    """Fails if a program that began without its local server cannot fall back on it.
+
+    An hour of work, then the server comes up, and then the internet is lost.
+    """
+    lost = [False]
+
+    def answer(request: Request) -> Outcome:
+        if request.host is not None and request.host.is_local:
+            return world.after(5.0)
+        if lost[0]:
+            return world.after(
+                0.1, TransientError("could not connect", connection=True)
+            )
+        return world.after(5.0)
+
+    models, _ = applied(
+        tmp_path, answer, local_endpoints=[BOX], only_cleared_models=strict
+    )
+    assert loop(models, OPENAI, 20) == {"openai": 20}
+    world.now += 3600.0
+    world.box_is_up = True
+    lost[0] = True
+    assert loop(models, OPENAI, 20) == {"local:box": 20}
+    lost[0] = False
+    world.now += 60.0
+    assert loop(models, OPENAI, 20) == {"openai": 20}
+
+
+def test_a_late_local_server_answers_while_every_provider_rests(
+    world: World, tmp_path: Path
+) -> None:
+    """Fails if a call waits for a provider, or gives up, before it looks for the server.
+
+    Each provider asked for a pause of five minutes. The first look is a minute old.
+    """
+    busy = RateLimitedError("HTTP 429: slow down", retry_after=300.0)
+
+    def answer(request: Request) -> Outcome:
+        local = request.host is not None and request.host.is_local
+        return world.after(1.0, "ok" if local else busy)
+
+    names = [f"{host}/m0" for host in HOSTS]
+    models, transport = applied(
+        tmp_path, answer, local_endpoints=[BOX], rate_throttle=False
+    )
+    for name in names:
+        models._cooldowns.cool_model(name, 30.0, "rate limited", "slow down")
+    for host in HOSTS:
+        models._cooldowns.cool_host(host, 300.0, "rate limited", "slow down")
+    world.now += 61.0
+    world.box_is_up = True
+
+    done = models.complete("hi", model=OPENAI)
+
+    assert done.model == LOCAL
+    assert transport.models == [LOCAL]
+    assert done.seconds == 1.0

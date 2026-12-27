@@ -55,6 +55,21 @@ class LocalEndpoint:
         return f"local:{self.name}"
 
 
+def _without_secrets(url: str) -> str:
+    """Return an address as it may be shown.
+
+    Args:
+        url: The address of a server.
+
+    Returns:
+        The address without user, password, query and fragment, any of which can hold
+        a secret.
+    """
+    scheme, separator, rest = url.rpartition("://")
+    rest = rest.rpartition("@")[2]  # first, as a password can hold any character
+    return f"{scheme}{separator}{rest.partition('?')[0].partition('#')[0]}"
+
+
 def http_get_json(
     url: str, timeout: float, headers: Mapping[str, str] | None = None
 ) -> Any | None:
@@ -82,7 +97,8 @@ def http_get_json(
             return json.loads(resp.read().decode(DEFAULT_ENCODING))
     except (OSError, HTTPException, ValueError, RecursionError) as error:
         # The type only: an error message can quote a header, and so the key.
-        _log.debug("http_get_json failed for %s: %s", url, type(error).__name__)
+        shown = _without_secrets(url)
+        _log.debug("http_get_json failed for %s: %s", shown, type(error).__name__)
         return None
 
 

@@ -43,7 +43,14 @@ from emmykit.llm import scores as scores_module
 from emmykit.llm.failover import FailoverError, NotReadyError
 from emmykit.llm.litellm_transport import LiteLLMTransport
 from emmykit.llm.scores_data import MetricId, ScoresData
-from emmykit.llm.transport import AccountError, ContextTooLongError, Reply, Request, RequestRejectedError
+from emmykit.llm.transport import (
+    AccountError,
+    ContextTooLongError,
+    Reply,
+    Request,
+    RequestRejectedError,
+    TransientError,
+)
 from tests._llm_fakes import ScriptedTransport
 from tests._llm_samples import FETCHED, sample_catalogue, sample_rule, sample_scores
 from tests._llm_server import reply, serve
@@ -268,6 +275,7 @@ def test_alternative_model_scores_with_its_own_overrides() -> None:
 
 
 LLAMACPP = LocalEndpoint(name="llamacpp", base_url="http://localhost:8080", models={"llama-local": "meta"})
+LOCAL = "local:llamacpp/llama-local"
 
 
 def _serving(*model_ids: str, asked: list[str] | None = None) -> Callable[..., Any]:
@@ -298,6 +306,213 @@ def test_refresh_after_reconnecting_no_longer_forces_local_models(monkeypatch: p
     models.refresh_selection()
 
     assert models.get_config().only_local_models is False
+
+
+# --- a local server that does not answer when a config is applied --------------
+
+PRIVATE = LocalEndpoint(name="private", base_url="https://bob:hunter2@box.example:8443/v1?key=hunter3",
+                        models={"m": "meta"}, api_key="hunter4")
+
+
+def _silent_servers(caplog: pytest.LogCaptureFixture) -> list[str]:
+    """Return the warnings that a local server does not answer."""
+    return [r.getMessage() for r in caplog.records
+            if r.levelno == logging.WARNING and "does not answer" in r.getMessage()]
+
+
+def test_each_declared_server_that_does_not_answer_is_named(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Fails if the owner learns of a dead fallback only when it is needed, or a password is logged."""
+    caplog.set_level(logging.DEBUG)
+    models = _llms()  # every connection is refused
+    answering = replace(LLAMACPP, name="up", base_url="http://up:1")
+    get_json = models._http_get_json
+    monkeypatch.setattr(models, "_http_get_json", lambda url, *args: _serving("llama-local")(url)
+                        if url.startswith("http://up") else get_json(url, *args))
+    models.apply_config(LLMConfig(**LENIENT, local_endpoints=[PRIVATE, answering, LLAMACPP]))
+
+    first, second = _silent_servers(caplog)
+    assert "private" in first and "https://box.example:8443/v1" in first
+    assert "llamacpp" in second and "http://localhost:8080" in second
+    for secret in ("hunter2", "hunter3", "hunter4", "bob"):
+        assert secret not in caplog.text
+
+    caplog.clear()
+    models.alternative_model(strategy="cheapest")
+    assert _silent_servers(caplog) == []  # nothing was applied
+
+
+def test_a_server_whose_models_are_refused_has_answered(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Fails if a server is called dead because the policy clears none of its models."""
+    models = _llms()
+    monkeypatch.setattr(models, "_http_get_json", _serving("undeclared"))
+    models.apply_config(LLMConfig(**STRICT, local_endpoints=[LLAMACPP]))
+    assert "local:llamacpp/undeclared" not in models.model_info
+    assert _silent_servers(caplog) == []
+
+
+@pytest.fixture
+def late(monkeypatch: pytest.MonkeyPatch) -> Callable[..., tuple[LLMs, ScriptedTransport]]:
+    """Make an `LLMs` whose local server comes up after `apply_config()`, while OpenAI cannot be reached.
+
+    The returned function takes what the server lists, settings, and what comes of a request to it.
+    """
+    now = [1000.0]
+    monkeypatch.setattr(time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(time, "sleep", lambda seconds: now.__setitem__(0, now[0] + seconds))
+
+    def make(*served: str, outcome: Any = "from the box", asked: list[str] | None = None,
+             **config: Any) -> tuple[LLMs, ScriptedTransport]:
+        def answer(request: Request) -> Any:
+            if request.host is not None and request.host.is_local:
+                return outcome
+            return TransientError("could not connect", connection=True)
+
+        fake = ScriptedTransport(otherwise=answer)
+        models = _llms(fake)
+        monkeypatch.setattr(models, "_http_get_json", lambda *args: None)
+        models.apply_config(LLMConfig(**{**LENIENT, "rate_throttle": False, "local_endpoints": [LLAMACPP], **config}))
+        monkeypatch.setattr(models, "_http_get_json", _serving(*served, asked=asked))
+        now[0] += 61.0
+        return models, fake
+
+    return make
+
+
+def test_a_late_server_becomes_part_of_the_loaded_models(late: Callable[..., Any]) -> None:
+    """Fails if what it serves is used for one call only, or changes what was selected."""
+    models, fake = late("llama-local")
+    chosen = models.model
+    done = models.complete("hi")
+    assert (done.text, done.model) == ("from the box", LOCAL)
+    assert done.cost == 0.0
+    assert models.model_info[LOCAL]["lab"] == "meta"
+    assert LOCAL in models.get_config().candidate_models
+    assert models.model == chosen
+    assert models.complete("hi", model="llama-local").model == LOCAL  # its bare id is known now
+
+
+def test_what_a_late_server_serves_is_asked_best_first(late: Callable[..., Any]) -> None:
+    """Fails if it is asked in the order of its list, or the skills that the config sets are lost."""
+    models, fake = late("a", "b", "c", outcome=ContextTooLongError("too long"),
+                        selection_strategy="code_skill_then_price",
+                        model_scores={"b": 0.9, "local:llamacpp/c": 0.5})
+    with pytest.raises(FailoverError):
+        models.complete("hi")
+    local = [name for name in fake.models if name.startswith("local:")]
+    assert local == ["local:llamacpp/b", "local:llamacpp/c", "local:llamacpp/a"]
+
+
+@pytest.mark.parametrize(("served", "answered"), [("llama-local", True), ("undeclared", False)])
+def test_strict_mode_judges_a_late_server_as_at_loading(
+    late: Callable[..., Any], served: str, answered: bool
+) -> None:
+    """Fails if a model that the policy does not clear is loaded or asked because it was found during a call."""
+    models, fake = late(served, only_cleared_models=True)
+    if answered:
+        assert models.complete("hi").model == LOCAL
+    else:
+        with pytest.raises(FailoverError):
+            models.complete("hi")
+        assert not any(name.startswith("local:") for name in [*fake.models, *models.model_info])
+
+
+def test_the_policy_file_is_not_read_again_for_a_late_server(late: Callable[..., Any], tmp_path: Path) -> None:
+    """Fails if a change of the file takes effect in the middle of a call."""
+    policy = _policy_file(tmp_path, "")
+    models, _ = late("llama-local", only_cleared_models=True, policy_path=policy)
+    policy.write_text("not toml")
+    assert models.complete("hi").model == LOCAL
+
+
+def test_a_conflict_about_a_late_server_keeps_it_out(
+    late: Callable[..., Any], tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Fails if the conflict clears the model, or hides why no model answered."""
+    policy = _policy_file(tmp_path, '"local:llamacpp/deepseek-x" = true')
+    models, fake = late("deepseek-x", only_cleared_models=True, policy_path=policy)
+    before = (dict(models.model_info), models.get_config())
+    with pytest.raises(FailoverError, match="could not connect"):
+        models.complete("hi")
+    assert not any(name.startswith("local:") for name in fake.models)
+    assert (dict(models.model_info), models.get_config()) == before
+    assert "deepseek-x" in caplog.text
+
+
+def test_a_silent_server_is_looked_for_once_a_minute(late: Callable[..., Any]) -> None:
+    """Fails if every call of a loop waits for a server that is down, or it is never looked for again."""
+    asked: list[str] = []
+    models, _ = late(asked=asked, rate_retry_max_wait=0)
+    for _ in range(3):
+        with pytest.raises(FailoverError):
+            models.complete("hi")
+    assert len(asked) == 1
+    time.sleep(60)
+    with pytest.raises(FailoverError):
+        models.complete("hi")
+    assert len(asked) == 2
+
+
+@pytest.mark.parametrize("setting", [
+    {"candidate_models": ["openai/gpt-5-mini"]}, {"model_filter": "gpt-5-mini"}, {"provider_filter": "OpenAI"},
+    {"allow_local_models": False}, {"max_failover_candidates": 1},
+])
+def test_a_config_that_rules_a_late_model_out_is_kept(late: Callable[..., Any], setting: dict[str, Any]) -> None:
+    """Fails if a local model answers although the caller has limited the choice."""
+    models, fake = late("llama-local", outcome="x", **setting)
+    if "max_failover_candidates" in setting:  # a model that is not reached takes no place
+        fake._otherwise = RequestRejectedError("no")
+    with pytest.raises(FailoverError):
+        models.complete("hi", model="openai/gpt-5-mini")
+    assert not any(name.startswith("local:") for name in fake.models)
+
+
+def test_no_server_is_looked_for_without_need(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fails if a call asks around for servers when none is declared, or all of them answered."""
+    for endpoints in ([], [LLAMACPP]):
+        models = _llms(ScriptedTransport(otherwise=ContextTooLongError("too long")))
+        monkeypatch.setattr(models, "_http_get_json", _serving("llama-local"))
+        models.apply_config(LLMConfig(**LENIENT, rate_throttle=False, local_endpoints=endpoints,
+                                      availability_probe_ttl_sec=0.0))
+        monkeypatch.setattr(models, "_http_get_json", lambda *args: pytest.fail("nobody to ask"))
+        with pytest.raises(FailoverError):
+            models.complete("hi")
+
+
+def test_a_bare_id_keeps_its_meaning_when_a_late_server_offers_it_too(late: Callable[..., Any]) -> None:
+    """Fails if a loop that names `gpt-5-mini` ends in an error, or goes elsewhere, once a server is found."""
+    models, fake = late("gpt-5-mini")
+    assert models.complete("hi", model="gpt-5-mini").model == "local:llamacpp/gpt-5-mini"
+    fake.requests.clear()
+    time.sleep(31)
+    models.complete("hi", model="gpt-5-mini")
+    assert fake.models[0] == "openai/gpt-5-mini"
+    models.alternative_model(strategy="cheapest")  # which loads models of its own for a moment
+    models.complete("hi", model="gpt-5-mini")
+
+
+@pytest.mark.parametrize("name", [LOCAL, "llama-local"])
+def test_a_model_of_a_silent_server_can_be_asked_for_by_name(
+    late: Callable[..., Any], monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    """Fails if its name goes to LiteLLM, or if it stays out once the server is up."""
+    models, fake = late("llama-local")
+    serving = models._http_get_json
+    monkeypatch.setattr(models, "_http_get_json", lambda *args: None)
+    fake._otherwise = lambda request: "ok"
+    first = models.complete("hi", model=name)
+    assert first.host == "openai"
+    assert first.attempts[0].outcome == "temporary failure"
+    assert "llamacpp" in first.attempts[0].detail
+    assert not any(request.row is None for request in fake.requests)
+
+    monkeypatch.setattr(models, "_http_get_json", serving)
+    time.sleep(61)
+    done = models.complete("hi", model=name)
+    assert [made.model for made in done.attempts] == [LOCAL]
 
 
 # --- send_prompt preflight, rate-store failures, litellm absence ---------------

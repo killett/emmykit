@@ -11,6 +11,7 @@ If none answers, the second one waits for those that will soon be usable again.
 
 from __future__ import annotations
 
+import itertools
 import logging
 import math
 import random
@@ -285,6 +286,7 @@ def run_failover(
     clock: Callable[[], float] = time.monotonic,
     rng: Callable[[], float] = random.random,
     prepare: Callable[[str, float], float] | None = None,
+    last_resort: Iterable[tuple[str, str]] = (),
 ) -> tuple[str, Reply, tuple[Attempt, ...]]:
     """Ask one model after another until one answers.
 
@@ -294,6 +296,10 @@ def run_failover(
     does not use up every place. After a time-out of more than 30 s, later runs put
     them off too, for as long as the model rests: each run could hang on another of
     them. The first candidate is never put off for that.
+
+    The last resort has its turn when the other candidates have run out, before those
+    that were put off, or earlier if a single place is left. So providers in trouble,
+    however many, do not keep it from its turn.
 
     A request has to be prepared, which can take a wait of its own. If a retry, or a
     request to any candidate but the first one, would have to wait for longer than the
@@ -326,6 +332,8 @@ def run_failover(
             before the request is timed. It is given the model and the seconds that
             it may wait, ``math.inf`` for no limit, and returns how many it waited.
             It raises :class:`NotReadyError` if that is not enough.
+        last_resort: More candidates, best first. Nothing is read from it until its
+            turn.
 
     Returns:
         The model that answered, its reply, and every request that was made; the
@@ -347,7 +355,7 @@ def run_failover(
         rng=rng,
         prepare=prepare,
     )
-    answer = run.take_turns(candidates) or run.wait_for_one()
+    answer = run.take_turns(candidates, last_resort) or run.wait_for_one()
     if answer is None:
         raise FailoverError(run.summary(), tuple(run.attempts)) from None
     return *answer, tuple(run.attempts)
@@ -407,17 +415,22 @@ class _Run:
         self._ready_at: dict[str, tuple[float, str]] = {}
 
     def take_turns(
-        self, candidates: Iterable[tuple[str, str]]
+        self,
+        candidates: Iterable[tuple[str, str]],
+        last_resort: Iterable[tuple[str, str]],
     ) -> tuple[str, Reply] | None:
         """Go through the first phase: ask the candidates that are usable now.
 
         Args:
             candidates: Model and host of each candidate, best first.
+            last_resort: The same, for those that have their turn last.
 
         Returns:
             The model that answered and its reply; ``None`` if none did.
         """
-        for model, host in self._in_turn(candidates):
+        source = iter(candidates)
+        in_order = itertools.chain(self._all_but_one(source), last_resort, source)
+        for model, host in self._in_turn(in_order):
             reply = self._turn(model, host)
             if reply is not None:
                 return model, reply
@@ -472,6 +485,23 @@ class _Run:
             if model not in asked and (rests := self._rests(model, host))
         }
         return _summary(self.attempts, cooling)
+
+    def _all_but_one(
+        self, candidates: Iterator[tuple[str, str]]
+    ) -> Iterator[tuple[str, str]]:
+        """Hand out candidates until a single place is left.
+
+        Args:
+            candidates: Model and host of each candidate.
+
+        Yields:
+            Model and host of the next candidate. All of them, if there is only one
+            place in the first place: that one is not kept for others.
+        """
+        for candidate in candidates:
+            yield candidate
+            if self._counted and self._places - self._counted <= 1:
+                return
 
     def _in_turn(
         self, candidates: Iterable[tuple[str, str]]

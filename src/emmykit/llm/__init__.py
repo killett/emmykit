@@ -196,7 +196,7 @@ from emmykit.llm.catalogue import AmbiguousModelError, Catalogue, CatalogueEntry
 from emmykit.llm.failover import Attempt, Cooldowns, NotReadyError, run_failover
 from emmykit.llm.litellm_transport import LiteLLMTransport, library_redirects, obstacles, redirects
 from emmykit.llm.loading import load_rows, refresh_mode
-from emmykit.llm.local import LocalEndpoint, discover_local, http_get_json
+from emmykit.llm.local import LocalEndpoint, _without_secrets, discover_local, http_get_json
 from emmykit.llm.local_transport import LocalTransport
 from emmykit.llm.policy import (
     ClearedPolicy,
@@ -448,9 +448,15 @@ def _old_shape(row: CatalogueEntry, provider: str, cleared: bool, scores: RowSco
         "rate_limit"    : MappingProxyType(_rate_limit(row)),
     })
 
+def _old_shapes(entries: Mapping[str, CatalogueEntry], hosts: Mapping[str, HostInfo], verdicts: Mapping[str, Verdict],
+                scores: Mapping[str, RowScores]) -> dict[str, Mapping[str, Any]]:
+    """Return catalogue rows as the contents of `LLMs.model_info`, by row name."""
+    return {name: _old_shape(row, hosts[row.host].name, verdicts[name].cleared, scores[name])
+            for name, row in entries.items()}
+
 # The attributes of LLMs that loading a config's models replaces. alternative_model() puts them back.
 _SET_BY_LOADING = ("_catalogue", "_scores", "_refresh_held_back", "_policy", "_policy_cache", "_entries", "_hosts",
-                   "_verdicts", "_endpoints", "_left_out", "_model_info")
+                   "_verdicts", "_endpoints", "_silent", "_left_out", "_found_late", "_model_info")
 
 class LLMs:
     """
@@ -503,6 +509,8 @@ class LLMs:
         self._hosts:                           dict[str, HostInfo] = {}
         self._verdicts:                         dict[str, Verdict] = {}
         self._endpoints:                  dict[str, LocalEndpoint] = {}  # by host id
+        self._silent:                    tuple[LocalEndpoint, ...] = ()  # those that listed no model when a config was loaded
+        self._found_late:                           frozenset[str] = frozenset()  # model names; see _find_late_servers()
         self._policy:                         ClearedPolicy | None = None
         self._left_out:                  Mapping[str, Sequence[str]] = {}  # host id -> what is in strict mode's way
         self._applied_cleared:                      frozenset[str] = frozenset()  # unlike the above, never a temporary config's
@@ -560,6 +568,9 @@ class LLMs:
         self._config      = cfg
         self._applied_cleared = frozenset(name for name, verdict in self._verdicts.items() if verdict.cleared)
         self._forget_unloaded_models()
+        for endpoint in self._silent:
+            logging.warning("The local server %s at %s does not answer, or lists no model. It is looked for again when no "
+                            "other model answers a call", endpoint.name, _without_secrets(endpoint.base_url))
 
         # Build pool and context with the resolved cfg
         eff, ctx, reasons_map = self._selection_pool(cfg)
@@ -1041,6 +1052,8 @@ class LLMs:
         if system_message:
             messages = ({"role": "system", "content": system_message}, *messages)
         requested = self._named_in_call(model)
+        if self._silent_server_of(requested) is not None and self._find_late_servers():
+            requested = self._named_in_call(model)
 
         fitted: dict[str, tuple[int, int]] = {}  # by model, as counting a long prompt takes time
         prepared:                 set[str] = set()  # models
@@ -1074,6 +1087,9 @@ class LLMs:
 
         def attempt(name: str) -> Reply:
             """Make one request."""
+            silent = self._silent_server_of(name)
+            if silent is not None:  # nothing else can serve the model, and only a server that answers says more of it
+                raise TransientError(f"the local server {silent.name} does not answer", connection=True, timed_out=True)
             row     = self._row_of(name)
             room    = fit(name)[1]
             request = self._request_for(name, messages, max_tokens=room,
@@ -1094,7 +1110,7 @@ class LLMs:
         # A refusal and a prompt that does not fit are found before each request too. But the engine passes
         # over a model that is cooling down, and what the caller is told must not depend on that.
         self._assert_sendable(requested)
-        if self._row_of(requested) is None:
+        if self._row_of(requested) is None and self._silent_server_of(requested) is None:
             logging.warning("Model %s is not in the catalogue as loaded; sending it as given", requested)
         elif requested not in self._entries and requested not in self._deprecated_warned:
             logging.warning("Model %s is deprecated, and may stop working; it is used because it was named", requested)
@@ -1111,6 +1127,7 @@ class LLMs:
             sleep=time.sleep,
             clock=time.monotonic,
             prepare=prepare,
+            last_resort=self._last_resort(requested, fit),
         )
         row = self._row_of(name)
         return Completion(
@@ -1166,9 +1183,6 @@ class LLMs:
         """
         Yield the models to ask, with their hosts: the requested one, then the others from best to worst.
 
-        The strategy is applied again and again to those that are left, so any strategy can be used.
-        It ends the ranking by failing, or by returning something that is not among them.
-
         Args:
             requested: The requested model's canonical name.
             fit:       Raises ValueError for a model that the prompt does not fit; it is left out.
@@ -1188,6 +1202,46 @@ class LLMs:
         except RuntimeError as e:
             logging.warning("No other model can stand in for %s: %s", requested, e)
             return
+        yield from self._best_first(pool, ctx, fit)
+
+    def _last_resort(self, requested: str, fit: Callable[[str], object]) -> Iterator[tuple[str, str]]:
+        """
+        Yield the local models with their hosts, from best to worst, before a call gives up.
+
+        Declared servers that had not answered are looked for again first. Those models that are candidates
+        anyway are offered here too, as the call may be about to end before their turn.
+
+        Args:
+            requested: The requested model's canonical name.
+            fit:       Raises ValueError for a model that the prompt does not fit; it is left out.
+        """
+        self._find_late_servers()
+        if self._config is None:
+            return
+        local = [name for name in self._config.candidate_models
+                 if name != requested and name in self._entries and self._entries[name].is_local]
+        if not local:
+            return
+        try:
+            pool, ctx, _ = self._selection_pool(replace(self._config, candidate_models=local), with_cooling=True)
+        except RuntimeError as e:
+            if logging.getLogger().isEnabledFor(logging.DEBUG): logging.debug("No local model can stand in for %s: %s", requested, e)
+            return
+        yield from self._best_first(pool, ctx, fit)
+
+    def _best_first(self, pool: list[ModelInfo], ctx: SelectionContext,
+                    fit: Callable[[str], object]) -> Iterator[tuple[str, str]]:
+        """
+        Yield the models of a pool with their hosts, from best to worst.
+
+        The strategy is applied again and again to those that are left, so any strategy can be used.
+        It ends the ranking by failing, or by returning something that is not among them.
+
+        Args:
+            pool: The models.
+            ctx:  What the strategy is told.
+            fit:  Raises ValueError for a model that the prompt does not fit; it is left out.
+        """
         strategy = self._strategies.get(self._last_strategy) or self._strategies[SelectionStrategy.CHEAPEST.value]
         while pool:
             try:
@@ -1344,6 +1398,12 @@ class LLMs:
             return Catalogue(hosts=self._hosts, entries=self._entries, family_labs={}).resolve(name).name
         except KeyError:
             return name
+        except AmbiguousModelError:
+            # A server that came up late must not change what a program's bare id means, or make it an error.
+            before = [key for key, row in self._entries.items() if row.model_id == name and key not in self._found_late]
+            if len(before) != 1:
+                raise
+            return before[0]
 
     def _named_in_call(self, name: str) -> str:
         """
@@ -1602,6 +1662,7 @@ class LLMs:
         for key in unknown:
             logging.warning("The cleared policy in %s overrides %s, whose host is unknown", policy.source, key)
 
+        local  = [self._discover(endpoint, cfg.availability_probe_ttl_sec) for endpoint in endpoints.values()]
         loaded = load_rows(
             self._catalogue, policy, self._scores or ScoresData(), rule, os.environ,
             strict=cfg.only_cleared_models,
@@ -1609,7 +1670,7 @@ class LLMs:
             obstacles=obstacles,
             hosts=cfg.hosts,
             named={*cfg.candidate_models, *_as_names(cfg.model_filter)},
-            local=[self._discover(endpoint, cfg.availability_probe_ttl_sec) for endpoint in endpoints.values()],
+            local=local,
         )
         for host_id, found in loaded.left_out.items():
             self._warn_refused(host_id, "left out", ", ".join(found))
@@ -1622,6 +1683,69 @@ class LLMs:
         self._policy = policy
         self._set_loaded(dict(loaded.catalogue.entries), dict(loaded.catalogue.hosts),
                          dict(loaded.verdicts), endpoints, loaded.scores, loaded.left_out)
+        self._silent = tuple(endpoints[host.id] for host, rows in local if not rows)
+
+    def _servers_without_models(self) -> list[LocalEndpoint]:
+        """Return the declared local servers of which no model is loaded."""
+        if not self._endpoints:
+            return []
+        loaded = {row.host for row in self._entries.values()}
+        return [endpoint for host_id, endpoint in self._endpoints.items() if host_id not in loaded]
+
+    def _find_late_servers(self) -> bool:
+        """
+        Look again for the declared local servers of which no model is loaded, and load what they serve now.
+
+        A server is asked at most once every availability_probe_ttl_sec seconds. Its models are judged as those of
+        the applied config were, by the policy in force: the policy file is not read again. The selected model stays
+        the same.
+
+        Returns:
+            Whether models were added.
+        """
+        cfg = self._config
+        if cfg is None or self._catalogue is None or self._policy is None:
+            return False
+        found = [self._discover(endpoint, cfg.availability_probe_ttl_sec) for endpoint in self._servers_without_models()]
+        if not any(rows for _, rows in found):
+            return False
+        before = {name: getattr(self, name) for name in _SET_BY_LOADING}
+        try:
+            loaded = load_rows(
+                self._catalogue, self._policy, self._scores or ScoresData(), self._rule_in_force(), os.environ,
+                strict=cfg.only_cleared_models,
+                redirects=redirects,
+                obstacles=obstacles,
+                hosts=(),  # the remote rows stay as they are
+                local=found,
+            )
+            self._entries    = {**self._entries,  **loaded.catalogue.entries}
+            self._hosts      = {**self._hosts,    **loaded.catalogue.hosts}
+            self._verdicts   = {**self._verdicts, **loaded.verdicts}
+            self._model_info = MappingProxyType({**self._model_info, **_old_shapes(loaded.catalogue.entries, loaded.catalogue.hosts,
+                                                                                    loaded.verdicts, loaded.scores)})
+            self._found_late = self._found_late.union(loaded.catalogue.entries)
+            # From the caller's config again: it can name, filter or score a model that was not known until now.
+            self._config = self._hydrated(replace(self._base_config or cfg, only_local_models=cfg.only_local_models))
+        except (PolicyConflictError, ValueError) as e:  # then nothing that the servers offer is loaded
+            for attribute, value in before.items():
+                setattr(self, attribute, value)
+            logging.warning("A local server answers now, but its models are not used: %s", e)
+            return False
+        self._applied_cleared |= {name for name, verdict in loaded.verdicts.items() if verdict.cleared}
+        return bool(loaded.catalogue.entries)
+
+    def _silent_server_of(self, name: str) -> LocalEndpoint | None:
+        """
+        Return the declared local server that a name in a call belongs to, if no model of that server is loaded.
+
+        Args:
+            name: A canonical name, or a bare model id that the server is declared to have.
+        """
+        if self._row_of(name) is not None:
+            return None
+        return next((endpoint for endpoint in self._servers_without_models()
+                     if name.startswith(f"{endpoint.host_id}/") or name in endpoint.models), None)
 
     def _policy_in_force(self, cfg: LLMConfig) -> ClearedPolicy:
         """Return the cleared policy, reading its file again only when the file in force has changed."""
@@ -1646,10 +1770,9 @@ class LLMs:
         self._verdicts   = verdicts
         self._endpoints  = endpoints
         self._left_out   = left_out
-        self._model_info = MappingProxyType({
-            name: _old_shape(row, hosts[row.host].name, verdicts[name].cleared, scores[name])
-            for name, row in entries.items()
-        })
+        self._found_late = frozenset()
+        self._silent     = ()
+        self._model_info = MappingProxyType(_old_shapes(entries, hosts, verdicts, scores))
 
     def _forget_unloaded_models(self) -> None:
         """Drop the earlier selection and candidates that are no longer loaded."""
@@ -1695,6 +1818,14 @@ class LLMs:
             # Never fail just because connectivity check had an issue
             logging.warning("Ignoring the fact that the internet connectivity check failed: %s", e)
         self._load_models(config)
+        return self._hydrated(config)
+
+    def _hydrated(self, config: LLMConfig) -> LLMConfig:
+        """
+        Hydrate a config's defaults from the loaded models: candidates, scores (with env JSON merge).
+
+        Model names in the result are canonical, except those that match no loaded model.
+        """
         # Candidate models
         cands = list(config.candidate_models) if config.candidate_models else self._default_candidate_models()
         cands = list(dict.fromkeys(self._canonical(m) for m in cands))

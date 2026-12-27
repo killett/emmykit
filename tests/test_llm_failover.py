@@ -122,6 +122,7 @@ class World:
         max_wait: float = 60.0,
         random: float = 1.0,
         prepare: Callable[[str, float], float] | None = None,
+        last_resort: Iterable[tuple[str, str]] = (),
     ) -> tuple[str, Reply, tuple[Attempt, ...]]:
         """Run the engine in this world.
 
@@ -132,6 +133,7 @@ class World:
             max_wait: Passed on.
             random: What the random number generator always gives.
             prepare: Passed on.
+            last_resort: Passed on; what is taken from it is offered too.
 
         Returns:
             What the engine returns.
@@ -147,6 +149,7 @@ class World:
             clock=self.clock,
             rng=lambda: random,
             prepare=prepare,
+            last_resort=self.offer(last_resort),
         )
 
 
@@ -837,6 +840,111 @@ def test_a_limit_of_zero_still_walks_past_an_unreachable_host() -> None:
     model, _, _ = world.run(A, C, max_candidates=0, retries=0)
 
     assert model == "two/c"
+
+
+# --- The last resort ---
+
+BOX = ("local:box/m", "local:box")
+
+
+def test_the_last_resort_is_not_looked_at_while_others_answer() -> None:
+    """Fails if a call that needs no last resort looks for one, which takes time."""
+    world = World({"one/a": [RequestRejectedError("no")], "two/c": ["pong"]})
+
+    world.run(A, C, last_resort=[BOX])
+
+    assert world.offered == ["one/a", "two/c"]
+
+
+def test_the_last_resort_comes_before_what_was_put_off() -> None:
+    """Fails if it has to wait for the other models of providers in trouble."""
+    no = RequestRejectedError("no")
+    world = World({"one/a": [no], "two/c": [no], "local:box/m": ["pong"]})
+
+    model, _, _ = world.run(A, B, C, last_resort=[BOX])
+
+    assert model == "local:box/m"
+    assert world.asked == ["one/a", "two/c", "local:box/m"]
+
+
+def test_the_last_place_is_kept_for_the_last_resort() -> None:
+    """Fails if as many providers in trouble as there are places keep it from its turn."""
+    hosts = [(f"h{n}/m", f"h{n}") for n in range(9)]
+    refused = ModelUnavailableError("403")
+    world = World({**{model: [refused] for model, _ in hosts}, "local:box/m": ["pong"]})
+
+    model, _, _ = world.run(*hosts, max_candidates=6, last_resort=[BOX])
+
+    assert model == "local:box/m"
+    assert world.asked == [f"h{n}/m" for n in range(5)] + ["local:box/m"]
+
+
+@pytest.mark.parametrize(
+    ("outcome", "asked"),
+    [
+        (None, ["one/a", "two/c"]),
+        (RequestRejectedError("no"), ["one/a", "local:box/m"]),
+        (TransientError("down", connection=True), ["one/a", "local:box/m", "two/c"]),
+    ],
+    ids=["none", "rejected", "not reached"],
+)
+def test_a_last_place_that_is_not_used_goes_to_the_next_candidate(
+    outcome: TransportError | None, asked: list[str]
+) -> None:
+    """Fails if the kept place is lost when there is no last resort, or is used twice."""
+    no = RequestRejectedError("no")
+    script: dict[str, Sequence[BaseException | str]] = {"one/a": [no], "two/c": [no]}
+    if outcome is not None:
+        script["local:box/m"] = [outcome]
+    world = World(script)
+
+    with pytest.raises(FailoverError):
+        world.run(
+            A,
+            C,
+            ("three/d", "three"),
+            max_candidates=2,
+            retries=0,
+            max_wait=SHORT,
+            last_resort=[] if outcome is None else [BOX],
+        )
+
+    assert world.asked == asked
+
+
+def test_a_single_place_is_not_kept() -> None:
+    """Fails if a caller who allows one model gets two, or not the best that is left."""
+    world = World({"one/a": [RequestRejectedError("no")], "two/c": ["pong"]})
+    with pytest.raises(FailoverError):
+        world.run(A, C, max_candidates=1, last_resort=[BOX])
+    assert world.offered == ["one/a"]
+
+    assert world.run(A, C, max_candidates=1, last_resort=[BOX])[0] == "two/c"
+
+
+def test_the_last_resort_answers_at_once_while_all_others_rest() -> None:
+    """Fails if the call waits for a resting model although another one is usable."""
+    world = World({"local:box/m": ["pong"]})
+    world.cooldowns.cool_model("one/a", 5.0, "temporary failure", "503")
+    world.cooldowns.cool_host("two", 600.0, "account refused", "bad key")
+
+    model, _, _ = world.run(A, C, last_resort=[BOX])
+
+    assert model == "local:box/m"
+    assert world.slept == []
+
+
+def test_a_model_is_asked_once_whether_as_a_candidate_or_as_the_last_resort() -> None:
+    """Fails if the last resort is asked again, or a resting one is not waited for."""
+    no = RequestRejectedError("no")
+    world = World({"local:box/m": [no], "local:pc/m": ["pong"], "one/a": [no]})
+    world.cooldowns.cool_model("local:pc/m", 9.0, "temporary failure", "503")
+
+    model, _, _ = world.run(BOX, A, last_resort=[BOX, ("local:pc/m", "local:pc")])
+
+    assert model == "local:pc/m"
+    assert world.asked == ["local:box/m", "one/a", "local:pc/m"]
+    assert world.slept == [9.0 - 2 * TOOK]
 
 
 # --- Nothing gives up while a usable model is about to be back ---
