@@ -55,7 +55,7 @@
     {
       "id": 6,
       "subject": "Task 6: Live check and records",
-      "status": "in_progress",
+      "status": "completed",
       "blockedBy": [
         5
       ],
@@ -71,5 +71,5 @@
       "description": "**Goal:** The owner has run `scripts/llm_live_check.py` with the finished code and at least one provider key; for each provider with a key, its `library` case names at least one learned limit and says `counted_as_used: true`, its `speed` case has a number above 0, and the outcome is recorded in `PROGRESS.md` on a line starting `- **Live check of stage 4 (owner,`.\n\n> **USER-ORDERED GATE — NON-SKIPPABLE.** This task was requested by the user in the current conversation. It MUST NOT be closed by walking around it, by declaring it \"verified inline\", or by substituting a cheaper check. Close only after every item in `acceptanceCriteria` has been re-validated independently, with output captured.\n\n**Files:**\n- Modify: `PROGRESS.md`\n\n**Acceptance Criteria:**\n- [ ] The owner was given the commands, in short lines, and ran them on their own machine.\n- [ ] The results file was read: every `library` and `speed` case of a provider with a key is as the goal says, and no key, id, prompt or reply is in it.\n- [ ] `PROGRESS.md` has the line, with the date, the providers and the LiteLLM version, and no account figures.\n\n**Verify:** `rg -n '^- \\*\\*Live check of stage 4 \\(owner, ' PROGRESS.md` → exactly one line.\n\n```json:metadata\n{\"files\": [\"PROGRESS.md\"], \"verifyCommand\": \"rg -n '^- \\\\*\\\\*Live check of stage 4 \\\\(owner, ' PROGRESS.md\", \"acceptanceCriteria\": [\"The owner was given the commands, in short lines, and ran them on their own machine.\", \"The results file was read: every `library` and `speed` case of a provider with a key is as the goal says, and no key, id, prompt or reply is in it.\", \"`PROGRESS.md` has the line, with the date, the providers and the LiteLLM version, and no account figures.\"], \"modelTier\": \"standard\", \"userGate\": true, \"tags\": [\"user-gate\"]}\n```"
     }
   ],
-  "lastUpdated": "2026-12-27T17:12:05+00:00"
+  "lastUpdated": "2026-12-27T17:13:29+00:00"
 }
