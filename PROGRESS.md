@@ -58,8 +58,8 @@ merged on 2026-12-26 (pull request #3) and released as 0.9.0.
   on 2026-12-26. Its working notes are in the git-ignored
   `.superpowers/sdd/2026-12-26-llm-limiter/progress.md`.
 - All 8 tasks of that plan are done.
-- **Next action:** with the owner's go-ahead, push `llm-limiter` and open its pull
-  request; after the merge, release 0.10.0 as `RELEASING.md` says.
+- **Next action:** the owner merges pull request #4 (`llm-limiter`); then, with
+  the owner's go-ahead, release 0.10.0 as `RELEASING.md` says.
 
 ## Deferred items
 
