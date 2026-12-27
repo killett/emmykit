@@ -86,6 +86,7 @@ The table Tasks 2, 3 and 4 implement. "Kind" is `Attempt.outcome` and the `kind`
 > - All waiting on one model together is at most `rate_retry_max_wait`, except the first request to the model asked for. A retry or a stand-in that the throttle would hold up longer is not sent.
 > - Before a call gives up, it looks once more for declared local servers, then waits for the model that is back soonest after a rate limit or a temporary failure, at most `rate_retry_max_wait` in all, and asks it once. A model that timed out in the same call is not asked again, and the call ends if there is no connection at all.
 > - The last of three or more places is kept for a local model.
+> - A call that has sent nothing, and has nothing left to wait for, asks the resting model that is back soonest once, if it rests for a temporary failure or a rejected request. A refused key, a missing model and a rate limit are left alone.
 
 | Error class | Kind | When | Same model again? | Afterwards |
 |---|---|---|---|---|
@@ -516,3 +517,59 @@ def complete(self, prompt: str, system_message: str = "", model: str | None = No
 
 - [ ] **Step 1: Ask the owner to run it.** One provider is enough. Do not proceed on silence.
 - [ ] **Step 2: Read the file, fix what it shows with a test first, record the outcome, and commit** as `docs: record the live check of the transport stage`.
+
+---
+
+## Rulings made while carrying out this plan
+
+Decisions taken on the owner's behalf while the plan was carried out, in the order they were made, copied from the execution ledger. Each gives what was decided, why, and what it costs if it is wrong. The owner can overturn any of them. "I1", "C1", "N1", "M7" and the like are finding numbers of this plan's reviews. A later entry replaces an earlier one where they differ.
+
+1. constructors are TransportError(message, *, headers=None), RateLimitedError(..., retry_after=None), TransientError(..., connection=False, timed_out=False), all extra arguments keyword-only — the obvious shape — costs nothing if wrong
+2. litellm_transport also gets library_redirects() -> list[str], which names litellm.api_base and litellm.use_litellm_proxy when set on an already imported module, without importing it — LLMs must not import litellm — costs nothing if wrong
+3. LLMs leaves out a failover candidate that the prompt does not fit while it generates the candidates, so it is neither an Attempt nor counted — the plan's "one Attempt for each request" — costs nothing if wrong
+4. reply_text is fixed, not kept as inherited — a text field that is None or a list goes through the same normalisation as message content, and a response with no text field at all raises RequestRejectedError("unreadable answer") instead of returning str(response) — the plan's failure table counts an unreadable answer as rejected, and a dumped object must not pass for a reply — costs a changed answer for exotic response shapes if wrong
+5. the two other minors join the round (repr=False on Request.host; retry_delay treats a non-string value as absent) — one line each — costs nothing if wrong
+6. with the proxy switch on (USE_LITELLM_PROXY or litellm.use_litellm_proxy) a pinned request is refused before anything is sent, for every host, and strict mode keeps leaving remote hosts out as today — it cannot work, and it would hand the provider another service's key; this narrows change 2 of the plan, which counted the switch among what an explicit address beats — costs a strict machine its remote models while the switch is on if wrong, as in 0.8.0
+7. a redirect answered by the pinned provider's own server is accepted — that server is the cleared host, reached over TLS, and stopping it needs an HTTP client of our own — costs a prompt to wherever a provider redirects if wrong; goes into PROGRESS.md as a known limit
+8. nothing logs exc_info or a traceback of a provider error; only str(error) — carried to Tasks 4 and 5
+9. a message that is there but has no content field (a reasoning-only reply) is an empty reply, not an unreadable answer; only a missing choice or message is unreadable — Review Focus 5 — costs an empty text where a server changed its format if wrong; folded into Task 2's follow-up commit
+10. C1 — both settings count as redirects that an explicit address does not beat: refused when pinned, for every host — same reason as the proxy switch — costs a strict machine its remote models while a program sets them; note for the owner: 0.8.0 does not notice them either (they need a program that sets LiteLLM's globals)
+11. I1 — a pinned request passes api_key, the first of the host's own variables that is set — the key must belong to the address — costs nothing if wrong
+12. I2 — as the finding suggests; 504 counts as timed out only without a server's own wording, else as a server error — costs one extra retry if wrong
+13. I3 — "exceeded your current quota" on a 429 means a used-up account only if the text names no delay ("retry in 31.5s") and no per-minute or per-second quota; a delay named in the text is used as retry_after when no header has one — Google's wording is known from its API's public answers — costs a few pointless retries on a used-up Google account if wrong
+14. minors 3 (a test that needs another test), 4 (billing and bad-key words) and 6 (masking) join the round; 1, 2, 5, 7, 8 are deferred to the final triage
+15. a model whose request never reached its host does not count towards max_candidates — the offline fallback is the owner's headline case and the cap is there to limit paid requests — costs a longer walk through dead hosts if wrong (each host is asked once)
+16. run_failover takes prepare: Callable[[str], None] | None, called before each request and not timed — LLMs counts, fits and throttles there, and does the strict check and the send in attempt — costs nothing if wrong
+17. these two follow-ups run side by side with Task 2's fix round; each commits with explicit paths (git commit -- <files>) — the files are disjoint — costs a retry on an index lock if wrong
+18. I1 — when a model fails with "rate limited" or "temporary failure", the host's other candidates are put off until every candidate of another host has been tried, then tried in their order if places are left — a limit or an outage is usually the provider's, and the owner wants another provider asked — costs a lower-ranked model of another provider being used where a sibling would have worked if wrong
+19. the time asleep for one model is at most max_wait in all, not per retry — the owner was told "waits up to a minute, then tries the next model" — costs one retry less if wrong
+20. a connection that times out sets both flags (not asked again, host cools), and both transports connect with a timeout of at most 10 s, whatever the request timeout — a network that drops packets must not hold a call for minutes — costs a failed first try on a very slow link if wrong; goes to Task 2's agent as round 2, for both transports
+21. six hosts in trouble at once still end a call before a local model is asked — accepted: the owner has three — costs a failed call in that case if wrong; goes into PROGRESS.md
+22. a pinned request without a key of its own host is refused with AccountError — LiteLLM would otherwise pick another provider's — costs nothing if wrong (such a request could not succeed)
+23. LiteLLM's header list fetch from GitHub is accepted and written down for the owner — it carries neither key nor prompt, and stopping it changes the caller's environment — costs one unannounced GET per process if wrong
+24. the three settings count as obstacles to pinning, whatever they hold — a header set for another service must not travel to a provider in strict mode — costs a strict machine its remote models while a program sets one if wrong
+25. loggers in litellm.callbacks that receive the prompt are accepted — the calling program put them there itself, in its own process, and strict mode decides about models — goes into PROGRESS.md for the owner
+26. round 3 goes to a fresh sonnet agent instead of the original — the change is four lines and the original's context is very large — costs nothing if wrong
+27. I2 — ImportError reaches the caller only when the requested model is remote; for a failover candidate it counts as "host not reached" (nothing sent, host left alone, does not count), so local ones are still asked, and a failed call lists its attempts — costs nothing if wrong
+28. I3 — a WARNING per call names the model passed over, for how long, and what is asked instead; cooldowns themselves stay as designed — costs a log line if wrong
+29. minors 1 (one clamp warning per call and model) and 2 (say why no other model could be tried) join the round; minor 4 is in Task 6; minor 3 (1.73.6 prints a few characters of a reply in a pydantic warning) goes into PROGRESS.md: it is below the version that pip installs
+30. I1 — a probe is pinned when the config being evaluated or the applied one is strict, and the probe cache is keyed on host and pinned — costs nothing if wrong
+31. minor 1 (one label, an ignorable redirect is no problem line), minor 2 (NotClearedError names what stands in the way, not only the loading warning) and minor 4 (the Transport protocol's docstring says what pin_address demands) join the round; 3, 5, 6, 7 deferred; 8 is the controller's; the edits to docs/design.md and PROGRESS.md were instructed
+32. Task 6's fix round and Task 7 go to one fresh opus agent, two commits, after Task 5's fix is committed — the hole is in alternative_model, which Task 7 repairs — costs a mixed review if wrong
+33. a missing LiteLLM is raised with timed_out=True as well (no retry) and is not written to the rate log; the 30 s cooldown is accepted, since the attempt's text says LiteLLM is not installed — costs a confusing FailoverError in a rare setup if wrong
+34. the "no other model" warning is logged only when the config left out models that would otherwise be candidates, not when there simply is one — costs nothing if wrong
+35. the llm and all extras ask for litellm>=1.112.0 (Task 8), and the version tests run with 1.112.0 instead of 1.101.0 — otherwise an unreachable Anthropic or Mistral holds a call for minutes; it also makes the !=1.107.0 exclusion unnecessary — costs a user who must keep an older LiteLLM a dependency conflict if wrong
+36. Task 8's findings join the single fix wave of the final review — text corrections, one context — costs a slightly larger wave if wrong
+37. I1 — before giving up, wait for the model that is back soonest, at most rate_retry_max_wait in all, and ask it once; only for rate limits and temporary failures; selecting never fails because models are resting — the owner's sentence — costs up to a minute before a failed call fails if wrong
+38. I2 — after a time-out a model rests as long as the request took (30 to 600 s); request_timeout defaults to 60 s + 0.1 s per token asked for, at most 600 s, for remote models, and 600 s for local ones — ten minutes for 1,000 tokens is never a healthy answer — costs a cut-off slow answer if wrong (a caller can set a number)
+39. I3 — retries and stand-ins wait for the throttle only within rate_retry_max_wait, otherwise the next model is asked; long waits are announced — costs a stand-in's answer where waiting would have kept the model if wrong
+40. I4 — a host's other candidates are put off after any failure except a too long prompt; this replaces the narrower rule of Task 4 — costs nothing if wrong (they still get their turn)
+41. I5 — a warning when a declared local server does not answer, and one more look before a call gives up — costs a short delay before a failed call fails if wrong
+42. I6 and minors M1–M9 as the wave's brief says, with M7 and the thread rule as documentation; the triage's other deferrals stand
+43. a model that timed out in this call is not asked again in its second phase — it would hang again, and the time-out may have been paid for — costs a missed recovery within one call if wrong; brings three hanging providers from 32 to 16 min
+44. when every failure of the call was "could not connect" and the first model asked again cannot connect either, the call ends — there is no internet, and waiting for the others only delays the error — costs an answer from a host that comes back a few seconds later if wrong
+45. accepted as built — a declined retry keeps its place; a host that timed out is asked last by later calls; the last of three or more places is kept for a local model; the outcome "library missing"
+46. N1 and O1 are fixed now instead of being put to the owner as an open choice — the remedy is about 20 lines, it was tried by the reviewer, and the branch would otherwise do worse than 0.8.0 for a program that names one model — costs one more small round if wrong
+47. the rule — a call that has sent nothing, and has nothing left to wait for, asks the model that is back soonest once, if it rests for a temporary failure (a time-out included) or a rejected request; not for a refused key (the owner was told that provider is left alone), a missing model, or a rate limit whose stated delay has not passed — costs one possibly pointless request per call if wrong
+48. N4 joins; N2 and N3 go into PROGRESS.md
+49. confirmed — the outcome of the early request replaces the old rest, and a model that answers is used normally again — a fresh answer is better evidence than an old failure — costs one more try of a flaky model if wrong
