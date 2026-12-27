@@ -1499,3 +1499,65 @@ def test_a_useless_count_is_none(
 
     monkeypatch.setattr(litellm, "token_counter", counter)
     assert LiteLLMTransport().count_tokens(make_request("openai")) is None
+
+
+# ---- a quoted prompt is not the refusal's own words ----
+
+CREDIT_PROMPT = "Explain what a negative credit balance on a card statement means."
+QUOTED = f"Invalid input: '{CREDIT_PROMPT}'"
+OWN_WORDS = "Your credit balance is too low to access the API."
+
+
+def _asking(prompt: str) -> Request:
+    """Build an OpenAI request with a prompt."""
+    return make_request("openai", messages=({"role": "user", "content": prompt},))
+
+
+@pytest.mark.parametrize(
+    ("prompt", "status", "words", "expected"),
+    [
+        # The phrase is looked for in the whole refusal, quoted prompt and all.
+        (CREDIT_PROMPT, 400, QUOTED, RequestRejectedError),
+        # A phrase is dropped because the prompt holds it, quoted or not.
+        (CREDIT_PROMPT, 400, OWN_WORDS, AccountError),
+        # A phrase is dropped everywhere once it is quoted anywhere.
+        (CREDIT_PROMPT, 400, f"{OWN_WORDS} {QUOTED}", AccountError),
+        # Only the start of the refusal is checked for a quote.
+        (CREDIT_PROMPT, 400, "x " * 300 + QUOTED, RequestRejectedError),
+        # The prompt is compared with regard to case.
+        (CREDIT_PROMPT.upper(), 400, QUOTED, RequestRejectedError),
+        # A prompt too short to share 20 characters is not found when quoted.
+        ("Credit balance?", 400, "Bad input: 'Credit balance?'", RequestRejectedError),
+        # The quota rule for 429 still sees the quoted phrase.
+        (
+            "What does 'you exceeded your current quota' mean?",
+            429,
+            "Slow down: 'What does 'you exceeded your current quota' mean?'",
+            RateLimitedError,
+        ),
+        # A status that says enough by itself is overruled by the quote.
+        (CREDIT_PROMPT, 401, QUOTED, AccountError),
+    ],
+)
+def test_a_quoted_prompt_is_not_about_the_account(
+    prompt: str, status: int, words: str, expected: type[TransportError]
+) -> None:
+    """Fails if the prompt's own words, quoted back, rest a paid host."""
+    assert type(classify(Refused(status, words), _asking(prompt))) is expected
+
+
+@pytest.mark.usefixtures("litellm")
+def test_a_prompt_that_a_server_quotes_is_not_about_the_account() -> None:
+    """Fails if the quote in a real answer, as LiteLLM passes it on, is missed."""
+    with serve(Answer(400, _message(QUOTED))) as server:
+        error = refusal(
+            server, "openai", messages=({"role": "user", "content": CREDIT_PROMPT},)
+        )
+    assert type(error) is RequestRejectedError
+
+
+def test_a_phrase_that_the_prompt_only_begins_stays() -> None:
+    """Fails if 20 shared characters drop a phrase that the prompt does not hold."""
+    request = _asking("What is an incorrect API key problem?")
+    error = classify(Refused(400, "Incorrect API key provided."), request)
+    assert type(error) is AccountError

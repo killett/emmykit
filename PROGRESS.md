@@ -251,9 +251,10 @@ Gaps, none of them urgent:
 - Outside strict mode, the paid availability probe goes through a redirect made
   by a setting of `litellm`, such as `litellm.api_base`, without a warning
   first; a later real request warns.
-- A refusal that repeats part of the prompt can be classed by the prompt's
-  words, for example as a refused account for "credit balance", which rests the
-  host for ten minutes.
+- A refusal that repeats part of the prompt can still be classed by the
+  prompt's words, for example as too long or as a model that does not exist, and
+  a quoted "per minute" can make a used-up quota look temporary. Only the
+  account phrases are told apart from a quote.
 - `LITELLM_ANTHROPIC_DISABLE_URL_SUFFIX` breaks the pinned Anthropic address:
   every request gets a 404, which drops each Claude model for the session.
 - On LiteLLM 1.73.6, a client that LiteLLM cached while
@@ -293,11 +294,6 @@ Gaps, none of them urgent:
   no test filters.
 - Small test gap: the check of `max_input` when a catalogue file is read is
   untested.
-
-For stage 4 (the limiter):
-
-- Ignore an account phrase that the prompt itself holds, such as "credit
-  balance", when a refusal that repeats the prompt is classed.
 
 ## Cross-cutting decisions
 

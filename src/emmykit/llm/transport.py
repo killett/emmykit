@@ -488,3 +488,61 @@ def repeats_prompt(text: str, messages: Iterable[Mapping[str, str]]) -> bool:
             elif any(piece in form for piece in pieces):
                 return True
     return False
+
+
+def account_words(words: str, messages: Iterable[Mapping[str, str]]) -> list[str]:
+    """Find what a refusal says about the account, leaving out a quoted prompt.
+
+    A phrase of :data:`ACCOUNT_WORDS` that the prompt holds does not count where
+    the refusal repeats the prompt around it. It still counts if it also stands
+    elsewhere in the refusal.
+
+    Args:
+        words: What the refusal says, in lower case.
+        messages: The messages of the request.
+
+    Returns:
+        The phrases that count, in the order of :data:`ACCOUNT_WORDS`.
+    """
+    found = [phrase for phrase in ACCOUNT_WORDS if phrase in words]
+    if not found:
+        return found
+    prompt = [
+        {"content": " ".join(str(message.get("content") or "").lower().split())}
+        for message in messages
+    ]
+    text = " ".join(words.split())
+    return [
+        phrase
+        for phrase in found
+        if not any(phrase in message["content"] for message in prompt)
+        or not all(
+            _is_quoted(text, at.start(), len(phrase), prompt)
+            for at in re.finditer(re.escape(phrase), text)
+        )
+    ]
+
+
+def _is_quoted(
+    text: str, at: int, length: int, messages: Iterable[Mapping[str, str]]
+) -> bool:
+    """Say whether one part of an error text stands in a repetition of the prompt.
+
+    :func:`repeats_prompt` reads only the start of a text, so it is given each
+    short stretch that holds the whole part.
+
+    Args:
+        text: The error text, with its white space reduced.
+        at: Where the part starts.
+        length: Its length.
+        messages: The messages of the request.
+
+    Returns:
+        Whether one of the stretches repeats the prompt.
+    """
+    width = max(_PIECE, length)
+    first = max(0, at + length - width)
+    return any(
+        repeats_prompt(text[start : start + width], messages)
+        for start in range(first, at + 1)
+    )

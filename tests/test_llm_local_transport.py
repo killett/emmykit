@@ -574,3 +574,31 @@ def server_without_litellm() -> Iterator[Server]:
     """
     with serve(Answer(body=COMPLETION)) as server:
         yield server
+
+
+CREDIT_PROMPT = "Explain what a negative credit balance on a card statement means."
+QUOTED = f"Invalid input: '{CREDIT_PROMPT}'"
+OWN_WORDS = "Your credit balance is too low to access the API."
+
+
+@pytest.mark.parametrize(
+    ("prompt", "message", "expected"),
+    [
+        # The phrase is looked for in the whole body, quoted prompt and all.
+        (CREDIT_PROMPT, QUOTED, RequestRejectedError),
+        # A phrase is dropped because the prompt holds it, quoted or not.
+        (CREDIT_PROMPT, OWN_WORDS, AccountError),
+        # A phrase is dropped everywhere once it is quoted anywhere.
+        (CREDIT_PROMPT, f"{QUOTED} {OWN_WORDS}", AccountError),
+        # Only the start of the body is checked for a quote.
+        (CREDIT_PROMPT, "x " * 300 + QUOTED, RequestRejectedError),
+    ],
+)
+def test_a_quoted_prompt_is_not_about_the_account(
+    prompt: str, message: str, expected: type[TransportError]
+) -> None:
+    """Fails if the prompt's own words, quoted back, rest the host."""
+    with serve(Answer(status=400, body={"message": message})) as server:
+        error = _failure(_request(server.url, prompt=prompt))
+
+    assert type(error) is expected

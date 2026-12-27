@@ -34,6 +34,8 @@ All notable changes to `emmykit` are documented here. Format follows
 - `LLMConfig.rate_db_path` takes its default when a config is made, not when
   emmykit is imported. Requests to a local server are not counted there, unless
   `rate_limits` names it; only the time and the tokens of its replies are kept.
+- A refusal that quotes a prompt about, say, a "credit balance" is no longer
+  taken for a problem with the account, which rested the host for ten minutes.
 
 ## [0.9.0] - 2026-12-26
 

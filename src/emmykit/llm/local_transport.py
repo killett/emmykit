@@ -26,7 +26,6 @@ from urllib import request as urlrequest
 
 from emmykit.llm.catalogue import HostInfo
 from emmykit.llm.transport import (
-    ACCOUNT_WORDS,
     CONNECT_TIMEOUT,
     MAX_MESSAGE,
     TOO_LONG_WORDS,
@@ -39,6 +38,7 @@ from emmykit.llm.transport import (
     RequestRejectedError,
     TransientError,
     TransportError,
+    account_words,
     no_answer,
     repeats_prompt,
     reply_text,
@@ -397,7 +397,7 @@ def _refusal(error: urlerror.HTTPError, request: Request) -> TransportError:
     if status in (400, 413, 422, 429):
         # The words are searched in the raw text: servers shape errors variously.
         words = raw.lower()
-        if any(phrase in words for phrase in ACCOUNT_WORDS):
+        if account_words(words, request.messages):
             return AccountError(message, headers=headers)
         if status == 429:
             delay = retry_delay(headers, now=datetime.now(UTC))
