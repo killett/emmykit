@@ -1,8 +1,7 @@
 # LLM module modernization — design
 
 Date: 2026-12-23. Status: **approved by the owner on 2026-12-24**; stages 0
-to 2 are released as 0.8.0 and stage 3 as 0.9.0; stage 4 is built on branch
-`llm-limiter`, not yet released, and awaits the owner's live check; the owner
+to 2 are released as 0.8.0, stage 3 as 0.9.0 and stage 4 as 0.10.0; the owner
 accepted the scoring rule for stage 2 on 2026-12-24. A
 reviewer read it once as a builder would before approval; what they found is
 folded in.

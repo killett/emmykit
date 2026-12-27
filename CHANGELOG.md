@@ -6,6 +6,16 @@ All notable changes to `emmykit` are documented here. Format follows
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-27
+
+`LLMs` learns each model's rate limits from the provider's own replies and keeps
+to them, and knows how fast each model answers. A program on an account with high
+limits no longer waits as if it had low ones.
+
+To upgrade: no setting was removed. Upgrade all programs that share a rate log
+together, because one with 0.9.0 can wait without end beside a faster one with
+this version. If you set `speed_floor`, it now has an effect.
+
 ### Added
 
 - `LLMs` learns the rate limits of each OpenAI, Anthropic and Mistral model from

@@ -8,7 +8,8 @@ Read this first in every session (see `AGENTS.md`).
 design (the package move; the catalogue and the cleared policy; skills from
 open benchmark data) were merged into `main` on 2026-12-26 (pull request #1).
 They were released as 0.8.0 the same day. Stage 3 (transport and client) was
-merged on 2026-12-26 (pull request #3) and released as 0.9.0.
+merged on 2026-12-26 (pull request #3) and released as 0.9.0. Stage 4 (limiter)
+was merged on 2026-12-27 (pull request #4) and released as 0.10.0.
 
 - Research notes: `docs/superpowers/specs/2026-12-23-llm-modernization-research.md`
 - Design doc: `docs/superpowers/specs/2026-12-23-llm-modernization-design.md`
@@ -53,13 +54,11 @@ merged on 2026-12-26 (pull request #3) and released as 0.9.0.
   `docs/superpowers/plans/2026-12-26-llm-transport-and-client.md`. The execution ledger
   is the git-ignored
   `.superpowers/sdd/2026-12-26-llm-transport-and-client/progress.md`.
-- Plan for stage 4 (limiter), on branch `llm-limiter`, 8 tasks:
-  `docs/superpowers/plans/2026-12-26-llm-limiter.md`. The owner approved it
-  on 2026-12-26. Its working notes are in the git-ignored
-  `.superpowers/sdd/2026-12-26-llm-limiter/progress.md`.
-- All 8 tasks of that plan are done.
-- **Next action:** the owner merges pull request #4 (`llm-limiter`); then, with
-  the owner's go-ahead, release 0.10.0 as `RELEASING.md` says.
+- Plan for stage 4 (limiter), approved by the owner on 2026-12-26, all 8 tasks
+  done: `docs/superpowers/plans/2026-12-26-llm-limiter.md`. Its working notes are
+  in the git-ignored `.superpowers/sdd/2026-12-26-llm-limiter/progress.md`.
+- **Next action:** the owner decides whether stage 5 (optional extras) gets a
+  plan, and which of its parts.
 
 ## Deferred items
 
