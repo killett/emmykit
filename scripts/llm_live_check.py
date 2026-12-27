@@ -8,7 +8,11 @@ It says what it will send and what that can cost at most, and asks before it
 sends anything. For each provider whose key is set it
 
 * sends "ping" through `LLMs`, as a program would, and says which model answered,
-  what that cost and how long it took;
+  what that cost and how long it took, which rate limits were learned from the
+  answer (their names, not their values), and whether the rate log then holds the
+  tokens that the reply used;
+* asks the cheapest model through `LLMs` for the numbers from one to sixty, to
+  measure how fast it answers;
 * if a second provider has a key too, sends "ping" through `LLMs` with a wrong
   key for this one, to see that the second answers;
 * sends a few more requests, most of them meant to be refused, to learn the
@@ -30,26 +34,36 @@ import math
 import os
 import platform
 import re
+import sqlite3
 import sys
 import tempfile
 import time
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any, Final
 
-from emmykit.llm import LLMConfig, LLMs
+from emmykit.llm import Completion, LLMConfig, LLMs
 from emmykit.llm.catalogue import CatalogueEntry
 from emmykit.llm.failover import Attempt
 from emmykit.llm.litellm_transport import request_arguments
+from emmykit.llm.rate_log import RateLog
 from emmykit.llm.transport import Request
 
 HOSTS: Final = ("openai", "anthropic", "mistral")
 DEFAULT_OUT: Final = "llm_live_fixtures.json"
 PROMPT: Final = "ping"
+SPEED_PROMPT: Final = "Write the numbers from one to sixty as words."
+SPEED_MAX_TOKENS: Final = 600
+_LIMIT_WORDS: Final = {
+    "rpm": "requests",
+    "tpm_in": "tokens in",
+    "tpm_out": "tokens out",
+    "tpm_sum": "tokens",
+}
 TOKENS_PER_WORD: Final = 2  # as Anthropic counted it in a real run
 SYSTEM: Final = "Answer with one word."
 BAD_KEY: Final = "live-check-not-a-key"
@@ -79,7 +93,8 @@ class Case:
     """One request to make.
 
     Attributes:
-        name: What the case is called in the results.
+        name: What the case is called in the results. A "speed" case sent through
+            `LLMs` asks for a longer reply, to measure how fast it comes.
         row: The model it is about.
         arguments: What to pass to `litellm.completion` beyond the usual, or
             ``None`` to send it through `LLMs`.
@@ -178,6 +193,7 @@ def choose_cases(
     longest = cheapest.max_output or cheapest.context or MAX_TOKENS
     cases = [
         Case("library", cheapest, None),
+        Case("speed", cheapest, None, SPEED_MAX_TOKENS),
         Case("success", cheapest),
         Case("bad key", cheapest, {"api_key": BAD_KEY}, 0),
         Case("unknown model", cheapest, {"model": "no-such-model-live-check"}, 0),
@@ -262,10 +278,81 @@ def _describe_attempts(
     ]
 
 
+def _last_counts(model: str) -> tuple[int, int] | None:
+    """Return the tokens in and out of the model's last row in the rate log.
+
+    Args:
+        model: The model's canonical name.
+
+    Returns:
+        The counts; None if there is no such row or the log cannot be read.
+    """
+    if not THROTTLE_DB.is_file():
+        return None
+    try:
+        with closing(sqlite3.connect(THROTTLE_DB)) as conn:
+            row: tuple[int, int] | None = conn.execute(
+                "SELECT tokens_in, tokens_out FROM requests WHERE name=? "
+                "ORDER BY rowid DESC LIMIT 1",
+                (model,),
+            ).fetchone()
+    except sqlite3.Error:
+        return None
+    return row
+
+
+def _counted_as_used(model: str, done: Completion) -> bool | None:
+    """Return whether the rate log holds the token counts that the reply states.
+
+    Args:
+        model: The model's canonical name.
+        done: The reply.
+
+    Returns:
+        None if the reply states no counts.
+    """
+    stated = (done.tokens_in, done.tokens_out)
+    if stated == (None, None):
+        return None
+    logged = _last_counts(model)
+    return logged is not None and all(
+        count is None or count == kept for count, kept in zip(stated, logged)
+    )
+
+
+def _observed(case: Case, done: Completion | None) -> dict[str, Any]:
+    """Return what the rate log shows after a case sent through `LLMs`.
+
+    Args:
+        case: The case; one behind a wrong key shows nothing.
+        done: The reply, or None if there is none.
+
+    Returns:
+        For a speed case the reply's length and the model's speed; for another,
+        the names of the limits learned and whether the reply's tokens were counted.
+    """
+    model = case.row.name
+    if case.behind is not None:
+        return {}
+    if case.name == "speed":
+        speed = None if done is None else RateLog(THROTTLE_DB).speeds().get(model)
+        return {
+            "tokens_out": None if done is None else done.tokens_out,
+            "speed": None if speed is None else round(speed, 1),
+        }
+    learned = RateLog(THROTTLE_DB).learned().get(model)
+    return {
+        "limits_learned": [
+            name for name in _LIMIT_WORDS if learned and getattr(learned, name) > 0
+        ],
+        "counted_as_used": None if done is None else _counted_as_used(model, done),
+    }
+
+
 def run_library(
     case: Case, make_llms: Callable[[], LLMs], secrets: Sequence[str]
 ) -> dict[str, Any]:
-    """Send the prompt through `LLMs`.
+    """Send the case's prompt through `LLMs`, and note what the rate log then shows.
 
     There is no other model to fall back on, unless the case has one behind a
     wrong key. Each model gets one request, as the cost that was shown says: a
@@ -284,8 +371,10 @@ def run_library(
             )
         )
         wrong = llms._hosts[case.row.host].env if case.behind is not None else ()
+        timed = case.name == "speed"
+        prompt, system = (SPEED_PROMPT, "") if timed else (PROMPT, SYSTEM)
         with _wrong_key(wrong):
-            done = llms.complete(PROMPT, SYSTEM, case.row.name, 0.0, MAX_TOKENS)
+            done = llms.complete(prompt, system, case.row.name, 0.0, case.max_tokens)
     except Exception as error:  # noqa: BLE001 - every failure is a result
         failed: dict[str, Any] = {
             "outcome": "error",
@@ -297,7 +386,7 @@ def run_library(
                 "asked": case.row.name,
                 "attempts": _describe_attempts(tried, secrets),
             }
-        return failed
+        return failed | _observed(case, None)
     result: dict[str, Any] = {
         "outcome": "ok" if done.text.strip() else "empty reply",
         "model": done.model,
@@ -310,7 +399,7 @@ def run_library(
     if case.behind is not None:
         result["asked"] = case.row.name
         result["attempts"] = _describe_attempts(done.attempts, secrets)
-    return result
+    return result | _observed(case, done)
 
 
 def _print_library(case: Case, result: Mapping[str, Any]) -> bool:
@@ -318,15 +407,43 @@ def _print_library(case: Case, result: Mapping[str, Any]) -> bool:
     expected = (case.behind or case.row).name
     good = result["outcome"] == "ok" and result["model"] == expected
     how = ", through LLMs" if case.behind is None else " with a wrong key"
+    if case.name == "speed":
+        how = ", timed through LLMs"
     line = f"{'worked' if good else 'FAILED'}  {case.row.name}{how}"
     if "error" in result:
         print(line)
         print(f"        {result['error']['message']}")
+        _print_observed(result)
         return good
     cost = "cost unknown" if result["cost"] is None else f"${result['cost']:.6f}"
     answered = "" if case.behind is None else f" {result['model']} answered,"
     print(f"{line}:{answered} {cost}, {result['seconds']:.2f} s")
+    _print_observed(result)
     return good
+
+
+def _print_observed(result: Mapping[str, Any]) -> None:
+    """Print in a short line what the rate log showed, if the case noted any."""
+    if "speed" in result:
+        speed = result["speed"]
+        shown = "not measured" if speed is None else f"{speed} tokens/s"
+        print(f"        speed: {shown}")
+    if "limits_learned" not in result:
+        return
+    words = [_LIMIT_WORDS[name] for name in result["limits_learned"]]
+    learned = "nothing"
+    if words:
+        listed = " and ".join(filter(None, (", ".join(words[:-1]), words[-1])))
+        learned = f"{listed} a minute"
+    line = f"        learned: {learned}"
+    if result["outcome"] != "error":
+        counted = {
+            True: "counted as used",
+            False: "NOT counted as used",
+            None: "the reply states no token counts",
+        }[result["counted_as_used"]]
+        line += f"; {counted}"
+    print(line)
 
 
 def run_raw(case: Case, litellm: Any, secrets: Sequence[str]) -> dict[str, Any]:

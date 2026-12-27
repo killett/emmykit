@@ -18,6 +18,7 @@ import pytest
 
 from emmykit import llm
 from emmykit.llm import LLMs
+from emmykit.llm.rate_log import Grant, RateLog
 from tests._llm_samples import sample_catalogue
 
 _PATH = Path(__file__).parents[1] / "scripts" / "llm_live_check.py"
@@ -62,9 +63,17 @@ class Response(Choice):
     }
 
 
+SPEED_PROMPT = "Write the numbers from one to sixty as words."
+
+
+def _timed(request: dict[str, Any]) -> bool:
+    """Return whether this is the request that measures speed."""
+    return bool(request["messages"][-1]["content"] == SPEED_PROMPT)
+
+
 def _raw(sent: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Return the requests that were not made through `LLMs`: no system message."""
-    return [r for r in sent if len(r["messages"]) == 1]
+    """Return the requests not made through `LLMs`: one message, not the timed one."""
+    return [r for r in sent if len(r["messages"]) == 1 and not _timed(r)]
 
 
 @pytest.fixture
@@ -253,7 +262,8 @@ def test_the_long_prompt_is_only_sent_when_asked_for(
     more, and a word is at least one token.
     """
     _run()
-    assert max(len(r["messages"][-1]["content"].split()) for r in sent) == 1
+    words = [len(r["messages"][-1]["content"].split()) for r in sent if not _timed(r)]
+    assert max(words) == 1
     sent.clear()
     _run("y", "--long-prompt")
     long = [r for r in sent if len(r["messages"][-1]["content"].split()) > 200_000]
@@ -519,9 +529,10 @@ def test_a_case_through_llms_is_one_request_with_the_scripts_time_limit(
 
     monkeypatch.setattr(sys.modules["litellm"], "completion", busy)
     assert _run() == 1
-    through = [r for r in sent if len(r["messages"]) == 2]
-    # Three library cases, and two with a wrong key that ask two models each.
-    assert len(through) == 3 + 2 * 2
+    through = [r for r in sent if len(r["messages"]) == 2 or _timed(r)]
+    # Three library cases, two timed ones, and two with a wrong key that ask two
+    # models each.
+    assert len(through) == 3 + 2 + 2 * 2
     assert {r["timeout"].read for r in through} == {live.TIMEOUT_SECONDS}
 
 
@@ -569,3 +580,285 @@ def test_the_cost_of_a_wrong_key_case_is_that_of_the_model_behind() -> None:
     rows = sample_catalogue().entries
     case = live.Case(WRONG, rows[MINI], None, behind=rows[HAIKU])
     assert live.most_it_can_cost([case]) == pytest.approx(102e-6 + 5120e-6)
+
+
+SONNET = "anthropic/claude-sonnet-5-6"
+# Made up, and unlike any other number that the script handles.
+STATED = {
+    "openai/": {
+        "x-ratelimit-limit-tokens": "765432",
+        "x-ratelimit-limit-requests": "4321",
+    },
+    "anthropic/": {
+        "anthropic-ratelimit-output-tokens-limit": "87654",
+        "anthropic-ratelimit-input-tokens-limit": "654321",
+        "anthropic-ratelimit-requests-limit": "3456",
+    },
+}
+
+
+def _library(tmp_path: Path) -> dict[str, dict[str, Any]]:
+    """Return the recorded library cases by model."""
+    return {c["model"]: c for c in _cases(tmp_path) if c["case"] == "library"}
+
+
+def _speed(tmp_path: Path) -> dict[str, dict[str, Any]]:
+    """Return the recorded speed cases by model."""
+    return {c["model"]: c for c in _cases(tmp_path) if c["case"] == "speed"}
+
+
+def _answering(
+    monkeypatch: pytest.MonkeyPatch, change: Callable[[dict[str, Any], Any], None]
+) -> None:
+    """Let `change` alter each answer of the fake, given the request for it."""
+    works: Callable[..., Any] = sys.modules["litellm"].completion
+
+    def completion(**kwargs: Any) -> Any:
+        answer = works(**kwargs)
+        change(kwargs, answer)
+        return answer
+
+    monkeypatch.setattr(sys.modules["litellm"], "completion", completion)
+
+
+def _state_limits(kwargs: dict[str, Any], answer: Any) -> None:
+    """Put the made-up limits of the provider on an answer."""
+    for prefix, headers in STATED.items():
+        if kwargs["model"].startswith(prefix):
+            answer._response_headers = headers
+
+
+def test_a_library_case_names_the_learned_limits_and_not_their_values(
+    sent: list[dict[str, Any]],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Fails if a figure is shown, a name is lost, or the order is that of arrival.
+
+    OpenAI states requests, and tokens in and out together; Anthropic states
+    requests, tokens in and tokens out, here in the reverse order.
+    """
+    _answering(monkeypatch, _state_limits)
+    assert _run() == 0
+    library = _library(tmp_path)
+    assert library[MINI]["limits_learned"] == ["rpm", "tpm_sum"]
+    assert library[HAIKU]["limits_learned"] == ["rpm", "tpm_in", "tpm_out"]
+    out = capsys.readouterr().out
+    assert "        learned: requests and tokens a minute; counted as used\n" in out
+    assert (
+        "        learned: requests, tokens in and tokens out a minute; "
+        "counted as used\n"
+    ) in out
+    cases = _cases(tmp_path)
+    new = [{k: c.get(k) for k in ("limits_learned", "speed")} for c in cases]
+    for headers in STATED.values():
+        for figure in headers.values():
+            assert figure not in out
+            assert figure not in json.dumps(new)
+
+
+def test_a_provider_that_states_no_limit_has_nothing_learned(
+    sent: list[dict[str, Any]], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Fails if assumed limits are passed off as learned ones."""
+    _run()
+    assert [c["limits_learned"] for c in _library(tmp_path).values()] == [[], [], []]
+    assert "        learned: nothing; counted as used\n" in capsys.readouterr().out
+
+
+def test_only_library_cases_without_a_wrong_key_say_what_was_learned(
+    sent: list[dict[str, Any]], tmp_path: Path
+) -> None:
+    """Fails if the new fields go to other kinds of case."""
+    _run()
+    having = {c["case"] for c in _cases(tmp_path) if "limits_learned" in c}
+    assert having == {"library"}
+    assert {c["case"] for c in _cases(tmp_path) if "counted_as_used" in c} == {
+        "library"
+    }
+
+
+@pytest.mark.parametrize("lost", ["tokens_in", "tokens_out"])
+def test_a_reservation_that_was_not_corrected_is_not_counted_as_used(
+    lost: str,
+    sent: list[dict[str, Any]],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Fails if only one of the two counts is compared, or neither.
+
+    The rate log is made to drop one count, so the row keeps what was reserved.
+    """
+    finish = RateLog.finish
+
+    def forgets(self: RateLog, model: str, row: int | None, **kwargs: Any) -> None:
+        finish(self, model, row, **{**kwargs, lost: None})
+
+    monkeypatch.setattr(RateLog, "finish", forgets)
+    _run()
+    assert _library(tmp_path)[MINI]["counted_as_used"] is False
+    assert "learned: nothing; NOT counted as used\n" in capsys.readouterr().out
+
+
+def test_another_models_row_does_not_count_for_a_request_that_was_not_logged(
+    sent: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Fails if the last row is compared whichever model's it is.
+
+    Nothing is logged for Haiku, and the row before it, of another model, holds
+    the same counts.
+    """
+    reserve = RateLog.reserve
+
+    def skips(self: RateLog, provider: str, model: str, *rest: Any) -> Grant:
+        return Grant() if model == HAIKU else reserve(self, provider, model, *rest)
+
+    monkeypatch.setattr(RateLog, "reserve", skips)
+    _run()
+    library = _library(tmp_path)
+    assert library[MINI]["counted_as_used"] is True
+    assert library[HAIKU]["counted_as_used"] is False
+
+
+def test_a_rate_log_that_cannot_be_read_does_not_end_the_run(
+    sent: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Fails if reading a file that is no database raises."""
+
+    def spoil(kwargs: dict[str, Any], answer: Any) -> None:
+        for name in ("rate.db-wal", "rate.db-shm"):
+            (tmp_path / name).unlink(missing_ok=True)
+        (tmp_path / "rate.db").write_bytes(b"not a database " * 100)
+
+    _answering(monkeypatch, spoil)
+    assert _run() == 0
+    assert _library(tmp_path)[MINI]["counted_as_used"] is False
+    assert _library(tmp_path)[MINI]["limits_learned"] == []
+
+
+def test_a_reply_without_token_counts_cannot_be_compared(
+    sent: list[dict[str, Any]],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Fails if a reply that states nothing is called counted, or not counted."""
+
+    def silent(kwargs: dict[str, Any], answer: Any) -> None:
+        answer.usage = Choice(prompt_tokens=None, completion_tokens=None)
+
+    _answering(monkeypatch, silent)
+    _run()
+    assert _library(tmp_path)[MINI]["counted_as_used"] is None
+    out = capsys.readouterr().out
+    assert "learned: nothing; the reply states no token counts\n" in out
+
+
+def test_a_failed_library_call_has_no_counts_and_its_speed_is_still_tried(
+    sent: list[dict[str, Any]],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Fails if an earlier row is compared, or the speed case is given up."""
+
+    def broken(kwargs: dict[str, Any], answer: Any) -> None:
+        if kwargs["model"] == HAIKU and len(kwargs["messages"]) == 2:
+            raise ValueError("refused")
+
+    _answering(monkeypatch, broken)
+    assert _run() == 1
+    case = _library(tmp_path)[HAIKU]
+    assert (case["outcome"], case["counted_as_used"]) == ("error", None)
+    assert case["limits_learned"] == []
+    assert _speed(tmp_path)[HAIKU]["outcome"] == "ok"
+    assert "        learned: nothing\n" in capsys.readouterr().out
+
+
+@pytest.fixture
+def slow(monkeypatch: pytest.MonkeyPatch, sent: list[dict[str, Any]]) -> list[int]:
+    """Let the timed reply take 2.345 s on a fake clock; return its token count."""
+    now = [1000.0]
+    tokens = [200]
+    monkeypatch.setattr(time, "monotonic", lambda: now[0])
+
+    def take_time(kwargs: dict[str, Any], answer: Any) -> None:
+        if _timed(kwargs):
+            now[0] += 2.345
+            answer.usage = Choice(prompt_tokens=12, completion_tokens=tokens[0])
+
+    _answering(monkeypatch, take_time)
+    return tokens
+
+
+def test_each_provider_is_timed_with_its_cheapest_model(
+    sent: list[dict[str, Any]],
+    slow: list[int],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Fails if the wrong model, prompt or length is sent, or the speed is off.
+
+    200 tokens in 2.345 s are 85.29 a second.
+    """
+    assert _run() == 0
+    timed = [(r["model"], r["messages"], r) for r in sent if _timed(r)]
+    assert [(model, len(messages)) for model, messages, _ in timed] == [
+        (MINI, 1),
+        (HAIKU, 1),
+    ]
+    assert [
+        r.get("max_tokens", r.get("max_completion_tokens")) for _, _, r in timed
+    ] == [600, 600]
+    speed = _speed(tmp_path)
+    assert sorted(speed) == [HAIKU, MINI]
+    assert [(c["tokens_out"], c["speed"]) for c in speed.values()] == [(200, 85.3)] * 2
+    out = capsys.readouterr().out
+    assert re.search(rf"worked  {MINI}, timed through LLMs: \$\d", out)
+    assert out.count("        speed: 85.3 tokens/s\n") == 2
+
+
+def test_a_reply_too_short_to_time_has_no_speed(
+    sent: list[dict[str, Any]],
+    slow: list[int],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Fails if the script divides for itself: the rate log takes 50 tokens or more."""
+    slow[0] = 49
+    assert _run() == 0
+    case = _speed(tmp_path)[MINI]
+    assert (case["tokens_out"], case["speed"]) == (49, None)
+    assert "        speed: not measured\n" in capsys.readouterr().out
+
+
+def test_a_failed_timed_request_fails_the_run_and_has_no_speed(
+    sent: list[dict[str, Any]],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Fails if a timed request that was refused passes, or ends the run."""
+
+    def broken(kwargs: dict[str, Any], answer: Any) -> None:
+        if kwargs["model"] == MINI and _timed(kwargs):
+            raise ValueError("refused")
+
+    _answering(monkeypatch, broken)
+    assert _run() == 1
+    case = _speed(tmp_path)[MINI]
+    assert (case["outcome"], case["tokens_out"], case["speed"]) == ("error", None, None)
+    assert _speed(tmp_path)[HAIKU]["outcome"] == "ok"
+    assert f"FAILED  {MINI}, timed through LLMs\n" in capsys.readouterr().out
+
+
+def test_the_cost_of_the_timed_case_is_that_of_600_tokens() -> None:
+    """Fails if the timed request is left out of the cost or priced at another length.
+
+    102 tokens in at $0.25 per million and 600 out at $1.
+    """
+    row = sample_catalogue().entries[MINI]
+    [case] = [c for c in live.choose_cases([row]) if c.name == "speed"]
+    assert live.most_it_can_cost([case]) == pytest.approx(25.5e-6 + 600e-6)
