@@ -232,8 +232,8 @@ class LiteLLMTransport:
 def request_arguments(request: Request) -> dict[str, Any]:
     """Turn a request into the arguments of LiteLLM's ``completion()``.
 
-    Connecting has a shorter limit than the answer. LiteLLM 1.73.6 and 1.101.0 keep
-    it for OpenAI only, and give the others the whole time for both.
+    Connecting has a shorter limit than the answer. LiteLLM before 1.112.0
+    keeps it for OpenAI only, and gives the others the whole time for both.
 
     Args:
         request: The request.

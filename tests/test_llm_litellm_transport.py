@@ -236,8 +236,8 @@ def test_connecting_has_a_limit_of_its_own(
 ) -> None:
     """Fails if a host that ignores us is waited for as long as an answer."""
     release = tuple(int(part) for part in version("litellm").split(".")[:3])
-    if provider != "openai" and release < (1, 114, 2):
-        pytest.skip("1.73.6 and 1.101.0 keep the limit for OpenAI only")
+    if provider != "openai" and release < (1, 112, 0):
+        pytest.skip("before 1.112.0, LiteLLM keeps the limit for OpenAI only")
     monkeypatch.setattr(litellm_transport, "CONNECT_TIMEOUT", 0.2)
     with unreachable() as url:
         address = url if provider == "anthropic" else f"{url}/v1"
