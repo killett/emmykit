@@ -1129,6 +1129,8 @@ class LLMs:
             prepare=prepare,
             last_resort=self._last_resort(requested, fit),
         )
+        if reply.finish_reason == "length":
+            self._warn_cut_off(name, fit(name)[1], empty=not reply.text.strip())
         row = self._row_of(name)
         return Completion(
             text=reply.text,
@@ -1276,6 +1278,22 @@ class LLMs:
         else:  # the other model had to wait for the throttle meanwhile
             period = "was left alone until now"
         logging.warning("Model %s %s, because it or its host failed; asking %s instead", requested, period, instead)
+
+    def _warn_cut_off(self, name: str, max_tokens: int, *, empty: bool) -> None:
+        """
+        Warn that an answer ended at its limit.
+
+        Args:
+            name:       The model's canonical name.
+            max_tokens: The limit.
+            empty:      Whether there is no text at all.
+        """
+        if empty:
+            logging.warning("Model %s spent its whole limit of max_tokens=%d before it answered, so the text is empty; "
+                            "raise max_tokens", name, max_tokens)
+        else:
+            logging.warning("The answer of model %s is cut off at its limit of max_tokens=%d; raise max_tokens to get "
+                            "all of it", name, max_tokens)
 
     def _account_host(self, name: str) -> str:
         """Return the host that a model's failures are held against; outside the catalogue, LiteLLM's provider prefix."""

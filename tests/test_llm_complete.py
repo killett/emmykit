@@ -233,6 +233,45 @@ def test_an_empty_reply_is_returned_with_its_reason() -> None:
     assert len(fake.requests) == 1
 
 
+@pytest.mark.parametrize(
+    ("text", "said", "unsaid"),
+    [
+        ("", "empty", "cut off"),
+        (" \n", "empty", "cut off"),
+        ("In the g", "cut off", "empty"),
+    ],
+)
+def test_an_answer_that_hit_its_limit_says_so(
+    caplog: pytest.LogCaptureFixture, text: str, said: str, unsaid: str
+) -> None:
+    """Fails if a loop writes empty or half answers without a word about the reason.
+
+    The prompt leaves gpt-5-mini 100 of the 500 tokens that were asked for.
+    """
+    fake = ScriptedTransport(
+        RequestRejectedError("no"), Reply(text, "length"), tokens=900
+    )
+    models = applied(fake, catalogue=changed(mini={"context": 1000}))
+    assert models.send_prompt(PROMPT, SYSTEM, LUNA, 0.0, 500) == text
+    [line] = [
+        record.getMessage()
+        for record in caplog.records
+        if record.levelno == logging.WARNING and "max_tokens=100" in record.getMessage()
+    ]
+    assert MINI in line and said in line and unsaid not in line
+    assert "raise max_tokens" in line
+    assert "In the g" not in caplog.text
+
+
+@pytest.mark.parametrize("reason", ["stop", None, "tool_calls"])
+def test_an_answer_that_ended_by_itself_is_no_cause_for_a_warning(
+    caplog: pytest.LogCaptureFixture, reason: str | None
+) -> None:
+    """Fails if every answer, or every empty one, is reported as cut off."""
+    applied(ScriptedTransport(Reply("", reason))).complete(PROMPT)
+    assert caplog.messages == []
+
+
 def test_a_completion_does_not_show_its_text() -> None:
     """Fails if printing or logging the result shows what the model said."""
     done = applied(ScriptedTransport("In the gyre.")).complete(PROMPT)
