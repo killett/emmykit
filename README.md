@@ -4083,7 +4083,7 @@ you still want.
 Command line:
 
     python -m emmykit.llm refresh   update the cached catalogue and scores
-    python -m emmykit.llm show      list chat models, prices and skills
+    python -m emmykit.llm show      list chat models, prices, skills and speeds
     python -m emmykit.llm check     report problems in the policy and the data
 
 All three take --cache-dir. show and check also take --refresh auto|never,
@@ -4182,6 +4182,18 @@ Use one LLMs object in one thread only; give each thread its own.
 A program that starts without the internet uses its local models only, and
 complete() stays with them when the internet is back. Call
 refresh_selection() to choose among all models again.
+
+Speed:
+
+A reply's speed is its tokens over the seconds of the whole request, the wait
+for the first token included, but not a wait for the rate limits. A model's
+speed is the median over those of its last 20 replies of the last 30 days that
+have at least 50 tokens, as the rate log (rate_db_path) records them;
+apply_config() and refresh_selection() read it. Only models that were used have
+a speed, so the strategy "fastest" prefers one of those, and speed_floor keeps
+those that are known to reach it, or every model if none is. To measure a model,
+name it in a call or two that get a reply of some length. With
+rate_throttle=False nothing is recorded or read, and no speed is known.
 
 Failures:
 
@@ -4344,7 +4356,7 @@ Attributes:
 
 **Fields:** `text`, `model`, `host`, `finish_reason`, `tokens_in`, `tokens_out`, `cost`, `seconds`, `attempts`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L442)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L455)
 
 </details>
 
@@ -4359,7 +4371,7 @@ Configuration for LLM selection and usage. Data only.
 
 **Fields:** `only_cleared_models`, `only_local_models`, `allow_local_models`, `vllm_base_url`, `local_endpoints`, `hosts`, `catalogue_refresh`, `catalogue_max_age`, `cache_dir`, `policy_path`, `rate_throttle`, `rate_headroom`, `rate_retry_max_wait`, `rate_db_path`, `rate_limits`, `retries_per_model`, `max_failover_candidates`, `request_timeout`, `availability_probe`, `availability_probe_ttl_sec`, `availability_probe_timeout`, `availability_probe_allow_costly`, `selection_strategy`, `min_context_tokens`, `assumed_prompt_tokens`, `assumed_output_tokens`, `candidate_models`, `default_temperature`, `max_tokens`, `model_scores`, `prefer_code`, `prefer_low_TTFT`, `prefer_local`, `max_estimated_cost`, `allow_unknown_price`, `speed_floor`, `model_filter`, `provider_filter`, `weight_price`, `weight_code_skill`, `weight_general_skill`, `weight_TTFT`, `weight_speed`, `weight_nonlocal_penalty`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L305)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L317)
 
 </details>
 
@@ -4385,7 +4397,7 @@ Choose an LLM by cost, skill and availability, and send it prompts.
 
 **Public methods:** `alternative_model`, `apply_config`, `complete`, `describe_selection`, `get_config`, `list_candidates`, `refresh_selection`, `register_strategy`, `send_prompt`, `tokenize`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L581)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L597)
 
 </details>
 
@@ -4398,11 +4410,11 @@ Choose an LLM by cost, skill and availability, and send it prompts.
 Information about a candidate Large Language Model (LLM).
 ```
 
-**Fields:** `name`, `provider`, `context_window`, `input_cost_per_token`, `output_cost_per_token`, `available`, `is_local`, `cleared`, `runtime`, `parameters`, `code_skill`, `general_skill`, `TTFT`, `speed`, `meta`, `host`, `lab`, `max_output_tokens`, `release_date`, `code_skill_source`, `general_skill_source`.
+**Fields:** `name`, `provider`, `context_window`, `input_cost_per_token`, `output_cost_per_token`, `available`, `is_local`, `cleared`, `runtime`, `parameters`, `code_skill`, `general_skill`, `TTFT`, `speed`, `meta`, `host`, `lab`, `max_output_tokens`, `release_date`, `code_skill_source`, `general_skill_source`, `speed_source`.
 
 **Public methods:** `estimate_cost`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L394)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L406)
 
 </details>
 
@@ -4420,7 +4432,7 @@ Context passed to strategy functions; extras["config"] is the LLMConfig being se
 
 **Fields:** `tokens_in`, `tokens_out`, `min_context_tokens`, `require_local`, `require_cleared`, `extras`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L430)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L443)
 
 </details>
 
@@ -4438,7 +4450,7 @@ Enumeration of selection strategies for model selection.
 
 **Public methods:** `capitalize`, `casefold`, `center`, `count`, `encode`, `endswith`, `expandtabs`, `find`, `format`, `format_map`, `index`, `isalnum`, `isalpha`, `isascii`, `isdecimal`, `isdigit`, `isidentifier`, `islower`, `isnumeric`, `isprintable`, `isspace`, `istitle`, `isupper`, `join`, `ljust`, `lower`, `lstrip`, `maketrans`, `partition`, `removeprefix`, `removesuffix`, `replace`, `rfind`, `rindex`, `rjust`, `rpartition`, `rsplit`, `rstrip`, `split`, `splitlines`, `startswith`, `strip`, `swapcase`, `title`, `translate`, `upper`, `zfill`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L294)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L306)
 
 </details>
 
@@ -4450,7 +4462,7 @@ Enumeration of selection strategies for model selection.
 StrategyFn: TypeAlias = collections.abc.Callable[[collections.abc.Sequence[emmykit.llm.ModelInfo], emmykit.llm.SelectionContext], emmykit.llm.ModelInfo]
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L439)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L452)
 
 </details>
 

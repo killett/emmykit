@@ -19,6 +19,12 @@ All notable changes to `emmykit` are documented here. Format follows
 - `describe_selection()` shows the `rate_limit` of each model that was
   considered. There and in `model_info`, it now has `tpm_sum` (tokens in and out
   together) and `source`: `config`, `learned`, `assumed` or `none`.
+- The speed of a model is the one observed on this computer, in output tokens per
+  second of the whole request. `model_info`, `ModelInfo` and
+  `describe_selection()` hold it, with `speed_source` (`observed` or `none`)
+  beside it, and the strategy `fastest`, `speed_floor` and `weight_speed` now
+  work with it. Only models that were used have one.
+- `python -m emmykit.llm show` has a column `tokens/s`.
 
 ### Changed
 

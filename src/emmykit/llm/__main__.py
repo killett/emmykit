@@ -17,7 +17,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from emmykit.hosts import IS_NASA_COMPUTER
-from emmykit.llm import LLMConfig
+from emmykit.llm import LLMConfig, rate_log
 from emmykit.llm.catalogue import Catalogue, CatalogueEntry
 from emmykit.llm.litellm_transport import obstacles, redirects
 from emmykit.llm.loading import LoadedRows, load_rows, refresh_mode
@@ -75,6 +75,7 @@ _SHOW_HEADER = [
     "code skill",
     "code source",
     "code metric",
+    "tokens/s",
 ]
 # The names refresh_scores answers with, and the ones printed for them.
 _SCORES_DOCUMENTS = (("Epoch index", "epoch index"), ("benchmarks", "benchmarks"))
@@ -248,7 +249,9 @@ def _skill_cells(skill: Skill) -> list[str]:
     return ["?" if skill.value is None else f"{skill.value:.3f}", skill.source]
 
 
-def _cells(entry: CatalogueEntry, verdict: Verdict, skills: RowScores) -> list[str]:
+def _cells(
+    entry: CatalogueEntry, verdict: Verdict, skills: RowScores, speed: float | None
+) -> list[str]:
     """Format one row of ``show``."""
     prices = [
         f"{price * 1e6:.2f}" if entry.price_known and price is not None else "?"
@@ -268,6 +271,7 @@ def _cells(entry: CatalogueEntry, verdict: Verdict, skills: RowScores) -> list[s
         *_skill_cells(skills.general),
         *_skill_cells(skills.code),
         skills.code.metric or "-",
+        "?" if speed is None else f"{speed:.1f}",
     ]
 
 
@@ -283,6 +287,8 @@ def _not_usable(host_id: str, names: Sequence[str]) -> str:
 
 def _show(loaded: LoadedRows, scores: ScoresData, policy: ClearedPolicy) -> int:
     """Print the rows in view and where they, their skills and the policy are from.
+
+    Speeds are those that the default rate log holds; it is not made if missing.
 
     With no rows in view for lack of credentials, a hint goes to stderr. So does
     each host that strict mode has left out, with the reason.
@@ -301,8 +307,10 @@ def _show(loaded: LoadedRows, scores: ScoresData, policy: ClearedPolicy) -> int:
         print(_NOTHING_IN_VIEW, file=sys.stderr)
     for host_id, names in sorted(loaded.left_out.items()):
         print(_not_usable(host_id, names), file=sys.stderr)
+    path = rate_log.default_rate_db_path()
+    speeds = rate_log.RateLog(path).speeds()
     table = [
-        _cells(entry, loaded.verdicts[name], loaded.scores[name])
+        _cells(entry, loaded.verdicts[name], loaded.scores[name], speeds.get(name))
         for name, entry in sorted(kept.entries.items())
     ]
     if table:
@@ -322,6 +330,10 @@ def _show(loaded: LoadedRows, scores: ScoresData, policy: ClearedPolicy) -> int:
         )
         print(f"{label}: {source}")
     print(f"policy: {policy.source}")
+    if speeds.keys() & kept.entries.keys():
+        print(f"speeds: observed on this computer ({path})")
+    else:
+        print("speeds: none observed")
     return 0
 
 

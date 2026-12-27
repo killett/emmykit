@@ -23,6 +23,7 @@ from emmykit.llm import scores as scores_module
 from emmykit.llm.catalogue import Catalogue, CatalogueEntry, HostInfo
 from emmykit.llm.models_dev import CatalogueDataError, parse_catalogue_file
 from emmykit.llm.policy import DEFAULT_POLICY_PATH
+from emmykit.llm.rate_log import RateLog
 from emmykit.llm.refresh import (
     BENCHMARKS_SNAPSHOT_PATH,
     CACHE_FILENAME,
@@ -166,15 +167,15 @@ def test_show_lists_each_candidate_with_lab_cleared_flag_and_prices(
     assert re.search(
         r"^openai/gpt-6-sol\s+openai\s+yes\s+5\.00\s+20\.00\s+1000000\s+64000"
         r"\s+2026-06-01\s+0\.750\s+measured\s+0\.875\s+measured"
-        r"\s+Terminal-Bench / 4\.1 / max effort$",
+        r"\s+Terminal-Bench / 4\.1 / max effort\s+\?$",
         out,
         re.MULTILINE,
     )
     assert re.search(r"^mistral/zai-glm-5-4\s+zhipuai\s+no\s", out, re.MULTILINE)
     assert "anthropic/" not in out
     assert "catalogue: memory, fetched 2026-12-24\n" in out
-    assert out.splitlines()[-1].startswith("policy: ")
-    assert out.splitlines()[-1].endswith("cleared_policy.toml")
+    assert out.splitlines()[-2].startswith("policy: ")
+    assert out.splitlines()[-2].endswith("cleared_policy.toml")
 
 
 def test_show_sorts_chat_rows_marks_deprecated_and_aligns_columns(
@@ -188,7 +189,7 @@ def test_show_sorts_chat_rows_marks_deprecated_and_aligns_columns(
         now=NOW,
     )
 
-    rows = capsys.readouterr().out.splitlines()[1:-4]
+    rows = capsys.readouterr().out.splitlines()[1:-5]
     assert [re.split(r"\s{2,}", row)[0] for row in rows] == [
         "openai/gpt-4o (deprecated)",
         "openai/gpt-5-mini",
@@ -224,7 +225,7 @@ def test_show_prints_a_question_mark_for_every_unknown_value(
 
     out = capsys.readouterr().out
     assert re.search(
-        r"^openai/zz-unknown\s+\?\s+no(\s+\?){5}(\s+\?\s+none){2}\s+-$",
+        r"^openai/zz-unknown\s+\?\s+no(\s+\?){5}(\s+\?\s+none){2}\s+-\s+\?$",
         out,
         re.MULTILINE,
     )
@@ -1032,9 +1033,9 @@ def test_an_unknown_command_exits_2() -> None:
 
 
 def _cells_of(out: str, name: str) -> list[str]:
-    """The last five cells of the ``show`` line of one row."""
+    """The five skill cells of the ``show`` line of one row, before its speed."""
     (line,) = [line for line in out.splitlines() if line.split("  ")[0] == name]
-    return re.split(r"\s{2,}", line)[-5:]
+    return re.split(r"\s{2,}", line)[-6:-1]
 
 
 def test_show_prints_skills_and_sources(capsys: pytest.CaptureFixture[str]) -> None:
@@ -1062,7 +1063,7 @@ def test_show_prints_skills_and_sources(capsys: pytest.CaptureFixture[str]) -> N
         "none",
         "-",
     ]
-    assert out.splitlines()[-4:-1] == [
+    assert out.splitlines()[-5:-2] == [
         "catalogue: memory, fetched 2026-12-24",
         "epoch index: memory, fetched 2026-12-24",
         "benchmarks: memory, fetched 2026-12-24",
@@ -1110,6 +1111,7 @@ def test_show_has_a_header_row(capsys: pytest.CaptureFixture[str]) -> None:
         "code skill",
         "code source",
         "code metric",
+        "tokens/s",
     ]
     assert lines[0].index("lab") == lines[1].index("openai ", 1 + len("openai/"))
 
@@ -1262,7 +1264,7 @@ def test_show_and_llms_agree(
 
     lines = capsys.readouterr().out.split("catalogue:")[0].splitlines()[1:]
     shown = {
-        cells[0]: cells[-5:]
+        cells[0]: cells[-6:-1]
         for cells in (re.split(r"\s{2,}", line) for line in lines)
         if not cells[0].endswith(" (deprecated)")
     }
@@ -1716,3 +1718,45 @@ def test_refresh_snapshot_fails_when_the_scores_do(
     assert code == 1
     assert "server unreachable" in capsys.readouterr().err
     assert [file.name for file in tmp_path.glob("*.json")] == [path.name]
+
+
+def _row_of(out: str, name: str) -> list[str]:
+    """Return the cells of one model's row in the output of ``show``."""
+    [row] = [line for line in out.splitlines() if line.startswith(f"{name} ")]
+    return re.split(r"\s{2,}", row)
+
+
+def test_show_prints_speeds(
+    capsys: pytest.CaptureFixture[str], rate_log_path: Path
+) -> None:
+    """Fails if a speed is missing, rounded otherwise, or of another model.
+
+    100 tokens in 3 s are 33.3 tokens a second.
+    """
+    RateLog(rate_log_path).finish("openai/gpt-6-sol", None, tokens_out=100, seconds=3.0)
+
+    main(["show", "--no-strict"], catalogue=sample_catalogue(), environ=OPENAI_ONLY)
+
+    out = capsys.readouterr().out
+    assert out.splitlines()[0].endswith("  tokens/s")
+    assert _row_of(out, "openai/gpt-6-sol")[-1] == "33.3"
+    assert _row_of(out, "openai/gpt-5-mini")[-1] == "?"
+    assert out.splitlines()[-1] == (
+        f"speeds: observed on this computer ({rate_log_path})"
+    )
+
+
+@pytest.mark.parametrize("log", ["absent", "of other models"])
+def test_show_without_a_rate_log(
+    capsys: pytest.CaptureFixture[str], rate_log_path: Path, log: str
+) -> None:
+    """Fails if ``show`` makes the file, or says that speeds are shown when none is."""
+    if log == "of other models":
+        RateLog(rate_log_path).finish("local:box/a", None, tokens_out=100, seconds=3.0)
+
+    main(["show", "--no-strict"], catalogue=sample_catalogue(), environ=OPENAI_ONLY)
+
+    out = capsys.readouterr().out
+    assert _row_of(out, "openai/gpt-6-sol")[-1] == "?"
+    assert out.splitlines()[-1] == "speeds: none observed"
+    assert rate_log_path.exists() == (log == "of other models")

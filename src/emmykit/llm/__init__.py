@@ -10,7 +10,7 @@ you still want.
 Command line:
 
     python -m emmykit.llm refresh   update the cached catalogue and scores
-    python -m emmykit.llm show      list chat models, prices and skills
+    python -m emmykit.llm show      list chat models, prices, skills and speeds
     python -m emmykit.llm check     report problems in the policy and the data
 
 All three take --cache-dir. show and check also take --refresh auto|never,
@@ -109,6 +109,18 @@ Use one LLMs object in one thread only; give each thread its own.
 A program that starts without the internet uses its local models only, and
 complete() stays with them when the internet is back. Call
 refresh_selection() to choose among all models again.
+
+Speed:
+
+A reply's speed is its tokens over the seconds of the whole request, the wait
+for the first token included, but not a wait for the rate limits. A model's
+speed is the median over those of its last 20 replies of the last 30 days that
+have at least 50 tokens, as the rate log (rate_db_path) records them;
+apply_config() and refresh_selection() read it. Only models that were used have
+a speed, so the strategy "fastest" prefers one of those, and speed_floor keeps
+those that are known to reach it, or every model if none is. To measure a model,
+name it in a call or two that get a reply of some length. With
+rate_throttle=False nothing is recorded or read, and no speed is known.
 
 Failures:
 
@@ -407,7 +419,7 @@ class ModelInfo:
     code_skill:     float | None = None  # 0..1, coding-centric capability; None = unknown
     general_skill:  float | None = None  # 0..1, broad/academic capability; None = unknown
     TTFT:           float | None = None  # time-to-first-token (seconds); None = unknown
-    speed:          float | None = None  # tokens/sec after first token;  None = unknown
+    speed:          float | None = None  # tokens/sec of whole replies on this computer; None = unknown
     meta:         dict[str, Any] = field(default_factory=dict)  # diagnostics/etc.; "price_unknown" affects selection
     host:                    str = ""    # who serves the model
     lab:              str | None = None  # who trained the model; None = unknown
@@ -415,6 +427,7 @@ class ModelInfo:
     release_date:     str | None = None  # None = unknown
     code_skill_source:       str = "none"  # "measured", "inherited:<lab/model>", "override" or "none"
     general_skill_source:    str = "none"  # likewise
+    speed_source:            str = "none"  # "observed" or "none"
 
     def __post_init__(self) -> None:
         """Post-initialization checks."""
@@ -547,7 +560,7 @@ def _rate_limit(applied: AppliedLimits) -> dict[str, Any]:
             "source"  : applied.source}
 
 def _old_shape(row: CatalogueEntry, provider: str, cleared: bool, scores: RowScores,
-               limits: AppliedLimits) -> Mapping[str, Any]:
+               limits: AppliedLimits, speed: float | None) -> Mapping[str, Any]:
     """Return a catalogue row as a read-only `LLMs.model_info` value."""
     return MappingProxyType({
         "provider"      : provider,
@@ -560,7 +573,8 @@ def _old_shape(row: CatalogueEntry, provider: str, cleared: bool, scores: RowSco
         "general_skill_source" : scores.general.source,
         "code_skill_metric"    : scores.code.metric,  # the benchmark metric that gave it
         "TTFT"          : None,
-        "speed"         : None,
+        "speed"         : speed,
+        "speed_source"  : "none" if speed is None else "observed",
         "local"         : row.is_local,
         "runtime"       : "openai-compatible" if row.is_local else None,
         "cleared"       : cleared,
@@ -569,14 +583,16 @@ def _old_shape(row: CatalogueEntry, provider: str, cleared: bool, scores: RowSco
     })
 
 def _old_shapes(entries: Mapping[str, CatalogueEntry], hosts: Mapping[str, HostInfo], verdicts: Mapping[str, Verdict],
-                scores: Mapping[str, RowScores], limits: Mapping[str, AppliedLimits]) -> dict[str, Mapping[str, Any]]:
+                scores: Mapping[str, RowScores], limits: Mapping[str, AppliedLimits],
+                speeds: Mapping[str, float]) -> dict[str, Mapping[str, Any]]:
     """Return catalogue rows as the contents of `LLMs.model_info`, by row name."""
-    return {name: _old_shape(row, hosts[row.host].name, verdicts[name].cleared, scores[name], limits[name])
+    return {name: _old_shape(row, hosts[row.host].name, verdicts[name].cleared, scores[name], limits[name],
+                             speeds.get(name))
             for name, row in entries.items()}
 
 # The attributes of LLMs that loading a config's models replaces. alternative_model() puts them back.
 _SET_BY_LOADING = ("_catalogue", "_scores", "_refresh_held_back", "_policy", "_policy_cache", "_entries", "_hosts",
-                   "_verdicts", "_endpoints", "_silent", "_left_out", "_found_late", "_model_info")
+                   "_verdicts", "_endpoints", "_silent", "_left_out", "_found_late", "_speeds", "_model_info")
 
 class LLMs:
     """
@@ -632,6 +648,7 @@ class LLMs:
         self._endpoints:                  dict[str, LocalEndpoint] = {}  # by host id
         self._silent:                    tuple[LocalEndpoint, ...] = ()  # those that listed no model when a config was loaded
         self._found_late:                           frozenset[str] = frozenset()  # model names; see _find_late_servers()
+        self._speeds:                  Mapping[str, float] = {}  # tokens/sec by model, as read when models were loaded
         self._policy:                         ClearedPolicy | None = None
         self._left_out:                  Mapping[str, Sequence[str]] = {}  # host id -> what is in strict mode's way
         self._applied_cleared:                      frozenset[str] = frozenset()  # unlike the above, never a temporary config's
@@ -687,7 +704,7 @@ class LLMs:
         except Exception:
             # Fail closed: models loaded under an earlier, laxer config must not outlive this one.
             self._config = replace(config)
-            self._set_loaded({}, {}, {}, {}, {}, {}, {})
+            self._set_loaded({}, {}, {}, {}, {}, {}, {}, {})
             self._policy = self._policy_cache = None
             self._applied_cleared = frozenset()
             self._forget_unloaded_models()
@@ -1083,6 +1100,7 @@ class LLMs:
                 "code_skill_metric"     : mi.meta.get("code_skill_metric"),
                 "TTFT"                  : mi.TTFT,
                 "speed"                 : mi.speed,
+                "speed_source"          : mi.speed_source,
                 "estimated_cost"        : mi.estimate_cost(cfg.assumed_prompt_tokens,
                                                            cfg.assumed_output_tokens),
                 "available"             : mi.available,
@@ -1895,7 +1913,8 @@ class LLMs:
         self._policy = policy
         self._set_loaded(dict(loaded.catalogue.entries), dict(loaded.catalogue.hosts),
                          dict(loaded.verdicts), endpoints, loaded.scores,
-                         self._limits_of(loaded.catalogue.entries, cfg), loaded.left_out)
+                         self._limits_of(loaded.catalogue.entries, cfg), loaded.left_out,
+                         rate_log.RateLog(cfg.rate_db_path).speeds() if cfg.rate_throttle else {})
         self._silent = tuple(endpoints[host.id] for host, rows in local if not rows)
 
     def _servers_without_models(self) -> list[LocalEndpoint]:
@@ -1937,7 +1956,8 @@ class LLMs:
             self._verdicts   = {**self._verdicts, **loaded.verdicts}
             self._model_info = MappingProxyType({**self._model_info, **_old_shapes(loaded.catalogue.entries, loaded.catalogue.hosts,
                                                                                     loaded.verdicts, loaded.scores,
-                                                                                    self._limits_of(loaded.catalogue.entries, cfg))})
+                                                                                    self._limits_of(loaded.catalogue.entries, cfg),
+                                                                                    self._speeds)})
             self._found_late = self._found_late.union(loaded.catalogue.entries)
             # From the caller's config again: it can name, filter or score a model that was not known until now.
             self._config = self._hydrated(replace(self._base_config or cfg, only_local_models=cfg.only_local_models))
@@ -1978,7 +1998,7 @@ class LLMs:
     def _set_loaded(self, entries: dict[str, CatalogueEntry], hosts: dict[str, HostInfo],
                     verdicts: dict[str, Verdict], endpoints: dict[str, LocalEndpoint],
                     scores: Mapping[str, RowScores], limits: Mapping[str, AppliedLimits],
-                    left_out: Mapping[str, Sequence[str]]) -> None:
+                    left_out: Mapping[str, Sequence[str]], speeds: Mapping[str, float]) -> None:
         """Replace the loaded models, the model_info view of them, and what is known of the hosts left out."""
         self._entries    = entries
         self._hosts      = hosts
@@ -1987,7 +2007,8 @@ class LLMs:
         self._left_out   = left_out
         self._found_late = frozenset()
         self._silent     = ()
-        self._model_info = MappingProxyType(_old_shapes(entries, hosts, verdicts, scores, limits))
+        self._speeds     = speeds
+        self._model_info = MappingProxyType(_old_shapes(entries, hosts, verdicts, scores, limits, speeds))
 
     def _forget_unloaded_models(self) -> None:
         """Drop the earlier selection and candidates that are no longer loaded."""
@@ -2256,6 +2277,7 @@ class LLMs:
             general_skill=None if general_skill is None else float(general_skill),
             TTFT=TTFT,
             speed=speed,
+            speed_source=entry.get("speed_source", "none"),
             meta=meta,
             host=entry.get("host", ""),
             lab=entry.get("lab"),
