@@ -218,7 +218,10 @@ These settings of LLMConfig bound a call:
                              RateLimits(rpm=500, tpm_sum=200_000)}, with
                              RateLimits from emmykit. The name is that of a model,
                              or the id of a host, whose models then share them;
-                             a model's own entry wins. The fields are rpm
+                             a model's own entry wins. A host's entry also
+                             holds for a model that is not in the catalogue, if
+                             its name starts with that host's id, as in
+                             "openai/gpt-brand-new". The fields are rpm
                              (requests), tpm_in, tpm_out and tpm_sum (tokens in
                              and out together); one that you leave out is not
                              limited. A local server is limited only if it is
@@ -749,7 +752,7 @@ class LLMs:
             cfg.prefer_code,
             cfg.prefer_low_TTFT, cfg.prefer_local,
             cfg.max_estimated_cost is not None,
-            cfg.speed_floor        is not None,
+            bool(cfg.speed_floor),  # 0 is no floor, as None is
             cfg.weight_code_skill       > 0.0,
             cfg.weight_general_skill    > 0.0,
             cfg.weight_TTFT             > 0.0,
@@ -899,7 +902,7 @@ class LLMs:
                 nonlocal_pen = 0.0 if m.is_local else 1.0
 
                 # Optional floor on speed (soft penalty, not exclusion)
-                if cfg.speed_floor is not None:
+                if cfg.speed_floor:
                     if m.speed is None:
                         speed_pen += 1.0
                     elif m.speed < cfg.speed_floor:
@@ -1008,7 +1011,7 @@ class LLMs:
                     f"Cheapest is '{cheapest.name}' at ~${cheapest_cost:.4g} "
                     f"for assumed_in={cfg.assumed_prompt_tokens}, assumed_out={cfg.assumed_output_tokens}."
                 )
-        if cfg.speed_floor is not None:
+        if cfg.speed_floor:
             tmp = [m for m in eff if (m.speed is not None and m.speed >= cfg.speed_floor)]
             if tmp:
                 eff = tmp
@@ -1319,7 +1322,7 @@ class LLMs:
             for reservation in reserved.values():
                 self._release(reservation)
         if reply.finish_reason == "length":
-            self._warn_cut_off(name, fit(name)[1], empty=not reply.text.strip())
+            self._warn_cut_off(name, fit(name)[1], empty=not (reply.text or "").strip())
         row = self._row_of(name)
         return Completion(
             text=reply.text,
@@ -1584,7 +1587,8 @@ class LLMs:
             return None
         if row.is_local:
             return 0.0
-        if reply.tokens_in is None or reply.tokens_out is None:
+        # A caller's own transport can give anything, and the reply is paid for.
+        if not all(isinstance(count, (int, float)) for count in (reply.tokens_in, reply.tokens_out)):
             return None
         return reply.tokens_in * (row.price_input or 0.0) + reply.tokens_out * (row.price_output or 0.0)
 
@@ -1661,23 +1665,27 @@ class LLMs:
         row = self._row_of(name)
         return self._hosts[row.host].name if row is not None else "Unknown"
 
-    def _host_named_in(self, name: str) -> HostInfo | None:
-        """Return the known host whose id a name starts with, as in "openai/gpt-brand-new"; None if there is none."""
+    def _host_with_an_entry(self, name: str, entries: Mapping[str, RateLimits]) -> HostInfo | None:
+        """
+        Return the host whose entry in rate_limits holds for a model that is not in the catalogue; None if none does.
+
+        That is the known host whose id the model's name starts with, as in "openai/gpt-brand-new".
+
+        Args:
+            name:    The name of a model without a catalogue row.
+            entries: LLMConfig.rate_limits.
+        """
         host_id, slash, _ = name.partition("/")
-        if not slash:
+        if not slash or host_id not in entries:
             return None
         known = self._catalogue.hosts if self._catalogue is not None else {}
         return self._hosts.get(host_id) or known.get(host_id)
 
     def _logged_provider(self, name: str) -> str:
-        """
-        Return the display name under which a model's requests are logged.
-
-        A model that is not in the catalogue counts for its host if rate_limits has an entry for that host.
-        """
+        """Return the display name under which a model's requests are logged: its host's, if an entry of it holds."""
         if self._row_of(name) is None:
-            host = self._host_named_in(name)
-            if host is not None and host.id in (self._config or LLMConfig()).rate_limits:
+            host = self._host_with_an_entry(name, (self._config or LLMConfig()).rate_limits)
+            if host is not None:
                 return host.name
         return self._provider_of(name)
 
@@ -2319,8 +2327,12 @@ class LLMs:
         learned = rate_log.RateLog(cfg.rate_db_path).learned() if cfg.rate_throttle else {}
         limits = {}
         for name, row in rows.items():
-            host = row.host if row is not None else getattr(self._host_named_in(name), "id", None)
-            limits[name] = _limits_in_force(name, row, host, cfg.rate_limits, learned.get(name))
+            if row is not None:
+                host_id = row.host
+            else:
+                host    = self._host_with_an_entry(name, cfg.rate_limits)
+                host_id = None if host is None else host.id
+            limits[name] = _limits_in_force(name, row, host_id, cfg.rate_limits, learned.get(name))
         return limits
 
     def _limits_for(self, name: str) -> AppliedLimits:

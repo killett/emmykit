@@ -1966,6 +1966,30 @@ def test_headers_that_cannot_be_read_do_not_lose_a_reply(
     assert _reserved(log) == [(MINI, 12, 20)]
 
 
+@pytest.mark.parametrize(
+    "counts",
+    [("10", "200"), ("10", 200), (10, "200")],
+    ids=["both text", "tokens in", "tokens out"],
+)
+def test_token_counts_that_are_no_numbers_do_not_lose_a_reply(
+    counts: tuple[Any, Any],
+) -> None:
+    """Fails if a transport's odd counts cost a paid answer, or give it a price."""
+    models = applied(ScriptedTransport(Reply("In the gyre.", "stop", *counts)))
+    done = models.complete(PROMPT, model=MINI)
+    assert (done.text, done.cost) == ("In the gyre.", None)
+
+
+def test_a_cut_off_reply_without_a_text_is_returned(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Fails if a transport's ``None`` for an empty answer ends in an error."""
+    answer = Reply(None, "length", 12, 20)  # type: ignore[arg-type]
+    done = applied(ScriptedTransport(answer)).complete(PROMPT, model=MINI)
+    assert (done.finish_reason, done.tokens_out) == ("length", 20)
+    assert "so the text is empty" in caplog.text
+
+
 def test_headers_that_cannot_be_read_do_not_hide_a_refusal(tmp_path: Path) -> None:
     """Fails if a refusal with odd headers ends the call, so that no other model is asked."""
     refusal = RateLimitedError("slow down")

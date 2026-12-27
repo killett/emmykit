@@ -1032,10 +1032,10 @@ def test_an_unknown_command_exits_2() -> None:
     assert stopped.value.code == 2
 
 
-def _cells_of(out: str, name: str) -> list[str]:
-    """The five skill cells of the ``show`` line of one row, before its speed."""
-    (line,) = [line for line in out.splitlines() if line.split("  ")[0] == name]
-    return re.split(r"\s{2,}", line)[-6:-1]
+def _row_of(out: str, name: str) -> list[str]:
+    """Return the cells of one model's row in the output of ``show``."""
+    [row] = [line for line in out.splitlines() if line.startswith(f"{name} ")]
+    return re.split(r"\s{2,}", row)
 
 
 def test_show_prints_skills_and_sources(capsys: pytest.CaptureFixture[str]) -> None:
@@ -1049,14 +1049,14 @@ def test_show_prints_skills_and_sources(capsys: pytest.CaptureFixture[str]) -> N
 
     assert code == 0
     out = capsys.readouterr().out
-    assert _cells_of(out, "openai/gpt-6-sol") == [
+    assert _row_of(out, "openai/gpt-6-sol")[-6:-1] == [
         "0.750",
         "measured",
         "0.875",
         "measured",
         "Terminal-Bench / 4.1 / max effort",
     ]
-    assert _cells_of(out, "mistral/mistral-small-2603") == [
+    assert _row_of(out, "mistral/mistral-small-2603")[-6:-1] == [
         "0.000",
         "inherited:mistral/mistral-small-3-1",
         "?",
@@ -1130,7 +1130,7 @@ def test_show_without_scores_prints_question_marks(
 
     assert code == 0
     out = capsys.readouterr().out
-    assert _cells_of(out, "openai/gpt-6-sol") == ["?", "none", "?", "none", "-"]
+    assert _row_of(out, "openai/gpt-6-sol")[-6:-1] == ["?", "none", "?", "none", "-"]
     assert "epoch index: none\nbenchmarks: none\n" in out
 
 
@@ -1638,7 +1638,7 @@ def test_show_lists_the_rows_despite_a_broken_rule_file(
 
     captured = capsys.readouterr()
     assert code == 0
-    assert _cells_of(captured.out, "openai/gpt-6-sol") == [
+    assert _row_of(captured.out, "openai/gpt-6-sol")[-6:-1] == [
         "?",
         "none",
         "?",
@@ -1718,12 +1718,6 @@ def test_refresh_snapshot_fails_when_the_scores_do(
     assert code == 1
     assert "server unreachable" in capsys.readouterr().err
     assert [file.name for file in tmp_path.glob("*.json")] == [path.name]
-
-
-def _row_of(out: str, name: str) -> list[str]:
-    """Return the cells of one model's row in the output of ``show``."""
-    [row] = [line for line in out.splitlines() if line.startswith(f"{name} ")]
-    return re.split(r"\s{2,}", row)
 
 
 def test_show_prints_speeds(

@@ -3115,6 +3115,25 @@ def test_a_floor_keeps_only_models_known_to_reach_it(tmp_path: Path, floor: floa
     assert _chosen(log, speed_floor=floor) == (LUNA, [LUNA])
 
 
+def test_a_floor_of_zero_is_no_floor(tmp_path: Path) -> None:
+    """Fails if it leaves out the models that have no speed yet, so that the one measured model is chosen."""
+    log = _measured(tmp_path / "rate.db", sol=50)
+    assert _chosen(log, speed_floor=0.0) == _chosen(log) == (MINI, [SOL, LUNA, MINI])  # in catalogue order
+    models = _llms()
+    models.apply_config(LLMConfig(**CONFIG, rate_db_path=log, speed_floor=0.0))
+    assert models.describe_selection()["strategy"] == "cheapest"
+
+
+def test_a_floor_of_zero_does_not_count_against_an_unknown_speed(tmp_path: Path) -> None:
+    """Fails if an unmeasured model is penalised a second time, as below a floor.
+
+    With weight_speed=0.6 the cheapest scores its price share, 0.05, plus 0.6, and the dearest, which is the only
+    measured one, 1.0. A second 0.6 for the cheapest would turn that round.
+    """
+    log = _measured(tmp_path / "rate.db", sol=50)
+    assert _chosen(log, speed_floor=0.0, weight_speed=0.6)[0] == MINI
+
+
 def test_a_floor_that_no_measured_model_reaches_leaves_every_candidate(tmp_path: Path) -> None:
     """Fails if nothing is left to choose, or only the models that were measured, or only those that were not."""
     log = _measured(tmp_path / "rate.db", mini=50, luna=80)
