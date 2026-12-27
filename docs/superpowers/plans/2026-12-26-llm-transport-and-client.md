@@ -78,6 +78,15 @@ Inputs the design implies but does not spell out, most likely first. Each has a 
 
 The table Tasks 2, 3 and 4 implement. "Kind" is `Attempt.outcome` and the `kind` of the error class.
 
+> **Changed after the whole-branch review on 2026-12-26.** The table below is what Tasks 2 to 4 were built to. The review showed that some rules were too harsh, and these hold now:
+>
+> - After any failure except "prompt too long", the other models of that host are asked only after those of other hosts.
+> - 402 is `AccountError`. A model that never reached its host does not count towards the limit of candidates.
+> - After a time-out the model rests for as long as the request took, 30 to 600 s, and later calls ask that host last. `request_timeout` defaults to 60 s plus 0.1 s for each token asked for, at most 600 s, for remote models.
+> - All waiting on one model together is at most `rate_retry_max_wait`, except the first request to the model asked for. A retry or a stand-in that the throttle would hold up longer is not sent.
+> - Before a call gives up, it looks once more for declared local servers, then waits for the model that is back soonest after a rate limit or a temporary failure, at most `rate_retry_max_wait` in all, and asks it once. A model that timed out in the same call is not asked again, and the call ends if there is no connection at all.
+> - The last of three or more places is kept for a local model.
+
 | Error class | Kind | When | Same model again? | Afterwards |
 |---|---|---|---|---|
 | `RateLimitedError` | `rate limited` | 429 | after the stated delay, if at most `rate_retry_max_wait`; with none stated, after a backoff | model cools for the stated delay, else 60 s |
