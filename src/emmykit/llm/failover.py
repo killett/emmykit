@@ -605,7 +605,6 @@ class _Run:
         Returns:
             How long was waited; ``None`` if the request cannot be made in time.
         """
-        self._ready_at.pop(model, None)
         if self._prepare is None:
             return 0.0
         try:

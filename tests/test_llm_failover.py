@@ -1565,6 +1565,7 @@ def test_the_error_says_why_each_model_and_host_rests() -> None:
     world = World({})
     world.cooldowns.cool_model("one/a", 10.0, "temporary failure", "503")
     world.cooldowns.cool_host("one", 600.0, "account refused", "HTTP 401: bad key")
+    world.cooldowns.cool_host("two", 5.0, "temporary failure", "down")
     world.cooldowns.cool_model("two/c", 44.2, "request rejected")
     world.cooldowns.cool_model("two/d", math.inf, "model unavailable", "gone")
 
