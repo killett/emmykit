@@ -1168,6 +1168,157 @@ def test_a_model_that_is_back_by_then_is_asked_without_a_wait(
     assert _warnings(caplog) == []
 
 
+@pytest.mark.parametrize("took", [2.0, 100.0], ids=["still resting", "back again"])
+def test_a_model_that_hung_is_not_asked_again_in_the_same_run(took: float) -> None:
+    """Fails if a call in which everything hangs goes through its time-outs twice.
+
+    With 100 s a time-out, ``one/a`` is usable again when the last one ends.
+    """
+    late = TransientError("late", timed_out=True)
+    world = World({"one/a": [late], "two/c": [late], "three/d": [late]})
+    world.took = took
+
+    with pytest.raises(FailoverError):
+        world.run(A, C, ("three/d", "three"), max_wait=1e6)
+
+    assert world.asked == ["one/a", "two/c", "three/d"]
+    assert world.slept == []
+
+
+def test_beside_a_model_that_hung_the_others_are_still_waited_for() -> None:
+    """Fails if one time-out ends the whole second phase.
+
+    ``two/c`` asked for 20 s, and ``one/a``, which hung for 2 s, is not back before.
+    """
+    world = World(
+        {
+            "one/a": [TransientError("late", timed_out=True)],
+            "two/c": [RateLimitedError("slow", retry_after=20.0), "pong"],
+        }
+    )
+
+    model, _, _ = world.run(A, C, retries=0)
+
+    assert model == "two/c"
+    assert world.slept == [20.0]
+
+
+def test_a_model_that_hung_in_an_earlier_run_is_waited_for() -> None:
+    """Fails if a time-out keeps a model out of the next calls too, once it is back."""
+    world = World({"one/a": [TransientError("late", timed_out=True), "pong"]})
+    with pytest.raises(FailoverError):
+        world.run(A)
+    world.now += 12.0
+
+    model, _, _ = world.run(A)
+
+    assert model == "one/a"
+    assert world.slept == [18.0]
+
+
+LOST = TransientError("could not connect", connection=True)
+D = ("three/d", "three")
+
+
+@pytest.mark.parametrize(
+    "lost",
+    [LOST, TransientError("no answer", connection=True, timed_out=True)],
+    ids=["at once", "in time"],
+)
+def test_without_the_internet_only_one_model_is_waited_for(
+    lost: TransientError,
+) -> None:
+    """Fails if each host in turn is waited for when none can be reached.
+
+    ``one/a`` is back 30 s after its own request, of which the other two took 4 s. A
+    connection that is not made in time is no model that hung.
+    """
+    world = World({"one/a": [lost] * 2, "two/c": [lost], "three/d": [lost]})
+
+    with pytest.raises(FailoverError):
+        world.run(A, B, C, D, retries=0, max_wait=1e6)
+
+    assert world.asked == ["one/a", "two/c", "three/d", "one/a"]
+    assert world.slept == [26.0]
+
+
+@pytest.mark.parametrize(
+    ("script", "asked"),
+    [
+        # A server answered, if only with an error: in the first phase, ...
+        (
+            {"one/a": [LOST] * 2, "two/c": [TransientError("500"), "pong"]},
+            ["one/a", "two/c", "one/a", "two/c"],
+        ),
+        # ... or in the second one.
+        (
+            {"one/a": [LOST, TransientError("500")], "two/c": [LOST, "pong"]},
+            ["one/a", "two/c", "one/a", "two/c"],
+        ),
+    ],
+    ids=["in the first phase", "in the second phase"],
+)
+def test_any_other_failure_shows_that_there_is_a_connection(
+    script: Mapping[str, Sequence[BaseException | str]], asked: list[str]
+) -> None:
+    """Fails if one host that cannot be reached is taken for a lost connection."""
+    world = World(script)
+
+    model, _, _ = world.run(A, C, retries=0)
+
+    assert model == "two/c"
+    assert world.asked == asked
+
+
+def test_a_request_that_was_never_tried_says_nothing_of_the_connection() -> None:
+    """Fails if a kind of its own, such as a missing library, passes for a lost host."""
+
+    class LibraryMissingError(TransientError):
+        kind = "library missing"
+
+    missing = LibraryMissingError("no library", connection=True, timed_out=True)
+    world = World({"one/a": [LOST] * 2, "two/c": [missing], "three/d": [LOST, "pong"]})
+
+    model, _, _ = world.run(A, C, D, retries=0)
+
+    assert model == "three/d"
+    assert world.asked == ["one/a", "two/c", "three/d", "one/a", "three/d"]
+
+
+def test_a_host_that_only_asked_for_a_pause_is_still_waited_for() -> None:
+    """Fails if one unreachable provider ends a call that another could answer.
+
+    ``two/c`` rests for a rate limit of an earlier run, for longer than ``one/a``.
+    """
+    world = World({"one/a": [LOST] * 2, "two/c": ["pong"]})
+    world.cooldowns.cool_model("two/c", 45.0, "rate limited", "slow down")
+
+    model, _, _ = world.run(A, C, retries=0)
+
+    assert model == "two/c"
+    assert world.asked == ["one/a", "one/a", "two/c"]
+
+
+def test_the_next_run_without_the_internet_is_short_too() -> None:
+    """Fails if a call that finds every host resting goes through them one by one.
+
+    A host whose key was refused is not waited for, so it is no reason to go on.
+    """
+    world = World({"one/a": [LOST], "two/c": [LOST] * 2, "three/d": [LOST]})
+    world.cooldowns.cool_host("four", 600.0, "account refused", "bad key")
+    everyone = (A, B, C, D, ("four/e", "four"))
+    with pytest.raises(FailoverError):
+        world.run(*everyone, retries=0, max_wait=SHORT)
+    world.asked.clear()
+    world.cooldowns.cool_host("one", 40.0, "temporary failure", "could not connect")
+
+    with pytest.raises(FailoverError):
+        world.run(*everyone)
+
+    assert world.asked == ["two/c"]
+    assert world.slept == [28.0]
+
+
 def test_the_second_phase_is_prepared_like_the_first() -> None:
     """Fails if the check before each request is left out after a wait."""
     refusal = PermissionError("not cleared")

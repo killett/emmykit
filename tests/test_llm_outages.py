@@ -226,7 +226,65 @@ def test_a_connection_that_is_lost_for_five_seconds(
     assert loop(models, OPENAI, 60, max_tokens=max_tokens) == {"openai": 60}
 
 
+@pytest.mark.parametrize("seconds", [5.0, 25.0])
+def test_a_short_loss_of_the_internet(
+    world: World, tmp_path: Path, seconds: float
+) -> None:
+    """Fails if a loop with three providers gives up a prompt for a short loss."""
+    start = world.now
+
+    def blip(request: Request) -> Outcome:
+        if 10.0 < world.now - start < 10.0 + seconds:
+            return world.after(
+                0.05, TransientError("could not connect", connection=True)
+            )
+        return world.after(1.0)
+
+    models, _ = applied(tmp_path, blip, rate_throttle=False)
+    assert loop(models, OPENAI, 60)["failed"] == 0
+
+
+def test_the_internet_is_gone_for_ten_minutes(world: World, tmp_path: Path) -> None:
+    """Fails if each call of a loop waits for a minute to find that out again.
+
+    No local model is declared. Each failed call may wait for one host, which rests for
+    30 s, and the first one also needs a few seconds to try all three.
+    """
+    start = world.now
+
+    def answer(request: Request) -> Outcome:
+        if world.now - start < 600.0:
+            return world.after(
+                0.05, TransientError("could not connect", connection=True)
+            )
+        return world.after(1.0)
+
+    models, _ = applied(tmp_path, answer)
+    while world.now - start < 560.0:
+        began = world.now
+        with pytest.raises(FailoverError, match="could not connect"):
+            models.complete("hi", model=OPENAI)
+        assert world.now - began < 40.0
+    world.now = start + 600.0
+    assert loop(models, OPENAI, 10)["failed"] == 0
+
+
 # ---- a provider that does not answer in time ----
+
+
+def test_a_call_in_which_every_provider_hangs(world: World, tmp_path: Path) -> None:
+    """Fails if the six models of a call are given their 160 s twice."""
+
+    def hang(request: Request) -> Outcome:
+        late = TransientError("timed out", timed_out=True)
+        return world.after(request.timeout, late)
+
+    models, transport = applied(tmp_path, hang, rate_throttle=False)
+    began = world.now
+    with pytest.raises(FailoverError):
+        models.complete("hi", model=OPENAI, max_tokens=1000)
+    assert world.now - began == 6 * 160.0
+    assert len(transport.requests) == 6
 
 
 @pytest.mark.parametrize("strategy", ["cheapest", "general_skill_then_price"])

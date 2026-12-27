@@ -309,7 +309,10 @@ def run_failover(
     If none answers, the run waits for the candidates that rest because of a rate
     limit or a temporary failure, or whose request could not be made: those that were
     tried, and those that were passed over. The one that is usable again first is
-    asked first, once and without retries, then the next one.
+    asked first, once and without retries, then the next one. A model that hung in this
+    run is not asked again in it. And the run ends if there seems to be no connection
+    at all: if no request reached its host, one after a wait included, and the models
+    that could still be waited for rest for that reason too.
 
     Args:
         candidates: Model and host of each candidate, best first. Read one at a
@@ -407,6 +410,8 @@ class _Run:
         self._tried: set[str] = set()
         self._counted = 0  # of those tried, how many use up a place
         self._struggling: set[str] = set()  # hosts
+        self._unreached: set[str] = set()  # hosts, now or in an earlier run
+        self._failed_otherwise = False  # than by not reaching the host
         self._asked_for: str | None = None  # the first candidate
         # Model -> host: passed over because one of the two was cooling, failed in a
         # way that passes, or not ready. Such a model may be of use later.
@@ -470,6 +475,8 @@ class _Run:
             if not isinstance(result, TransportError):
                 return model, result
             self._failed(host, result, _stated(result))
+            if self._seems_offline():
+                return None
         return None
 
     def summary(self) -> str:
@@ -546,6 +553,9 @@ class _Run:
             return False
         if self._rests(model, host):
             self._later[model] = host
+            rest = self._cooldowns.host_rest(host)
+            if rest is not None and rest.kind == TransientError.kind:
+                self._unreached.add(host)  # nothing else lets a host rest like that
             return False
         return True
 
@@ -587,11 +597,13 @@ class _Run:
             self._sleep(wait)
             waited += wait
             retry += 1
-        if spent is None or (error is not None and error.kind in _PASSING):
+        if spent is None or (
+            error is not None and error.kind in _PASSING and not _hung(error)
+        ):
             self._later[model] = host
         if error is not None:
             self._failed(host, error, stated)
-            if not (isinstance(error, TransientError) and error.connection):
+            if not _is_unreached(error):
                 self._counted += 1
         return None
 
@@ -626,6 +638,8 @@ class _Run:
         self.attempts.append(made)
         if isinstance(result, TransportError):
             _log.warning("%s", _describe(made))
+            if not _is_unreached(result) or result.kind != TransientError.kind:
+                self._failed_otherwise = True
         return result
 
     def _failed(self, host: str, error: TransportError, stated: float | None) -> None:
@@ -639,6 +653,8 @@ class _Run:
         _cool(self._cooldowns, self.attempts[-1], host, error, stated)
         if not isinstance(error, ContextTooLongError):
             self._struggling.add(host)
+        if _is_unreached(error):
+            self._unreached.add(host)
 
     def _rests(self, model: str, host: str) -> list[tuple[str, Rest]]:
         """Find what keeps a model from being asked now.
@@ -667,14 +683,41 @@ class _Run:
             Seconds until then, and the model; ``None`` if there is none that rests
             only for a reason that passes.
         """
-        waits = []
-        for model, host in self._later.items():
-            rests = [rest for _, rest in self._rests(model, host)]
-            if all(rest.kind in _PASSING for rest in rests):
-                waits.append(
-                    (max((rest.seconds for rest in rests), default=0.0), model)
-                )
+        waits = [
+            (wait, model)
+            for model, host in self._later.items()
+            if (wait := self._time_until(model, host)) is not None
+        ]
         return min(waits, key=lambda wait: wait[0], default=None)  # the first if equal
+
+    def _time_until(self, model: str, host: str) -> float | None:
+        """Say when a model is usable again.
+
+        Args:
+            model: The model.
+            host: Its host.
+
+        Returns:
+            Seconds; ``None`` if waiting is of no use, as it rests for a reason that
+            does not pass.
+        """
+        rests = [rest for _, rest in self._rests(model, host)]
+        if any(rest.kind not in _PASSING for rest in rests):
+            return None
+        return max((rest.seconds for rest in rests), default=0.0)
+
+    def _seems_offline(self) -> bool:
+        """Say whether all that is known points to a connection that is gone.
+
+        Returns:
+            Whether every request of this run failed because its host could not be
+            reached, and there is no model to wait for that rests for another reason.
+        """
+        return not self._failed_otherwise and all(
+            host in self._unreached
+            for model, host in self._later.items()
+            if self._time_until(model, host) is not None
+        )
 
 
 def _request(
@@ -700,6 +743,32 @@ def _request(
         seconds = clock() - began
         return Attempt(model, error.kind, seconds, str(error)[:_MAX_DETAIL]), error
     return Attempt(model, "ok", clock() - began), reply
+
+
+def _is_unreached(error: TransportError) -> bool:
+    """Say whether a request did not get to its host.
+
+    Args:
+        error: Why it failed.
+
+    Returns:
+        Whether no connection was made.
+    """
+    return isinstance(error, TransientError) and error.connection
+
+
+def _hung(error: TransportError) -> bool:
+    """Say whether a host took a request and then did not answer in time.
+
+    Args:
+        error: Why the request failed.
+
+    Returns:
+        Whether it did. A connection that was not made in time is another matter.
+    """
+    return (
+        isinstance(error, TransientError) and error.timed_out and not error.connection
+    )
 
 
 def _stated(error: TransportError, earlier: float | None = None) -> float | None:

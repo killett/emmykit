@@ -60,7 +60,9 @@ To upgrade code that uses `LLMs`: remove `rate_retry_max_attempts` from your
   model is asked instead. If no other model is left, `apply_config()` selects
   among those that are left alone, and a call waits for those that a rate limit
   or a temporary failure keeps out, if they are back within
-  `rate_retry_max_wait`, before it raises `FailoverError`.
+  `rate_retry_max_wait`, before it raises `FailoverError`. It does not wait for
+  a model that timed out in the same call, and if no host can be reached at all,
+  it waits for one of them only.
 - **Breaking:** `LLMConfig.rate_retry_max_wait` is now the longest time spent
   waiting on one model, all its waits together, except before the first request
   to the model that you asked for. Retries no longer depend on `rate_throttle`.

@@ -136,8 +136,11 @@ If no model answers, the call does not give up at once. It waits for the
 models that a rate limit or a temporary failure keeps out, if they are back
 soon enough, and asks each of them once more. A warning says for which model
 it waits, and how long. So a connection that is lost for a few seconds costs a
-program some time, but no answer. In the end, FailoverError says what was
-tried, why each request failed, and what was left alone, for how long and why.
+program some time, but no answer. A model that did not answer in time is not
+asked again in the same call. If no host can be reached at all, the call ends
+after it has waited for one of them, usually within a minute. In the end,
+FailoverError says what was tried, why each request failed, and what was left
+alone, for how long and why.
 
 A prompt that by emmykit's own count does not fit the requested model is a
 ValueError, and a model that may not be sent to is a NotClearedError: no other
