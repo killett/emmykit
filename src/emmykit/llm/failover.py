@@ -39,11 +39,14 @@ _log = logging.getLogger(__name__)
 # Seconds to leave a model or a host alone after a failure.
 _AFTER_RATE_LIMIT = 60.0  # if the provider stated no delay
 _AFTER_REFUSED_ACCOUNT = 600.0
-_AFTER_TEMPORARY_FAILURE = 30.0
+_AFTER_TEMPORARY_FAILURE = 30.0  # after a time-out: as long as it took, if longer
+_LONGEST_AFTER_TIMEOUT = 600.0
 _AFTER_REJECTED_REQUEST = 60.0
 
-# The kinds of failure that end by themselves, so that waiting is of use.
-_PASSING = frozenset({RateLimitedError.kind, TransientError.kind})
+_NOT_READY = "not ready"  # the ``kind`` of what keeps a model from being asked
+
+# What ends by itself, so that waiting is of use.
+_PASSING = frozenset({RateLimitedError.kind, TransientError.kind, _NOT_READY})
 
 _MAX_DETAIL = 300
 
@@ -86,6 +89,27 @@ class FailoverError(RuntimeError):
         self.attempts = attempts
 
 
+class NotReadyError(Exception):
+    """A request cannot be made within the time that it may be waited for.
+
+    The function that prepares a request raises this to decline. It is no failure of
+    the model.
+
+    Attributes:
+        seconds: How long it takes until the request could be made; more than 0.
+    """
+
+    def __init__(self, message: str, seconds: float) -> None:
+        """Say what is in the way, and for how long.
+
+        Args:
+            message: What is in the way.
+            seconds: How long it takes until the request could be made.
+        """
+        super().__init__(message)
+        self.seconds = seconds
+
+
 @dataclass(frozen=True)
 class Rest:
     """For how long to leave a model or a host alone, and why.
@@ -93,7 +117,7 @@ class Rest:
     Attributes:
         seconds: The time that is left; ``math.inf`` means for the session.
         kind: The ``kind`` of the failure that caused it; ``""`` if not stated.
-        detail: What the provider said.
+        detail: What the provider said, or what else is in the way.
     """
 
     seconds: float
@@ -118,6 +142,7 @@ class Cooldowns:
         # Name -> when it is usable again, and why it rests.
         self._models: dict[str, tuple[float, str, str]] = {}
         self._hosts: dict[str, tuple[float, str, str]] = {}
+        self._hanging: dict[str, float] = {}  # host -> until when to ask it last
 
     def cool_model(
         self, model: str, seconds: float, kind: str = "", detail: str = ""
@@ -144,6 +169,27 @@ class Cooldowns:
             detail: What the provider said.
         """
         self._cool(self._hosts, host, seconds, kind, detail)
+
+    def ask_host_last(self, host: str, seconds: float) -> None:
+        """Prefer other hosts for a while, but leave this one in use.
+
+        Args:
+            host: The host.
+            seconds: For how long.
+        """
+        until = self._clock() + seconds
+        self._hanging[host] = max(until, self._hanging.get(host, until))
+
+    def is_asked_last(self, host: str) -> bool:
+        """Say whether other hosts are to be preferred to a host.
+
+        Args:
+            host: The host.
+
+        Returns:
+            Whether they are.
+        """
+        return self._hanging.get(host, -math.inf) > self._clock()
 
     def model_left(self, model: str) -> float:
         """Say how long a model is still to be left alone.
@@ -238,19 +284,26 @@ def run_failover(
     sleep: Callable[[float], None] = time.sleep,
     clock: Callable[[], float] = time.monotonic,
     rng: Callable[[], float] = random.random,
-    prepare: Callable[[str], None] | None = None,
+    prepare: Callable[[str, float], float] | None = None,
 ) -> tuple[str, Reply, tuple[Attempt, ...]]:
     """Ask one model after another until one answers.
 
     A candidate that is cooling down, or was tried already, is passed over. After
     any failure but a prompt that is too long, the other candidates of the same
     host are put off until no others are left, so that one provider in trouble
-    does not use up every place.
+    does not use up every place. After a time-out of more than 30 s, later runs put
+    them off too, for as long as the model rests: each run could hang on another of
+    them. The first candidate is never put off for that.
+
+    A request has to be prepared, which can take a wait of its own. If a retry, or a
+    request to any candidate but the first one, would have to wait for longer than the
+    model may be waited for, it is not made, and the next candidate is asked. That
+    alone neither lets the model rest nor takes a place; a failure before it does.
 
     If none answers, the run waits for the candidates that rest because of a rate
-    limit or a temporary failure: those that were tried, and those that were passed
-    over. The one that is usable again first is asked first, once and without
-    retries, then the next one.
+    limit or a temporary failure, or whose request could not be made: those that were
+    tried, and those that were passed over. The one that is usable again first is
+    asked first, once and without retries, then the next one.
 
     Args:
         candidates: Model and host of each candidate, best first. Read one at a
@@ -261,14 +314,18 @@ def run_failover(
             counts as 1. In the first, a model whose host could not be reached at
             its last request is not counted.
         retries: Most further requests to a model after its first.
-        max_wait: Longest time to wait for one model, all its retries together,
-            in seconds; a negative one or NaN counts as 0. It is also the longest
-            time to wait in the second phase, for all models together.
+        max_wait: Longest time to wait for one model, all its waits together, in
+            seconds; a negative one or NaN counts as 0. What ``prepare`` waits
+            counts too, except before the first request to the first candidate,
+            which has no limit. ``max_wait`` is also the longest time to wait in the
+            second phase, for all models together.
         sleep: Waits for some seconds.
         clock: Gives the time in seconds, to time the requests.
         rng: Gives a random number from 0 to 1, to spread the retries.
-        prepare: Called with the model before each request, retries included:
-            after any wait, and before the request is timed.
+        prepare: Called before each request, retries included: after any wait, and
+            before the request is timed. It is given the model and the seconds that
+            it may wait, ``math.inf`` for no limit, and returns how many it waited.
+            It raises :class:`NotReadyError` if that is not enough.
 
     Returns:
         The model that answered, its reply, and every request that was made; the
@@ -276,7 +333,7 @@ def run_failover(
 
     Raises:
         FailoverError: No model answered. Any exception of ``attempt`` that is
-            not a ``TransportError`` is passed on as it is. So is every
+            not a ``TransportError`` is passed on as it is. So is every other
             exception of ``prepare``, a ``TransportError`` included.
     """
     run = _Run(
@@ -314,7 +371,7 @@ class _Run:
         sleep: Callable[[float], None],
         clock: Callable[[], float],
         rng: Callable[[], float],
-        prepare: Callable[[str], None] | None,
+        prepare: Callable[[str, float], float] | None,
     ) -> None:
         """Start a run. See :func:`run_failover` for the arguments.
 
@@ -327,7 +384,7 @@ class _Run:
             sleep: Waits for some seconds.
             clock: Gives the time in seconds.
             rng: Gives a random number from 0 to 1.
-            prepare: Called with the model before each request.
+            prepare: Called before each request.
         """
         self.attempts: list[Attempt] = []
         self._attempt = attempt
@@ -342,9 +399,12 @@ class _Run:
         self._tried: set[str] = set()
         self._counted = 0  # of those tried, how many use up a place
         self._struggling: set[str] = set()  # hosts
-        # Model -> host: passed over because one of the two was cooling, or failed
-        # in a way that passes. Such a model may be of use later.
+        self._asked_for: str | None = None  # the first candidate
+        # Model -> host: passed over because one of the two was cooling, failed in a
+        # way that passes, or not ready. Such a model may be of use later.
         self._later: dict[str, str] = {}
+        # Model -> when its request can be made, and what is in the way until then.
+        self._ready_at: dict[str, tuple[float, str]] = {}
 
     def take_turns(
         self, candidates: Iterable[tuple[str, str]]
@@ -372,7 +432,8 @@ class _Run:
             The model that answered and its reply; ``None`` if none did.
         """
         left = self._max_wait
-        for _ in range(self._places):
+        asked = 0
+        while asked < self._places:
             soonest = self._back_first()
             if soonest is None or soonest[0] > left:
                 return None
@@ -385,11 +446,17 @@ class _Run:
                 )
                 self._sleep(wait)
                 left -= wait
+            # No time to wait here: another model may be ready before this one.
+            waited = self._get_ready(model, 0.0)
+            if waited is None:
+                continue
+            left -= waited
+            asked += 1
             host = self._later.pop(model)
             result = self._ask(model)
             if not isinstance(result, TransportError):
                 return model, result
-            self._failed(model, host, result, _stated(result))
+            self._failed(host, result, _stated(result))
         return None
 
     def summary(self) -> str:
@@ -400,11 +467,9 @@ class _Run:
         """
         asked = {made.model for made in self.attempts}
         cooling = {
-            model: max(
-                self._cooldowns.model_left(model), self._cooldowns.host_left(host)
-            )
+            model: max(rest.seconds for rest in rests)
             for model, host in self._later.items()
-            if model not in asked
+            if model not in asked and (rests := self._rests(model, host))
         }
         return _summary(self.attempts, cooling)
 
@@ -422,9 +487,13 @@ class _Run:
         """
         put_off: list[tuple[str, str]] = []
         for model, host in candidates:
+            if self._asked_for is None:
+                self._asked_for = model
             if not self._usable(model, host):
                 continue
-            if host in self._struggling:
+            if host in self._struggling or (
+                model != self._asked_for and self._cooldowns.is_asked_last(host)
+            ):
                 put_off.append((model, host))
             else:
                 yield model, host
@@ -461,30 +530,58 @@ class _Run:
         """
         self._tried.add(model)
         self._later.pop(model, None)
+        error: TransportError | None = None  # of the last request
         stated: float | None = None
-        slept = 0.0
+        waited = 0.0
         retry = 0
         while True:
+            no_limit = error is None and model == self._asked_for
+            may_wait = math.inf if no_limit else self._max_wait - waited
+            spent = self._get_ready(model, may_wait)
+            if spent is None:
+                break
+            waited += 0.0 if no_limit else spent
             result = self._ask(model)
             if not isinstance(result, TransportError):
                 return result
-            stated = _stated(result, stated)
+            error = result
+            stated = _stated(error, stated)
             wait = (
-                _wait(result, retry, self._max_wait, self._rng)
+                _wait(error, retry, self._max_wait, self._rng)
                 if retry < self._retries
                 else None
             )
-            if wait is None or slept + wait > self._max_wait:
+            if wait is None or waited + wait > self._max_wait:
                 break
             self._sleep(wait)
-            slept += wait
+            waited += wait
             retry += 1
-        self._failed(model, host, result, stated)
-        if result.kind in _PASSING:
+        if spent is None or (error is not None and error.kind in _PASSING):
             self._later[model] = host
-        if not (isinstance(result, TransientError) and result.connection):
-            self._counted += 1
+        if error is not None:
+            self._failed(host, error, stated)
+            if not (isinstance(error, TransientError) and error.connection):
+                self._counted += 1
         return None
+
+    def _get_ready(self, model: str, may_wait: float) -> float | None:
+        """Prepare a request.
+
+        Args:
+            model: The model to ask.
+            may_wait: How long that may take, in seconds.
+
+        Returns:
+            How long was waited; ``None`` if the request cannot be made in time.
+        """
+        self._ready_at.pop(model, None)
+        if self._prepare is None:
+            return 0.0
+        try:
+            return self._prepare(model, may_wait)
+        except NotReadyError as error:
+            self._ready_at[model] = (self._clock() + error.seconds, str(error))
+            return None
 
     def _ask(self, model: str) -> Reply | TransportError:
         """Make one request, and note it.
@@ -495,26 +592,21 @@ class _Run:
         Returns:
             The reply or the error.
         """
-        if self._prepare is not None:
-            self._prepare(model)
         made, result = _request(model, self._attempt, self._clock)
         self.attempts.append(made)
         if isinstance(result, TransportError):
             _log.warning("%s", _describe(made))
         return result
 
-    def _failed(
-        self, model: str, host: str, error: TransportError, stated: float | None
-    ) -> None:
-        """Draw the consequences of a model's last failure.
+    def _failed(self, host: str, error: TransportError, stated: float | None) -> None:
+        """Draw the consequences of the last request, after which a model is given up.
 
         Args:
-            model: The model.
-            host: Its host.
-            error: Why its last request failed.
+            host: The model's host.
+            error: Why the request failed.
             stated: The last delay that the provider asked for, if any.
         """
-        _cool(self._cooldowns, model, host, error, stated)
+        _cool(self._cooldowns, self.attempts[-1], host, error, stated)
         if not isinstance(error, ContextTooLongError):
             self._struggling.add(host)
 
@@ -526,10 +618,17 @@ class _Run:
             host: Its host.
 
         Returns:
-            Its own rest and its host's, as far as they are in force.
+            Its own rest, its host's, and the time until its request can be made, as
+            far as they are in force.
         """
-        both = (self._cooldowns.model_rest(model), self._cooldowns.host_rest(host))
-        return [rest for rest in both if rest is not None]
+        ready_at, reason = self._ready_at.get(model, (-math.inf, ""))
+        left = ready_at - self._clock()
+        found = (
+            self._cooldowns.model_rest(model),
+            self._cooldowns.host_rest(host),
+            Rest(left, _NOT_READY, reason) if left > 0 else None,
+        )
+        return [rest for rest in found if rest is not None]
 
     def _back_first(self) -> tuple[float, str] | None:
         """Find the model that is usable again first.
@@ -612,7 +711,7 @@ def _wait(
 
 def _cool(
     cooldowns: Cooldowns,
-    model: str,
+    made: Attempt,
     host: str,
     error: TransportError,
     stated: float | None,
@@ -621,25 +720,29 @@ def _cool(
 
     Args:
         cooldowns: Where to note it.
-        model: The model.
-        host: Its host.
-        error: Why the last request failed.
+        made: The last request to the model.
+        host: The model's host.
+        error: Why the request failed.
         stated: The last delay that the provider asked for, if any.
     """
-    why = (error.kind, str(error)[:_MAX_DETAIL])
+    why = (made.outcome, made.detail)
     if isinstance(error, RateLimitedError):
         seconds = _AFTER_RATE_LIMIT if stated is None else stated
-        cooldowns.cool_model(model, seconds, *why)
+        cooldowns.cool_model(made.model, seconds, *why)
     elif isinstance(error, AccountError):
         cooldowns.cool_host(host, _AFTER_REFUSED_ACCOUNT, *why)
     elif isinstance(error, ModelUnavailableError):
-        cooldowns.cool_model(model, math.inf, *why)
+        cooldowns.cool_model(made.model, math.inf, *why)
     elif isinstance(error, TransientError):
-        cooldowns.cool_model(model, _AFTER_TEMPORARY_FAILURE, *why)
+        seconds = _AFTER_TEMPORARY_FAILURE
+        if error.timed_out and made.seconds > seconds:
+            seconds = min(made.seconds, _LONGEST_AFTER_TIMEOUT)
+            cooldowns.ask_host_last(host, seconds)  # its other models may hang too
+        cooldowns.cool_model(made.model, seconds, *why)
         if error.connection:
-            cooldowns.cool_host(host, _AFTER_TEMPORARY_FAILURE, *why)
+            cooldowns.cool_host(host, seconds, *why)
     elif not isinstance(error, ContextTooLongError):  # a shorter prompt may fit
-        cooldowns.cool_model(model, _AFTER_REJECTED_REQUEST, *why)
+        cooldowns.cool_model(made.model, _AFTER_REJECTED_REQUEST, *why)
 
 
 def _describe(attempt: Attempt) -> str:

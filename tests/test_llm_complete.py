@@ -290,6 +290,45 @@ def test_what_is_not_given_comes_from_the_config() -> None:
     assert request.messages == ({"role": "user", "content": PROMPT},)
 
 
+@pytest.mark.parametrize(
+    ("setting", "model", "max_tokens", "timeout"),
+    [
+        (None, MINI, 1000, 160.0),
+        (None, MINI, 50, 65.0),
+        (None, SOL, 5400, 600.0),
+        (None, SOL, 50_000, 600.0),
+        (None, "bedrock/some-model", 1000, 160.0),
+        (None, "local:box/a", 50, 600.0),
+        (7.5, MINI, 1000, 7.5),
+        (7.5, "local:box/a", 1000, 7.5),
+        (900.0, MINI, 50, 900.0),
+    ],
+)
+def test_the_time_for_an_answer_goes_by_its_length(
+    two_local: dict[str, Any],
+    setting: float | None,
+    model: str,
+    max_tokens: int,
+    timeout: float,
+) -> None:
+    """Fails if a provider that hangs costs ten minutes, or a slow local model fails.
+
+    A remote model has 60 s, and 0.1 s for each token. A number is used as it is.
+    """
+    fake = ScriptedTransport()
+    models = applied(fake, **two_local, request_timeout=setting)
+    models.complete(PROMPT, model=model, max_tokens=max_tokens)
+    assert [request.timeout for request in fake.requests] == [timeout]
+
+
+def test_the_time_for_an_answer_goes_by_what_is_asked_of_each_model() -> None:
+    """Fails if a reply that was cut to a model's room still gets the time of a long one."""
+    fake = ScriptedTransport(ContextTooLongError("too much"), tokens=900)
+    rows = changed(mini={"context": 1000}, luna={"max_output": 300})
+    applied(fake, catalogue=rows).complete(PROMPT, max_tokens=500)
+    assert [request.timeout for request in fake.requests] == [70.0, 90.0]
+
+
 def test_a_temperature_of_zero_is_a_temperature() -> None:
     """Fails if 0.0 is taken for "not given"."""
     fake = ScriptedTransport()
@@ -1090,6 +1129,100 @@ def test_every_request_is_throttled(tmp_path: Path, naps: list[float]) -> None:
     assert len(fake.requests) == 3
     rows = [("OpenAI", 12, 388), ("OpenAI", 12, 388), ("Mistral", 12, 500)]
     assert _throttled(tmp_path / "rate.db") == rows
+
+
+class Clock:
+    """A clock that a sleep and a request move.
+
+    Attributes:
+        now: The time.
+        slept: The length of each sleep.
+    """
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Replace the real clock.
+
+        Args:
+            monkeypatch: Undoes it.
+        """
+        self.now = 1_800_000_000.0
+        self.slept: list[float] = []
+        monkeypatch.setattr(time, "monotonic", lambda: self.now)
+        monkeypatch.setattr(time, "time", lambda: self.now)
+        monkeypatch.setattr(time, "sleep", self.sleep)
+
+    def sleep(self, seconds: float) -> None:
+        """Move the clock.
+
+        Args:
+            seconds: How far.
+        """
+        self.slept.append(seconds)
+        self.now += seconds
+
+
+@pytest.mark.parametrize(
+    ("max_wait", "asked", "logged"),
+    [
+        (60, [MINI, MINI, SMALL], ["OpenAI", "OpenAI", "Mistral"]),
+        (5, [MINI, SMALL], ["OpenAI", "Mistral"]),
+    ],
+)
+def test_the_throttle_does_not_hold_failover_up(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    max_wait: int,
+    asked: list[str],
+    logged: list[str],
+) -> None:
+    """Fails if a retry waits for the throttle longer than one model may be waited for.
+
+    Each request takes up 4,000 of the 7,200 tokens that are assumed for a minute. So
+    the first retry can go out a minute after the first request, and there is no time
+    left for another. A request that is not made is not logged.
+    """
+    clock = Clock(monkeypatch)
+
+    def answer(request: Request) -> Outcome:
+        clock.now += 0.5
+        return TransientError("busy") if request.model == MINI else "x"
+
+    fake = ScriptedTransport(otherwise=answer)
+    models = applied(
+        fake,
+        hosts=("openai", "mistral"),
+        rate_throttle=True,
+        rate_db_path=tmp_path / "rate.db",
+        rate_retry_max_wait=max_wait,
+        candidate_models=[MINI, SMALL],
+    )
+    began = clock.now
+    models.complete(PROMPT, model=MINI, max_tokens=4000)
+    assert fake.models == asked
+    assert clock.now - began == pytest.approx(61.0 if max_wait == 60 else 1.75, abs=0.5)
+    assert [name for name, *_ in _throttled(tmp_path / "rate.db")] == logged
+
+
+def test_the_first_request_waits_for_the_throttle_as_long_as_it_needs(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Fails if a prompt goes to another model only because the last one was a moment ago.
+
+    Two prompts of 4,000 tokens do not go out within a minute.
+    """
+    clock = Clock(monkeypatch)
+    fake = ScriptedTransport()
+    models = applied(
+        fake,
+        hosts=("openai", "mistral"),
+        rate_throttle=True,
+        rate_db_path=tmp_path / "rate.db",
+        rate_retry_max_wait=5,
+    )
+    for _ in range(3):
+        models.complete(PROMPT, model=MINI, max_tokens=4000)
+    assert fake.models == [MINI] * 3
+    assert clock.slept == [pytest.approx(60.0)] * 2
 
 
 # ---- with and without LiteLLM ----

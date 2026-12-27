@@ -4269,7 +4269,7 @@ Attributes:
 
 **Fields:** `text`, `model`, `host`, `finish_reason`, `tokens_in`, `tokens_out`, `cost`, `seconds`, `attempts`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L355)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L361)
 
 </details>
 
@@ -4309,7 +4309,7 @@ Choose an LLM by cost, skill and availability, and send it prompts.
 
 **Public methods:** `alternative_model`, `apply_config`, `complete`, `describe_selection`, `get_config`, `list_candidates`, `refresh_selection`, `register_strategy`, `send_prompt`, `tokenize`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L435)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L455)
 
 </details>
 
@@ -4326,7 +4326,7 @@ Information about a candidate Large Language Model (LLM).
 
 **Public methods:** `estimate_cost`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L307)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L313)
 
 </details>
 
@@ -4344,7 +4344,7 @@ Context passed to strategy functions; extras["config"] is the LLMConfig being se
 
 **Fields:** `tokens_in`, `tokens_out`, `min_context_tokens`, `require_local`, `require_cleared`, `extras`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L343)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L349)
 
 </details>
 
@@ -4374,7 +4374,7 @@ Enumeration of selection strategies for model selection.
 StrategyFn: TypeAlias = collections.abc.Callable[[collections.abc.Sequence[emmykit.llm.ModelInfo], emmykit.llm.SelectionContext], emmykit.llm.ModelInfo]
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L352)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L358)
 
 </details>
 
@@ -4405,7 +4405,7 @@ Attributes:
 
 **Fields:** `model`, `outcome`, `seconds`, `detail`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/failover.py#L52)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/failover.py#L55)
 
 </details>
 
@@ -4426,7 +4426,7 @@ Attributes:
 
 **Public methods:** `add_note`, `with_traceback`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/failover.py#L68)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/failover.py#L71)
 
 </details>
 

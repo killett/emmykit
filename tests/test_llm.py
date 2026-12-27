@@ -40,7 +40,7 @@ from emmykit.llm.catalogue import (
 )
 from emmykit.llm.policy import DEFAULT_POLICY_PATH, PolicyError, Verdict, load_policy
 from emmykit.llm import scores as scores_module
-from emmykit.llm.failover import FailoverError
+from emmykit.llm.failover import FailoverError, NotReadyError
 from emmykit.llm.litellm_transport import LiteLLMTransport
 from emmykit.llm.scores_data import MetricId, ScoresData
 from emmykit.llm.transport import AccountError, ContextTooLongError, Reply, Request, RequestRejectedError
@@ -207,6 +207,45 @@ def test_oversized_request_waits_only_for_an_empty_window(
     assert clock == [10, pytest.approx(50.0)]
     assert _rows(throttled) == 2
     assert "exceeds the per-minute token cap" in caplog.text
+
+
+def test_a_long_wait_for_the_throttle_is_announced_before_it_starts(
+    throttled: LLMs, clock: list[float], caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fails if a program seems to hang for a minute, or if every short wait is logged."""
+    throttled._throttle_if_needed("OpenAI", throttled.model, 500, 0)
+    time.sleep(15)
+    sleep = time.sleep
+    seen: list[list[str]] = []
+
+    def watched(seconds: float) -> None:
+        seen.append([r.getMessage() for r in caplog.records if r.levelno == logging.WARNING])
+        sleep(seconds)
+
+    monkeypatch.setattr(time, "sleep", watched)
+    assert throttled._throttle_if_needed("OpenAI", throttled.model, 500, 0) == pytest.approx(45.0)
+    [[announced]] = seen
+    assert throttled.model in announced and "45 s" in announced and "rate_throttle" in announced
+
+    caplog.clear()
+    sleep(55)
+    assert throttled._throttle_if_needed("OpenAI", throttled.model, 500, 0) == pytest.approx(5.0)
+    assert caplog.messages == []
+
+
+def test_a_wait_that_may_not_be_that_long_is_not_begun(throttled: LLMs, clock: list[float]) -> None:
+    """Fails if the throttle waits anyway, waits in part, or records a request that is not made."""
+    throttled._throttle_if_needed("OpenAI", throttled.model, 500, 0)
+    time.sleep(15)
+
+    with pytest.raises(NotReadyError) as caught:
+        throttled._throttle_if_needed("OpenAI", throttled.model, 500, 0, may_wait=44.0)
+
+    assert caught.value.seconds == pytest.approx(45.0)
+    assert clock == [15]
+    assert _rows(throttled) == 1
+    assert throttled._throttle_if_needed("OpenAI", throttled.model, 500, 0, may_wait=45.5) == pytest.approx(45.0)
+    assert _rows(throttled) == 2
 
 
 # --- selection with overrides and after reconnecting --------------------------

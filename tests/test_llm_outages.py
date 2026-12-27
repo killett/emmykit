@@ -226,6 +226,50 @@ def test_a_connection_that_is_lost_for_five_seconds(
     assert loop(models, OPENAI, 60, max_tokens=max_tokens) == {"openai": 60}
 
 
+# ---- a provider that does not answer in time ----
+
+
+@pytest.mark.parametrize("strategy", ["cheapest", "general_skill_then_price"])
+@pytest.mark.parametrize(
+    ("throttle", "hangs", "minutes"), [(True, 5, 30.0), (False, 4, 20.0)]
+)
+def test_a_provider_that_hangs(
+    world: World,
+    tmp_path: Path,
+    strategy: str,
+    throttle: bool,
+    hangs: int,
+    minutes: float,
+) -> None:
+    """Fails if a loop goes back to a provider that hangs every half a minute.
+
+    Without trouble the 100 prompts take 14 minutes with the throttle, and 8 without.
+    A time-out is 160 s, and the model then rests for as long. The first version of
+    failover hung 17 times for ten minutes each. By skill, the models of the provider
+    that hangs are the best eight, which must not cost eight time-outs.
+    """
+    skills = {f"openai/m{n}": {"general": 0.9} for n in range(8)}
+
+    def answer(request: Request) -> Outcome:
+        if request.model.startswith("openai/"):
+            late = TransientError("timed out", timed_out=True)
+            return world.after(request.timeout, late)
+        return world.after(5.0)
+
+    models, transport = applied(
+        tmp_path,
+        answer,
+        rate_throttle=throttle,
+        selection_strategy=strategy,
+        model_scores=skills,
+    )
+    began = world.now
+    assert loop(models, OPENAI, 100, max_tokens=1000) == {"mistral": 100}
+    asked = [name for name in transport.models if name.startswith("openai/")]
+    assert asked == [OPENAI] * hangs
+    assert world.now - began <= minutes * 60.0
+
+
 # ---- a provider, or something before it, that refuses everything ----
 
 

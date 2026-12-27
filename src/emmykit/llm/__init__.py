@@ -193,7 +193,7 @@ from typing import Any, Literal, TypeAlias, overload
 from emmykit.constants import DEFAULT_ENCODING
 from emmykit.hosts import IS_NASA_COMPUTER
 from emmykit.llm.catalogue import AmbiguousModelError, Catalogue, CatalogueEntry, HostInfo, credentials_present
-from emmykit.llm.failover import Attempt, Cooldowns, run_failover
+from emmykit.llm.failover import Attempt, Cooldowns, NotReadyError, run_failover
 from emmykit.llm.litellm_transport import LiteLLMTransport, library_redirects, obstacles, redirects
 from emmykit.llm.loading import load_rows, refresh_mode
 from emmykit.llm.local import LocalEndpoint, discover_local, http_get_json
@@ -245,12 +245,14 @@ class LLMConfig:
 
     rate_throttle:          bool = True   # If true, throttle requests to avoid rate limits.
     rate_headroom:         float =  0.90  # e.g., use only 90% of limits to avoid bursts
-    rate_retry_max_wait:     int = 60     # longest time to wait for one model, all its waits together (seconds)
+    # Longest time spent waiting on one model, all its waits together (seconds), except before the first request to
+    # the model that was asked for. If no model answers, as much again for those that are about to be back.
+    rate_retry_max_wait:     int = 60
     rate_db_path:           Path = (Path.home() / ".univ_defs_llms_rate_tracking.db").resolve()  # SQLite DB for rate tracking
 
     retries_per_model:       int =  2     # most further requests to a model after a rate limit or a temporary failure
     max_failover_candidates: int =  6     # most models to ask for one prompt, the requested one included
-    request_timeout:       float = 600.0  # seconds to wait for one answer
+    request_timeout: float | None = None  # seconds to wait for one answer; None = by its length, see _time_limit()
 
     availability_probe:                    bool = True
     availability_probe_ttl_sec:           float = 60.0   # cache window
@@ -302,6 +304,10 @@ _DEFAULT_MODEL_RPM:          int =     50  # default      requests-per-minute fo
 _DEFAULT_MODEL_TPM_IN:       int = 30_000  # default input  tokens-per-minute for models without specific  input TPM
 
 _DEFAULT_MODEL_TPM_OUT:      int =  8_000  # default output tokens-per-minute for models without specific output TPM
+
+_LONGEST_ANSWER:           float =  600.0  # seconds to wait for an answer, unless the config says otherwise
+
+_ANNOUNCED_WAIT:           float =    5.0  # seconds; a longer wait for the throttle is logged before it starts
 
 @dataclass
 class ModelInfo:
@@ -397,6 +403,20 @@ def _layer_facts(data: Catalogue | EpochIndex | Benchmarks | None) -> dict[str, 
         "layer"      : data.layer if data else None,
         "fetched_at" : data.fetched_at.isoformat() if data and data.fetched_at else None,
     }
+
+def _time_limit(setting: float | None, max_tokens: int, *, local: bool) -> float:
+    """
+    Return how many seconds to wait for one answer.
+
+    Args:
+        setting:    LLMConfig.request_timeout; a number is used as it is.
+        max_tokens: The longest reply that is asked for. A provider that hangs is given up the sooner the less there is
+                    to write.
+        local:      Whether the model is local. Such a model can be slow, whatever the length.
+    """
+    if setting is not None:
+        return setting
+    return _LONGEST_ANSWER if local else min(60.0 + 0.1 * max_tokens, _LONGEST_ANSWER)
 
 def _rate_limit(row: CatalogueEntry) -> dict[str, Any]:
     """Return the rate limits that are assumed for a catalogue row; 0 means unlimited."""
@@ -1031,28 +1051,34 @@ class LLMs:
                 fitted[name] = self._fit_to_model(messages, name, asked_tokens)
             return fitted[name]
 
-        def prepare(name: str) -> None:
-            """Make sure that a request may be sent, and wait until the rate limits allow it."""
+        def prepare(name: str, may_wait: float) -> float:
+            """Make sure that a request may be sent, wait until the rate limits allow it, and say how long that took."""
             self._assert_sendable(name)
             tokens_in, room = fit(name)
+            waited = None
+            if not self._lacks_litellm(name):  # else nothing will be sent, so there is nothing to wait for or to log
+                waited = self._throttle_if_needed(
+                    provider=self._provider_of(name),
+                    model=name,
+                    tokens_in=tokens_in,
+                    tokens_out=room,
+                    may_wait=may_wait,
+                )
             if name not in prepared:  # not a retry
                 if name != requested and not prepared:  # the engine passes over the first one only if it is cooling
                     self._warn_passed_over(requested, name)
                 if room < asked_tokens:
                     logging.warning("Clamped max_tokens from %d to %d to fit %s", asked_tokens, room, name)
                 prepared.add(name)
-            if self._lacks_litellm(name):  # nothing will be sent, so there is nothing to wait for or to log
-                return
-            self._throttle_if_needed(
-                provider=self._provider_of(name),
-                model=name,
-                tokens_in=tokens_in,
-                tokens_out=room,
-            )
+            return waited or 0.0
 
         def attempt(name: str) -> Reply:
             """Make one request."""
-            request = self._request_for(name, messages, max_tokens=fit(name)[1], timeout=cfg.request_timeout,
+            row     = self._row_of(name)
+            room    = fit(name)[1]
+            request = self._request_for(name, messages, max_tokens=room,
+                                        timeout=_time_limit(cfg.request_timeout, room,
+                                                            local=row is not None and row.is_local),
                                         temperature=self._temperature_for(name, asked_temp))
             transport = self._transport_for(request.host)
             self._assert_sendable(name)  # again, as the throttle can have waited for a minute
@@ -1182,16 +1208,20 @@ class LLMs:
 
     def _warn_passed_over(self, requested: str, instead: str) -> None:
         """
-        Warn that the requested model is not asked, as it or its host is cooling down.
+        Warn that the requested model is not asked, as it or its host was cooling down when its turn came.
 
         Args:
             requested: The requested model's canonical name.
             instead:   The model that is asked instead.
         """
         left   = max(self._cooldowns.model_left(requested), self._cooldowns.host_left(self._account_host(requested)))
-        period = "for the rest of this session" if math.isinf(left) else f"for the next {math.ceil(left)} s"
-        logging.warning("Model %s is left alone %s, because it or its host failed; asking %s instead",
-                        requested, period, instead)
+        if math.isinf(left):
+            period = "is left alone for the rest of this session"
+        elif left > 0:
+            period = f"is left alone for the next {math.ceil(left)} s"
+        else:  # the other model had to wait for the throttle meanwhile
+            period = "was left alone until now"
+        logging.warning("Model %s %s, because it or its host failed; asking %s instead", requested, period, instead)
 
     def _account_host(self, name: str) -> str:
         """Return the host that a model's failures are held against; outside the catalogue, LiteLLM's provider prefix."""
@@ -1933,23 +1963,58 @@ class LLMs:
         return (provider, "*") if scope == "provider" else (provider, model)
 
     def _throttle_if_needed(self, provider: str, model: str,
-                            tokens_in: int, tokens_out: int) -> None:
+                            tokens_in: int, tokens_out: int, may_wait: float = math.inf) -> float:
+        """
+        Wait until the assumed rate limits have room for a request, and reserve it.
+
+        A long wait is logged before it starts.
+
+        Args:
+            provider:   The display name of the model's host.
+            model:      The model's canonical name.
+            tokens_in:  Tokens of the prompt.
+            tokens_out: The longest reply asked for.
+            may_wait:   The longest time to wait, in seconds.
+
+        Returns:
+            How many seconds were waited.
+
+        Raises:
+            NotReadyError: There is no room in time. Nothing is reserved.
+        """
+        waited = 0.0
+        while True:
+            needed = self._reserve_or_wait(provider, model, tokens_in, tokens_out)
+            if needed <= 0.0:
+                return waited
+            if waited + needed > may_wait:
+                raise NotReadyError(f"to keep to the rate limits assumed for {provider}", needed)
+            if needed > _ANNOUNCED_WAIT:
+                logging.warning("Waiting %d s before the next request to %s, to keep to the rate limits assumed for %s "
+                                "(LLMConfig.rate_throttle)", math.ceil(needed), model, provider)
+            time.sleep(needed)
+            waited += needed  # and look again: other processes may have used the room meanwhile
+
+    def _reserve_or_wait(self, provider: str, model: str,
+                         tokens_in: int, tokens_out: int) -> float:
         """
         Enforce RPM / TPM_IN / TPM_OUT / TPM_SUM over a sliding 60s window
         using a cross-process SQLite log. Inserts a row before sending to
         serialize bursts across agents/processes.
+
+        Returns:
+            0.0 if there was room, and it is reserved now; else the seconds until there may be.
         """
         cfg = self._config or LLMConfig()
         if not cfg.rate_throttle:
-            return
+            return 0.0
 
         try:
             self._init_rate_db(cfg.rate_db_path)
         except Exception as e:  # fail-open, as for the other throttle-store problems below
             logging.warning("Rate throttling skipped: can't use the rate log at %s: %s", cfg.rate_db_path, e)
-            return
+            return 0.0
 
-        import time
         import sqlite3
         now     = time.time()
         rl      = self._get_rate_limits_for(model)
@@ -1970,7 +2035,7 @@ class LLMs:
 
         # Unlimited?
         if rpm == 0 and tpm_in == 0 and tpm_out == 0 and tpm_sum == 0:
-            return
+            return 0.0
 
         bucket_provider, bucket_model = self._effective_scope_bucket(provider, model, scope)
         conn = sqlite3.connect(str(cfg.rate_db_path), timeout=5.0, isolation_level=None)
@@ -2034,11 +2099,8 @@ class LLMs:
                                                             int(tokens_in) + int(tokens_out)))
 
             if need_sleep > 0.0:
-                cur.execute("COMMIT")   # release lock while sleeping
-                time.sleep(max(0.0, need_sleep))
-                # check again: other processes may have used the room meanwhile
-                self._throttle_if_needed(provider, model, tokens_in, tokens_out)
-                return
+                cur.execute("COMMIT")   # release lock while the caller waits
+                return need_sleep
 
             if oversized:
                 logging.warning("%s/%s: this request alone exceeds the per-minute token cap "
@@ -2052,18 +2114,19 @@ class LLMs:
                 (bucket_provider, bucket_model, now, int(tokens_in), int(tokens_out)),
             )
             cur.execute("COMMIT")
+            return 0.0
         except Exception as e1:
             if logging.getLogger().isEnabledFor(logging.DEBUG): logging.debug(
-                "_throttle_if_needed failed for %s/%s: %s", provider, model, e1
+                "_reserve_or_wait failed for %s/%s: %s", provider, model, e1
             )
             try:
                 cur.execute("ROLLBACK")
             except Exception as e2:
                 if logging.getLogger().isEnabledFor(logging.DEBUG): logging.debug(
-                    "_throttle_if_needed ROLLBACK failed for %s/%s: %s", provider, model, e2
+                    "_reserve_or_wait ROLLBACK failed for %s/%s: %s", provider, model, e2
                 )
             # fail-open on throttle store problems
-            return
+            return 0.0
         finally:
             conn.close()
 
