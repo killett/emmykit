@@ -251,6 +251,7 @@ from typing import Any, Literal, TypeAlias, overload
 
 from emmykit.constants import DEFAULT_ENCODING
 from emmykit.hosts import IS_NASA_COMPUTER
+from emmykit.llm import rate_log
 from emmykit.llm.catalogue import AmbiguousModelError, Catalogue, CatalogueEntry, HostInfo, credentials_present
 from emmykit.llm.failover import Attempt, Cooldowns, NotReadyError, run_failover
 from emmykit.llm.litellm_transport import LiteLLMTransport, library_redirects, obstacles, redirects
@@ -269,6 +270,7 @@ from emmykit.llm.policy import (
     policy_file,
     unknown_override_hosts,
 )
+from emmykit.llm.rate_limits import AppliedLimits, RateLimits
 from emmykit.llm.refresh import SCORES_MAX_AGE, default_cache_dir, load_catalogue, load_scores
 from emmykit.llm.scores import RowScores, ScoreRule, ScoreRuleError, load_rule
 from emmykit.llm.scores_data import MIN_METRIC_MODELS, Benchmarks, EpochIndex, ScoresData
@@ -307,7 +309,7 @@ class LLMConfig:
     # Longest time spent waiting on one model, all its waits together (seconds), except before the first request to
     # the model that was asked for. If no model answers, as much again for those that are about to be back.
     rate_retry_max_wait:     int = 60
-    rate_db_path:           Path = (Path.home() / ".univ_defs_llms_rate_tracking.db").resolve()  # SQLite DB for rate tracking
+    rate_db_path:           Path = field(default_factory=lambda: rate_log.default_rate_db_path())  # SQLite rate log
 
     retries_per_model:       int =  2     # most further requests to a model after a rate limit or a temporary failure
     max_failover_candidates: int =  6     # most models to ask for one prompt, the requested one included
@@ -477,14 +479,20 @@ def _time_limit(setting: float | None, max_tokens: int, *, local: bool) -> float
         return setting
     return _LONGEST_ANSWER if local else min(60.0 + 0.1 * max_tokens, _LONGEST_ANSWER)
 
+def _assumed_limits(row: CatalogueEntry | None) -> AppliedLimits:
+    """Return the limits that are assumed for a model: none for a local one or one without a catalogue row."""
+    if row is None or row.is_local:
+        return AppliedLimits(RateLimits(), "none", "model")
+    limits = RateLimits(rpm=_DEFAULT_MODEL_RPM, tpm_in=_DEFAULT_MODEL_TPM_IN, tpm_out=_DEFAULT_MODEL_TPM_OUT)
+    return AppliedLimits(limits, "assumed", "provider")
+
 def _rate_limit(row: CatalogueEntry) -> dict[str, Any]:
-    """Return the rate limits that are assumed for a catalogue row; 0 means unlimited."""
-    if row.is_local:
-        return {"scope": "model", "rpm": 0, "tpm_in": 0, "tpm_out": 0}
-    return {"scope"   : "provider",
-            "rpm"     : _DEFAULT_MODEL_RPM,
-            "tpm_in"  : _DEFAULT_MODEL_TPM_IN,
-            "tpm_out" : _DEFAULT_MODEL_TPM_OUT}
+    """Return the rate limits that are assumed for a catalogue row, as model_info shows them; 0 means unlimited."""
+    applied = _assumed_limits(row)
+    return {"scope"   : applied.scope,
+            "rpm"     : applied.limits.rpm,
+            "tpm_in"  : applied.limits.tpm_in,
+            "tpm_out" : applied.limits.tpm_out}
 
 def _old_shape(row: CatalogueEntry, provider: str, cleared: bool, scores: RowScores) -> Mapping[str, Any]:
     """Return a catalogue row as a read-only `LLMs.model_info` value."""
@@ -1134,9 +1142,9 @@ class LLMs:
             """Make sure that a request may be sent, wait until the rate limits allow it, and say how long that took."""
             self._assert_sendable(name)
             tokens_in, room = fit(name)
-            waited = None
+            waited = 0.0
             if not self._lacks_litellm(name):  # else nothing will be sent, so there is nothing to wait for or to log
-                waited = self._throttle_if_needed(
+                waited, _ = self._throttle_if_needed(
                     provider=self._provider_of(name),
                     model=name,
                     tokens_in=tokens_in,
@@ -1149,7 +1157,7 @@ class LLMs:
                 if room < asked_tokens:
                     logging.warning("Clamped max_tokens from %d to %d to fit %s", asked_tokens, room, name)
                 prepared.add(name)
-            return waited or 0.0
+            return waited
 
         def attempt(name: str) -> Reply:
             """Make one request."""
@@ -2136,53 +2144,16 @@ class LLMs:
 
     # --- BEGIN: rate throttling helpers ---
 
-    def _init_rate_db(self, path: Path) -> None:
-        """Initialize the SQLite rate log if not already present."""
-        import sqlite3
-        path.parent.mkdir(parents=True, exist_ok=True)
-        conn = sqlite3.connect(os.fspath(path), timeout=5.0, isolation_level=None)
-        try:
-            conn.execute("PRAGMA journal_mode=WAL;")
-            conn.execute("""
-                CREATE TABLE IF NOT EXISTS requests(
-                provider   TEXT NOT NULL,
-                model      TEXT NOT NULL,   -- '*' when bucket is provider-wide
-                ts         REAL NOT NULL,   -- time.time()
-                tokens_in  INTEGER NOT NULL,
-                tokens_out INTEGER NOT NULL
-                )
-            """)
-            conn.execute("CREATE INDEX IF NOT EXISTS idx_req_scope ON requests(provider, model, ts)")
-        finally:
-            conn.close()
-
-    def _get_rate_limits_for(self, model: str) -> dict[str, int | str]:
-        """Return the rate limit dict for a given model, with defaults filled in."""
-        row = self._row_of(model)
-        rl  = _rate_limit(row) if row is not None else {}
-        return {
-            "scope"  : str(rl.get("scope") or "provider"),   # "provider" | "model"
-            "rpm"    : int(rl.get("rpm")    or 0),           # 0 = unlimited
-            "tpm_in" : int(rl.get("tpm_in") or 0),
-            "tpm_out": int(rl.get("tpm_out") or 0),
-            "tpm_sum": int(rl.get("tpm_sum") or 0),          # OPTIONAL blanket cap
-        }
-
-    def _effective_scope_bucket(self, provider: str,
-                                model: str, scope: str) -> tuple[str, str]:
-        """
-        Return the (provider, model) tuple to use for rate limiting based on scope.
-        If scope=="provider", model is replaced with "*".
-        """
-        # provider bucket stores model='*'; model bucket stores the model
-        return (provider, "*") if scope == "provider" else (provider, model)
+    def _limits_for(self, name: str) -> AppliedLimits:
+        """Return the rate limits that hold for a model."""
+        return _assumed_limits(self._row_of(name))
 
     def _throttle_if_needed(self, provider: str, model: str,
-                            tokens_in: int, tokens_out: int, may_wait: float = math.inf) -> float:
+                            tokens_in: int, tokens_out: int, may_wait: float = math.inf) -> tuple[float, int | None]:
         """
         Wait until the assumed rate limits have room for a request, and reserve it.
 
-        A long wait is logged before it starts.
+        A long wait is logged before it starts. LLMConfig.rate_throttle=False turns all of this off.
 
         Args:
             provider:   The display name of the model's host.
@@ -2192,158 +2163,28 @@ class LLMs:
             may_wait:   The longest time to wait, in seconds.
 
         Returns:
-            How many seconds were waited.
+            How many seconds were waited, and the reservation's row in the rate log (None if nothing was logged).
 
         Raises:
             NotReadyError: There is no room in time. Nothing is reserved.
         """
-        waited = 0.0
-        while True:
-            needed = self._reserve_or_wait(provider, model, tokens_in, tokens_out)
-            if needed <= 0.0:
-                return waited
-            if waited + needed > may_wait:
-                raise NotReadyError(f"to keep to the rate limits assumed for {provider}", needed)
-            if needed > _ANNOUNCED_WAIT:
-                logging.warning("Waiting %d s before the next request to %s, to keep to the rate limits assumed for %s "
-                                "(LLMConfig.rate_throttle)", math.ceil(needed), model, provider)
-            time.sleep(needed)
-            waited += needed  # and look again: other processes may have used the room meanwhile
-
-    def _reserve_or_wait(self, provider: str, model: str,
-                         tokens_in: int, tokens_out: int) -> float:
-        """
-        Enforce RPM / TPM_IN / TPM_OUT / TPM_SUM over a sliding 60s window
-        using a cross-process SQLite log. Inserts a row before sending to
-        serialize bursts across agents/processes.
-
-        Returns:
-            0.0 if there was room, and it is reserved now; else the seconds until there may be.
-        """
         cfg = self._config or LLMConfig()
         if not cfg.rate_throttle:
-            return 0.0
-
-        try:
-            self._init_rate_db(cfg.rate_db_path)
-        except Exception as e:  # fail-open, as for the other throttle-store problems below
-            logging.warning("Rate throttling skipped: can't use the rate log at %s: %s", cfg.rate_db_path, e)
-            return 0.0
-
-        import sqlite3
-        now     = time.time()
-        rl      = self._get_rate_limits_for(model)
-        scope   = str(rl["scope"])
-        rpm     = int(rl["rpm"])
-        tpm_in  = int(rl["tpm_in"])
-        tpm_out = int(rl["tpm_out"])
-        tpm_sum = int(rl["tpm_sum"])
-
-        # Apply headroom so we don't run into boundary flapping
-        head = float(getattr(cfg, "rate_headroom", 1.0) or 1.0)
-        if head <= 0.0 or head > 1.0:
-            head = 1.0
-        rpm     = int(rpm     * head) if rpm     > 0 else 0
-        tpm_in  = int(tpm_in  * head) if tpm_in  > 0 else 0
-        tpm_out = int(tpm_out * head) if tpm_out > 0 else 0
-        tpm_sum = int(tpm_sum * head) if tpm_sum > 0 else 0
-
-        # Unlimited?
-        if rpm == 0 and tpm_in == 0 and tpm_out == 0 and tpm_sum == 0:
-            return 0.0
-
-        bucket_provider, bucket_model = self._effective_scope_bucket(provider, model, scope)
-        conn = sqlite3.connect(str(cfg.rate_db_path), timeout=5.0, isolation_level=None)
-        try:
-            cur = conn.cursor()
-            cur.execute("BEGIN IMMEDIATE")  # lock to make check+insert atomic
-            window_start = now - 60.0
-
-            # Scope filter
-            where  = "provider=? AND model=? AND ts>=?"
-            params = (bucket_provider, bucket_model, window_start)
-
-            need_sleep = 0.0
-
-            # Requests per minute
-            if rpm > 0:
-                cur.execute(f"SELECT COUNT(*) FROM requests WHERE {where}", params)
-                used_req = int(cur.fetchone()[0])
-                if used_req >= rpm:
-                    # when does the oldest in-window request expire?
-                    cur.execute(f"""
-                        SELECT MIN(ts) FROM (
-                        SELECT ts FROM requests WHERE {where} ORDER BY ts DESC LIMIT ?
-                        )
-                    """, params + (rpm,))
-                    oldest = float(cur.fetchone()[0] or now)
-                    need_sleep = max(need_sleep, (oldest + 60.0) - now)
-
-            # Tokens per minute (in/out/sum)
-            oversized = False
-
-            def _wait_for_room(col: str, cap: int, new: int) -> float:
-                """
-                Return the seconds until the window has room for 'new' more of 'col' under 'cap'.
-
-                A request bigger than 'cap' on its own can never fit; it waits for an
-                empty window instead and is then sent anyway (see 'oversized').
-                """
-                nonlocal oversized
-                cur.execute(f"SELECT ts, {col} FROM requests WHERE {where} ORDER BY ts ASC", params)
-                rows  = cur.fetchall()
-                total = sum(int(t) for _, t in rows)
-                if total + new <= cap:
-                    return 0.0
-                if new > cap:
-                    oversized = True
-                    return (float(rows[-1][0]) + 60.0) - now if rows else 0.0
-                # Wait until enough of the oldest requests have left the window.
-                for ts, t in rows:
-                    total -= int(t)
-                    if total + new <= cap:
-                        return (float(ts) + 60.0) - now
-                return 0.0  # unreachable: with every row gone, total + new = new <= cap
-
-            if tpm_in > 0:
-                need_sleep = max(need_sleep, _wait_for_room("tokens_in", tpm_in, int(tokens_in)))
-            if tpm_out > 0:
-                need_sleep = max(need_sleep, _wait_for_room("tokens_out", tpm_out, int(tokens_out)))
-            if tpm_sum > 0:
-                need_sleep = max(need_sleep, _wait_for_room("(tokens_in + tokens_out)", tpm_sum,
-                                                            int(tokens_in) + int(tokens_out)))
-
-            if need_sleep > 0.0:
-                cur.execute("COMMIT")   # release lock while the caller waits
-                return need_sleep
-
-            if oversized:
-                logging.warning("%s/%s: this request alone exceeds the per-minute token cap "
-                                "(with %.0f%% headroom); sending it now that the rate window is "
-                                "empty, though the provider may still refuse it.",
-                                provider, model, head * 100)
-
-            # Reserve capacity by recording now (serialize bursts)
-            cur.execute(
-                "INSERT INTO requests(provider, model, ts, tokens_in, tokens_out) VALUES (?,?,?,?,?)",
-                (bucket_provider, bucket_model, now, int(tokens_in), int(tokens_out)),
-            )
-            cur.execute("COMMIT")
-            return 0.0
-        except Exception as e1:
-            if logging.getLogger().isEnabledFor(logging.DEBUG): logging.debug(
-                "_reserve_or_wait failed for %s/%s: %s", provider, model, e1
-            )
-            try:
-                cur.execute("ROLLBACK")
-            except Exception as e2:
-                if logging.getLogger().isEnabledFor(logging.DEBUG): logging.debug(
-                    "_reserve_or_wait ROLLBACK failed for %s/%s: %s", provider, model, e2
-                )
-            # fail-open on throttle store problems
-            return 0.0
-        finally:
-            conn.close()
+            return 0.0, None
+        log     = rate_log.RateLog(cfg.rate_db_path, headroom=cfg.rate_headroom)
+        applied = self._limits_for(model)
+        waited  = 0.0
+        while True:
+            grant = log.reserve(provider, model, applied, tokens_in, tokens_out)
+            if grant.wait <= 0.0:
+                return waited, grant.row
+            if waited + grant.wait > may_wait:
+                raise NotReadyError(f"to keep to the rate limits assumed for {provider}", grant.wait)
+            if grant.wait > _ANNOUNCED_WAIT:
+                logging.warning("Waiting %d s before the next request to %s, to keep to the rate limits assumed for %s "
+                                "(LLMConfig.rate_throttle)", math.ceil(grant.wait), model, provider)
+            time.sleep(grant.wait)
+            waited += grant.wait  # and look again: other processes may have used the room meanwhile
 
     # --- END: rate throttling helpers ---
 

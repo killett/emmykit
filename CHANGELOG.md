@@ -6,6 +6,14 @@ All notable changes to `emmykit` are documented here. Format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The rate log gains a `name` column that holds the model of each request, and
+  requests older than a day are deleted from it. A file of 0.9.0 keeps working,
+  and programs with either version can use it at the same time.
+- `LLMConfig.rate_db_path` takes its default when a config is made, not when
+  emmykit is imported. Requests to a local server no longer make the file.
+
 ## [0.9.0] - 2026-12-26
 
 `LLMs` answers each kind of failure in its own way, and can say what it did. A

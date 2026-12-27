@@ -1482,7 +1482,7 @@ def test_without_litellm_no_time_is_spent_on_remote_models(
         "local:box",
     ]
     assert naps == []
-    assert _throttled(log) == []
+    assert not log.exists()  # local requests are not logged either
 
 
 def test_without_litellm_the_request_that_was_asked_for_is_not_logged(

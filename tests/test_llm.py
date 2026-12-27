@@ -42,6 +42,7 @@ from emmykit.llm.policy import DEFAULT_POLICY_PATH, PolicyError, Verdict, load_p
 from emmykit.llm import scores as scores_module
 from emmykit.llm.failover import FailoverError, NotReadyError
 from emmykit.llm.litellm_transport import LiteLLMTransport
+from emmykit.llm.rate_limits import AppliedLimits, RateLimits
 from emmykit.llm.scores_data import MetricId, ScoresData
 from emmykit.llm.transport import (
     AccountError,
@@ -163,8 +164,8 @@ def throttled(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> LLMs:
     """An LLMs whose model may take 1000 input tokens a minute (900 after the 0.9 headroom)."""
     models = _llms()
     models.apply_config(LLMConfig(**CONFIG, rate_db_path=tmp_path / "rate.db"))
-    limits = {"scope": "model", "rpm": 0, "tpm_in": 1000, "tpm_out": 0, "tpm_sum": 0}
-    monkeypatch.setattr(models, "_get_rate_limits_for", lambda model: limits)
+    limits = AppliedLimits(RateLimits(tpm_in=1000), "assumed", "model")
+    monkeypatch.setattr(models, "_limits_for", lambda model: limits)
     return models
 
 
@@ -230,13 +231,13 @@ def test_a_long_wait_for_the_throttle_is_announced_before_it_starts(
         sleep(seconds)
 
     monkeypatch.setattr(time, "sleep", watched)
-    assert throttled._throttle_if_needed("OpenAI", throttled.model, 500, 0) == pytest.approx(45.0)
+    assert throttled._throttle_if_needed("OpenAI", throttled.model, 500, 0)[0] == pytest.approx(45.0)
     [[announced]] = seen
     assert throttled.model in announced and "45 s" in announced and "rate_throttle" in announced
 
     caplog.clear()
     sleep(55)
-    assert throttled._throttle_if_needed("OpenAI", throttled.model, 500, 0) == pytest.approx(5.0)
+    assert throttled._throttle_if_needed("OpenAI", throttled.model, 500, 0)[0] == pytest.approx(5.0)
     assert caplog.messages == []
 
 
@@ -251,8 +252,36 @@ def test_a_wait_that_may_not_be_that_long_is_not_begun(throttled: LLMs, clock: l
     assert caught.value.seconds == pytest.approx(45.0)
     assert clock == [15]
     assert _rows(throttled) == 1
-    assert throttled._throttle_if_needed("OpenAI", throttled.model, 500, 0, may_wait=45.5) == pytest.approx(45.0)
+    assert throttled._throttle_if_needed("OpenAI", throttled.model, 500, 0, may_wait=45.5)[0] == pytest.approx(45.0)
     assert _rows(throttled) == 2
+
+
+def test_the_throttle_says_which_row_it_reserved(throttled: LLMs, clock: list[float]) -> None:
+    """Fails if the reservation's id is lost, or is not that of the request made after the wait."""
+    assert throttled._throttle_if_needed("OpenAI", throttled.model, 500, 0) == (0.0, 1)
+    assert throttled._throttle_if_needed("OpenAI", throttled.model, 500, 0) == (pytest.approx(60.0), 2)
+
+
+def test_without_rate_throttle_nothing_is_waited_for_or_logged(tmp_path: Path, clock: list[float]) -> None:
+    """Fails if the setting is ignored now that the rate log does not know it."""
+    log = tmp_path / "rate.db"
+    models = _llms()
+    models.apply_config(LLMConfig(**CONFIG, rate_db_path=log, rate_throttle=False))
+
+    assert models._throttle_if_needed("OpenAI", "openai/gpt-5-mini", 10**9, 0) == (0.0, None)
+    assert clock == []
+    assert not log.exists()
+
+
+def test_a_hosts_limits_are_assumed_for_its_models_and_none_for_an_unknown_one() -> None:
+    """Fails if a remote model goes unlimited, or an unknown one is held back."""
+    models = _llms()
+    models.apply_config(LLMConfig(**CONFIG))
+
+    assert models._limits_for("openai/gpt-5-mini") == AppliedLimits(
+        RateLimits(rpm=50, tpm_in=30_000, tpm_out=8_000), "assumed", "provider"
+    )
+    assert models._limits_for("openai/no-such-model") == AppliedLimits(RateLimits(), "none", "model")
 
 
 # --- selection with overrides and after reconnecting --------------------------
@@ -2092,8 +2121,9 @@ def test_strict_mode_checks_again_after_the_wait_for_the_rate_limit(monkeypatch:
     models = _llms(ScriptedTransport(otherwise=_refuse))
     models.apply_config(LLMConfig(**STRICT))
 
-    def wait(**kwargs: object) -> None:
+    def wait(**kwargs: object) -> tuple[float, None]:
         models._verdicts["openai/gpt-5-mini"] = Verdict(False, "changed")
+        return 0.0, None
 
     monkeypatch.setattr(models, "_throttle_if_needed", wait)
     with pytest.raises(NotClearedError, match="openai/gpt-5-mini"):
@@ -2275,8 +2305,9 @@ def test_strict_mode_refuses_a_host_redirected_after_loading(
     models = LLMs(catalogue=catalogue, transports=[ScriptedTransport(otherwise=_refuse)])
     models.apply_config(LLMConfig(**STRICT, policy_path=policy))
 
-    def redirect(**kwargs: object) -> None:
+    def redirect(**kwargs: object) -> tuple[float, None]:
         monkeypatch.setenv("GEMINI_API_BASE", ELSEWHERE)
+        return 0.0, None
 
     if when == "before":
         redirect()
@@ -2696,7 +2727,7 @@ def test_counting_for_a_local_model_uses_no_library(monkeypatch: pytest.MonkeyPa
     _module(monkeypatch, token_counter=refuse, get_num_tokens=refuse)
     monkeypatch.setitem(sys.modules, "tiktoken", types.SimpleNamespace(get_encoding=refuse, encoding_for_model=refuse))
     counted: list[int] = []
-    monkeypatch.setattr(models, "_throttle_if_needed", lambda **kwargs: counted.append(kwargs["tokens_in"]))
+    monkeypatch.setattr(models, "_throttle_if_needed", lambda **kwargs: counted.append(kwargs["tokens_in"]) or (0.0, None))
 
     # Each word and each punctuation mark counts as one.
     assert models.tokenize("some text", model="local:vllm/Meta-Llama-3-8B") == 2
