@@ -14,7 +14,7 @@
 
 ## Changes from the approved design
 
-**Waiting for the owner's approval.** Each has a reason that was not known when the design was written.
+**Approved by the owner on 2026-12-26,** by choosing how to carry out the plan. Each has a reason that was not known when the design was written.
 
 1. **A learned limit belongs to one model and counts only that model's requests.** The assumed limits cover a whole provider. OpenAI and Mistral state limits per model, so counting a provider's requests together would hold up a model that has plenty of room. The assumed limits then count only those requests that went to models with nothing learned yet. Anthropic shares a limit between the models of a class and does not say so in the headers; two of them used at once can therefore be refused, which stage 3 already handles.
 2. **What a request reserves for its reply is the longest of the model's recent replies, not `max_tokens`.** Anthropic's documentation says that only generated tokens count and that a high `max_tokens` has no downside. Mistral's headers state actual use. OpenAI is less clear: its headers did not show `max_tokens` being charged, but its documentation warns that a high output limit can cause refusals; such a refusal is handled like any other. With `max_tokens` reserved, a reasoning model on a small account would get one request a minute however short its replies are. For a model without recent replies it stays `max_tokens`.
@@ -45,6 +45,7 @@
 - Endpoints: OpenAI, Anthropic and Mistral directly; "I want to use local llama.cpp or vLLM eventually"; "I was hoping to use more soon".
 - Live calls: "I'll run a small script." The owner makes them, on their own machine.
 - Commit identity: "we should always use the no-reply address!"
+- This plan and its five changes from the design: approved on 2026-12-26, to be carried out with a subagent for each task, each independently reviewed.
 - Approved with the design: limits come from the config, then from what was learned, then from today's defaults; local endpoints are unlimited; reservations are corrected with actual use; `speed` is a median of recent calls.
 
 ## Review Focus

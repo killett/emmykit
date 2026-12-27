@@ -45,10 +45,10 @@ merged on 2026-12-26 (pull request #3) and released as 0.9.0.
   is the git-ignored
   `.superpowers/sdd/2026-12-26-llm-transport-and-client/progress.md`.
 - Plan for stage 4 (limiter), on branch `llm-limiter`, 8 tasks:
-  `docs/superpowers/plans/2026-12-26-llm-limiter.md`. Its section "Changes
-  from the approved design" waits for the owner's approval.
-- **Next action:** once the owner has approved the stage 4 plan, start with its
-  Task 0.
+  `docs/superpowers/plans/2026-12-26-llm-limiter.md`. The owner approved it
+  on 2026-12-26. Its working notes are in the git-ignored
+  `.superpowers/sdd/2026-12-26-llm-limiter/progress.md`.
+- **Next action:** Task 0 of the stage 4 plan.
 
 ## Deferred items
 
