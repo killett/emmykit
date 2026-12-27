@@ -30,6 +30,14 @@ They were released as 0.8.0 the same day.
   `llm_live_openai.json` and `llm_live_mistral.json`. They hold no key, id,
   prompt or reply, but they do show the accounts' rate limits, so do not
   commit them as they are; take the shapes from them.
+- **Live check of stage 3 (owner, 2026-12-26):** the finished code of the branch,
+  on the owner's own machine, with a key for each of OpenAI, Anthropic and
+  Mistral and LiteLLM 1.114.2. The five models named above answered through
+  `complete()`, each as asked. With a wrong key for one provider the next one
+  answered, for each of the three, in 0.7 to 1.6 s; the refusal was seen as
+  "account refused" each time. The other requests were answered or refused as in
+  the first run. Not seen: a real rate limit, an outage, a local server. The
+  results are in the untracked `llm_live_stage3.json`; the same care applies.
 - Inputs: `src/emmykit/llm/`; `old_conversation/` (untracked, the owner's
   material — read, do not commit or edit without being asked).
 - Plan for stage 3 (transport and client), approved by the owner on
@@ -37,10 +45,10 @@ They were released as 0.8.0 the same day.
   with its own `.tasks.json`, on branch `llm-transport`. The execution ledger
   is the git-ignored
   `.superpowers/sdd/2026-12-26-llm-transport-and-client/progress.md`.
-- **Next action:** Tasks 0 to 8 of the stage 3 plan are done, and so are the fix
-  wave after the whole-branch review of the stage, its re-review, and the two small
-  fixes that followed before a release. Next: the owner's live run (Task 9 of the
-  plan).
+- **Next action:** all ten tasks of the stage 3 plan are done, the owner's live
+  run included. Next: the owner decides how `llm-transport` is merged into
+  `main`, and whether it is released as 0.9.0 (`RELEASING.md`). Then the plan for
+  stage 4 (limiter).
 
 ## Deferred items
 

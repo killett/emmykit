@@ -84,12 +84,12 @@
     {
       "id": 9,
       "subject": "Task 9: The owner's live run",
-      "status": "pending",
+      "status": "completed",
       "description": "**Goal:** The owner has run `scripts/llm_live_check.py` with the finished code and at least one provider key, its `library` cases all say `worked`, and the outcome is recorded in `PROGRESS.md` on a line starting `- **Live check of stage 3 (owner,`.\n\n> **USER-ORDERED GATE — NON-SKIPPABLE.** This task was requested by the user in the current conversation. It MUST NOT be closed by walking around it, by declaring it \"verified inline\", or by substituting a cheaper check. Close only after every item in `acceptanceCriteria` has been re-validated independently, with output captured.\n\n**Files:**\n- Modify: `PROGRESS.md`\n\n**Acceptance Criteria:**\n- [ ] The owner was given the commands, in short lines, and ran them on their own machine.\n- [ ] The results file was read: every `library` case has the outcome `ok`, and no key, id, prompt or reply is in it.\n- [ ] `PROGRESS.md` has the line, with the date, the providers and the LiteLLM version, and no account figures.\n\n**Verify:** `rg -n '^- \\*\\*Live check of stage 3 \\(owner, ' PROGRESS.md` → exactly one line.\n\n```json:metadata\n{\"files\": [\"PROGRESS.md\"], \"verifyCommand\": \"rg -n '^- \\\\*\\\\*Live check of stage 3 \\\\(owner, ' PROGRESS.md\", \"acceptanceCriteria\": [\"The owner was given the commands, in short lines, and ran them on their own machine.\", \"The results file was read: every `library` case has the outcome `ok`, and no key, id, prompt or reply is in it.\", \"`PROGRESS.md` has the line, with the date, the providers and the LiteLLM version, and no account figures.\"], \"modelTier\": \"standard\", \"userGate\": true, \"tags\": [\"user-gate\"]}\n```",
       "blockedBy": [
         8
       ]
     }
   ],
-  "lastUpdated": "2026-12-27T01:57:18+00:00"
+  "lastUpdated": "2026-12-27T02:28:58+00:00"
 }
