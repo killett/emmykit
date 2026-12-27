@@ -2539,3 +2539,97 @@ def test_the_result_types_are_in_the_package() -> None:
     assert emmykit.RateLimits is RateLimits
     names = {"Completion", "FailoverError", "Attempt", "RateLimits"}
     assert names <= set(emmykit.__all__)
+
+
+def _by_model(outcomes: dict[str, Outcome], otherwise: Outcome = "ok") -> Outcome:
+    """Script what comes of a request by the model that it asks."""
+    return lambda request: outcomes.get(request.model, otherwise)
+
+
+def _floored(log: Path, fake: ScriptedTransport, **tokens_per_second: int) -> LLMs:
+    """Apply a floor of 60 tokens a second to OpenAI's models, with replies measured.
+
+    Args:
+        log: Where to write the rate log.
+        fake: What to send with.
+        **tokens_per_second: ``luna`` or ``sol`` -> the speed of its one 2 s reply.
+
+    Returns:
+        The object.
+    """
+    names = {"luna": LUNA, "sol": SOL}
+    for model, rate in tokens_per_second.items():
+        RateLog(log).finish(names[model], None, tokens_out=2 * rate, seconds=2.0)
+    return applied(fake, rate_throttle=True, rate_db_path=log, speed_floor=60.0)
+
+
+def test_a_floor_lets_unmeasured_and_slower_models_stand_in(tmp_path: Path) -> None:
+    """Fails if the floor removes stand-ins: of unknown speed (mini) or below it (sol).
+
+    Only luna reaches the floor, so it is selected; mini is the cheaper of the others.
+    """
+    gone = ModelUnavailableError("gone")
+    fake = ScriptedTransport(otherwise=_by_model({LUNA: gone, MINI: gone, SOL: "Yes."}))
+    models = _floored(tmp_path / "rate.db", fake, luna=80, sol=50)
+    assert models.model == LUNA
+    done = models.complete(PROMPT, model=LUNA)
+    assert (done.text, done.model) == ("Yes.", SOL)
+    assert [made.model for made in done.attempts] == [LUNA, MINI, SOL]
+
+
+def test_stand_ins_that_reach_the_floor_are_asked_first(tmp_path: Path) -> None:
+    """Fails if the cheaper mini comes before sol, which reaches the floor.
+
+    It also fails if selection drops the floor once every model is left alone:
+    mini, the cheapest, would be selected then.
+    """
+    gone = ModelUnavailableError("gone")
+    fake = ScriptedTransport(otherwise=_by_model({LUNA: gone, SOL: gone, MINI: gone}))
+    models = _floored(tmp_path / "rate.db", fake, luna=80, sol=90)
+    with pytest.raises(FailoverError) as caught:
+        models.complete(PROMPT, model=LUNA)
+    assert [made.model for made in caught.value.attempts] == [LUNA, SOL, MINI]
+    models.refresh_selection()
+    assert models.model == LUNA
+    assert [mi.name for mi in models.list_candidates()] == [SOL, LUNA]
+
+
+def test_a_slower_local_model_has_the_last_place(
+    tmp_path: Path, two_local: dict[str, Any]
+) -> None:
+    """Fails if the floor keeps ``b`` from the place that is kept for a local model.
+
+    ``a`` reaches the floor but is left alone after the first call. Of the two
+    places of the second call, a remote model has one.
+    """
+    log = tmp_path / "rate.db"
+    RateLog(log).finish("local:box/a", None, tokens_out=160, seconds=2.0)
+    late = TransientError("late", timed_out=True)
+    gone = ModelUnavailableError("gone")
+    fake = ScriptedTransport(late, "ok", gone, "In the gyre.")
+    models = applied(
+        fake,
+        **two_local,
+        max_failover_candidates=2,
+        rate_throttle=True,
+        rate_db_path=log,
+        speed_floor=60.0,
+    )
+    models.complete(PROMPT, model="local:box/a")
+    done = models.complete(PROMPT, model=MINI)
+    assert [made.model for made in done.attempts] == [MINI, "local:box/b"]
+    assert done.text == "In the gyre."
+
+
+def test_an_error_that_skips_the_base_class_still_fails_over(tmp_path: Path) -> None:
+    """Fails if a caller's own error without ``sent`` ends the call."""
+
+    class Mine(RequestRejectedError):
+        def __init__(self) -> None:
+            """Set nothing, as a careless subclass does."""
+
+    fake = ScriptedTransport(otherwise=_by_model({MINI: Mine()}, "Yes."))
+    models = applied(fake, rate_throttle=True, rate_db_path=tmp_path / "rate.db")
+    done = models.complete(PROMPT)
+    assert (done.text, done.attempts[0].model) == ("Yes.", MINI)
+    assert done.model != MINI

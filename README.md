@@ -4200,6 +4200,16 @@ that model's requests only, and all your programs that share the rate log
 for which nothing is learned yet, all together. The settings rate_throttle and
 rate_limits are described below.
 
+Limits are learned for each model, not for each account. Give programs that use
+keys of different accounts a rate_db_path each.
+
+A program that sends faster can keep a program with lower limits on the same rate
+log waiting without end, although that one warns each minute that it waits. This
+happens to emmykit 0.9.0 beside this version on an account whose limits are much
+higher than the assumed ones, and to a program with its own lower rate_limits
+beside one without. Upgrade every program that shares the log, or give the slower
+one a rate_db_path of its own.
+
 Speed:
 
 A reply's speed is its tokens over the seconds of the whole request, the wait
@@ -4208,8 +4218,10 @@ speed is the median over those of its last 20 replies of the last 30 days that
 have at least 50 tokens, as the rate log (rate_db_path) records them;
 apply_config() and refresh_selection() read it. Only models that were used have
 a speed, so the strategy "fastest" prefers one of those, and speed_floor keeps
-those that are known to reach it, or every model if none is. To measure a model,
-name it in a call or two that get a reply of some length. With
+those that are known to reach it, or every model if none is. The floor decides
+which model is selected, not which may stand in for one that fails: every model
+that the config allows may, those known to reach the floor first. To measure a
+model, name it in a call or two that get a reply of some length. With
 rate_throttle=False nothing is recorded or read, and no speed is known.
 
 Failures:
@@ -4295,7 +4307,8 @@ These settings of LLMConfig bound a call:
                              a model's own entry wins. A host's entry also
                              holds for a model that is not in the catalogue, if
                              its name starts with that host's id, as in
-                             "openai/gpt-brand-new". The fields are rpm
+                             "openai/gpt-brand-new". A tenth is taken off these
+                             too, so rpm=500 means 450. The fields are rpm
                              (requests), tpm_in, tpm_out and tpm_sum (tokens in
                              and out together); one that you leave out is not
                              limited. A local server is limited only if it is
@@ -4379,7 +4392,7 @@ Attributes:
 
 **Fields:** `text`, `model`, `host`, `finish_reason`, `tokens_in`, `tokens_out`, `cost`, `seconds`, `attempts`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L478)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L491)
 
 </details>
 
@@ -4394,7 +4407,7 @@ Configuration for LLM selection and usage. Data only.
 
 **Fields:** `only_cleared_models`, `only_local_models`, `allow_local_models`, `vllm_base_url`, `local_endpoints`, `hosts`, `catalogue_refresh`, `catalogue_max_age`, `cache_dir`, `policy_path`, `rate_throttle`, `rate_headroom`, `rate_retry_max_wait`, `rate_db_path`, `rate_limits`, `retries_per_model`, `max_failover_candidates`, `request_timeout`, `availability_probe`, `availability_probe_ttl_sec`, `availability_probe_timeout`, `availability_probe_allow_costly`, `selection_strategy`, `min_context_tokens`, `assumed_prompt_tokens`, `assumed_output_tokens`, `candidate_models`, `default_temperature`, `max_tokens`, `model_scores`, `prefer_code`, `prefer_low_TTFT`, `prefer_local`, `max_estimated_cost`, `allow_unknown_price`, `speed_floor`, `model_filter`, `provider_filter`, `weight_price`, `weight_code_skill`, `weight_general_skill`, `weight_TTFT`, `weight_speed`, `weight_nonlocal_penalty`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L340)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L353)
 
 </details>
 
@@ -4420,7 +4433,7 @@ Choose an LLM by cost, skill and availability, and send it prompts.
 
 **Public methods:** `alternative_model`, `apply_config`, `complete`, `describe_selection`, `get_config`, `list_candidates`, `refresh_selection`, `register_strategy`, `send_prompt`, `tokenize`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L620)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L638)
 
 </details>
 
@@ -4437,7 +4450,7 @@ Information about a candidate Large Language Model (LLM).
 
 **Public methods:** `estimate_cost`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L429)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L442)
 
 </details>
 
@@ -4455,7 +4468,7 @@ Context passed to strategy functions; extras["config"] is the LLMConfig being se
 
 **Fields:** `tokens_in`, `tokens_out`, `min_context_tokens`, `require_local`, `require_cleared`, `extras`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L466)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L479)
 
 </details>
 
@@ -4473,7 +4486,7 @@ Enumeration of selection strategies for model selection.
 
 **Public methods:** `capitalize`, `casefold`, `center`, `count`, `encode`, `endswith`, `expandtabs`, `find`, `format`, `format_map`, `index`, `isalnum`, `isalpha`, `isascii`, `isdecimal`, `isdigit`, `isidentifier`, `islower`, `isnumeric`, `isprintable`, `isspace`, `istitle`, `isupper`, `join`, `ljust`, `lower`, `lstrip`, `maketrans`, `partition`, `removeprefix`, `removesuffix`, `replace`, `rfind`, `rindex`, `rjust`, `rpartition`, `rsplit`, `rstrip`, `split`, `splitlines`, `startswith`, `strip`, `swapcase`, `title`, `translate`, `upper`, `zfill`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L329)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L342)
 
 </details>
 
@@ -4485,7 +4498,7 @@ Enumeration of selection strategies for model selection.
 StrategyFn: TypeAlias = collections.abc.Callable[[collections.abc.Sequence[emmykit.llm.ModelInfo], emmykit.llm.SelectionContext], emmykit.llm.ModelInfo]
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L475)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L488)
 
 </details>
 

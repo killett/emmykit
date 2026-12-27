@@ -791,3 +791,63 @@ def test_a_learned_limit_too_large_to_store_does_not_lose_the_rest(
 
     assert _query(path, "SELECT tokens_out FROM requests") == [(100,)]
     assert log.learned() == {"openai/a": RateLimits(tpm_sum=2**63 - 1)}
+
+
+def test_requests_from_the_future_do_not_fill_the_window(
+    tmp_path: Path, now: list[float]
+) -> None:
+    """Fails if, after the clock is set back an hour, a call waits for that hour."""
+    log = _exact(tmp_path / "rate.db")
+    now[0] = START + 3600
+    assert log.reserve("P", "openai/a", PER_MODEL, 1000, 1).row is not None
+    now[0] = START
+    grant = log.reserve("P", "openai/a", PER_MODEL, 1000, 1)
+    assert (grant.wait, grant.row is not None) == (0.0, True)
+
+
+def test_a_reservation_of_the_same_instant_counts(
+    tmp_path: Path, now: list[float]
+) -> None:
+    """Fails if only requests before now count, so that two programs both send."""
+    path = tmp_path / "rate.db"
+    assert _exact(path).reserve("P", "openai/a", PER_MODEL, 1000, 1).row is not None
+    assert _exact(path).reserve("P", "openai/a", PER_MODEL, 1000, 1).wait == 60.0
+
+
+def test_a_reply_from_the_future_does_not_set_what_is_expected(
+    tmp_path: Path, now: list[float]
+) -> None:
+    """Fails if the longest recent reply is taken from after now (900, not 100)."""
+    path = tmp_path / "rate.db"
+    log = _exact(path)
+    log.finish("openai/a", None, seconds=1.0, tokens_out=100)
+    now[0] = START + 3600
+    log.finish("openai/a", None, seconds=1.0, tokens_out=900)
+    now[0] = START
+    log.reserve("P", "openai/a", OUT, 1, 5000)
+    assert _query(path, "SELECT tokens_out FROM requests") == [(100,)]
+
+
+def test_a_call_from_the_future_does_not_count_for_the_speed(
+    tmp_path: Path, now: list[float]
+) -> None:
+    """Fails if the median takes in a call after now: 300 instead of 100."""
+    log = _log(tmp_path / "rate.db")
+    log.finish("openai/a", None, seconds=1.0, tokens_out=100)
+    now[0] = START + 3600
+    log.finish("openai/a", None, seconds=1.0, tokens_out=500)
+    now[0] = START
+    assert log.speeds() == {"openai/a": 100.0}
+
+
+def test_calls_from_the_future_do_not_push_out_new_ones(
+    tmp_path: Path, now: list[float]
+) -> None:
+    """Fails if 20 calls from the future are kept as the latest, and each new one is deleted."""
+    log = _log(tmp_path / "rate.db")
+    now[0] = START + 3600
+    for _ in range(rate_log.RECENT_CALLS):
+        log.finish("openai/a", None, seconds=1.0, tokens_out=500)
+    now[0] = START
+    log.finish("openai/a", None, seconds=1.0, tokens_out=100)
+    assert log.speeds() == {"openai/a": 100.0}

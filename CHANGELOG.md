@@ -26,11 +26,13 @@ All notable changes to `emmykit` are documented here. Format follows
   `describe_selection()` hold it, with `speed_source` (`observed` or `none`)
   beside it, and the strategy `fastest`, `speed_floor` and `weight_speed` work
   with it. Only models that were used on this computer have a speed, so
-  `fastest` prefers one of those.
+  `fastest` prefers one of those. `speed_floor` decides which model is selected,
+  not which may stand in for one that fails.
 - `python -m emmykit.llm show` has a column `tokens/s`.
 - The errors of a transport, `TransportError` and its kinds, say with `sent`
   whether the request was sent. A transport of your own that refuses before it
-  sends can raise one with `sent=False`, and nothing then stays counted.
+  sends can raise one with `sent=False`, and nothing then stays counted. A
+  host that was not reached counts as not sent to.
 
 ### Changed
 
@@ -54,6 +56,12 @@ For programs that already used `rate_throttle`:
 - The rate log gains two tables, and a `name` column that holds the model of
   each request. Requests older than a day are deleted from it. A file of 0.9.0
   keeps working, and programs with either version can use it at the same time.
+  A program that sends faster can, however, keep one with lower limits waiting
+  without end, although the waiting one warns each minute. This happens to a
+  program with 0.9.0 beside one with this version on an account whose limits are
+  much higher than the assumed ones, and to a program with its own lower
+  `rate_limits` beside one without. Upgrade every program that shares the log,
+  or give the slower one its own `rate_db_path`.
 - Requests to a local server are not counted in the rate log, unless
   `rate_limits` names it. Only the time and the tokens of its replies are kept.
 - With `rate_throttle=False` the rate log is left alone: nothing is learned and
@@ -65,6 +73,8 @@ For programs that already used `rate_throttle`:
 
 - A refusal that quotes a prompt about, say, a "credit balance" is no longer
   taken for a problem with the account, which rested the host for ten minutes.
+- After the clock is set back, requests logged under the later time no longer
+  make a call wait for as long as the clock was set back.
 
 ## [0.9.0] - 2026-12-26
 

@@ -111,12 +111,12 @@ class TransportError(RuntimeError):
         headers: Headers of the refusal, under lower-case names; may be empty.
         sent: Whether the request was sent. A transport that refuses before it
             sends says ``False``, so that nothing stays counted against the
-            rate limits.
+            rate limits. An error whose class does not set it counts as sent.
     """
 
     kind: ClassVar[str]
     headers: Mapping[str, str]
-    sent: bool
+    sent: bool = True  # for a caller's subclass that does not call __init__
 
     def __init__(
         self,
@@ -201,7 +201,7 @@ class TransientError(TransportError):
         headers: Mapping[str, str] | None = None,
         connection: bool = False,
         timed_out: bool = False,
-        sent: bool = True,
+        sent: bool | None = None,
     ) -> None:
         """Describe a temporary failure.
 
@@ -210,8 +210,10 @@ class TransientError(TransportError):
             headers: Headers of the refusal.
             connection: Whether the host was not reached at all.
             timed_out: Whether the request timed out.
-            sent: Whether the request was sent.
+            sent: Whether the request was sent. ``None``, the default, means that
+                it was, unless the host was not reached.
         """
+        sent = not connection if sent is None else sent
         super().__init__(message, headers=headers, sent=sent)
         self.connection = connection
         self.timed_out = timed_out

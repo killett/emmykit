@@ -127,6 +127,16 @@ that model's requests only, and all your programs that share the rate log
 for which nothing is learned yet, all together. The settings rate_throttle and
 rate_limits are described below.
 
+Limits are learned for each model, not for each account. Give programs that use
+keys of different accounts a rate_db_path each.
+
+A program that sends faster can keep a program with lower limits on the same rate
+log waiting without end, although that one warns each minute that it waits. This
+happens to emmykit 0.9.0 beside this version on an account whose limits are much
+higher than the assumed ones, and to a program with its own lower rate_limits
+beside one without. Upgrade every program that shares the log, or give the slower
+one a rate_db_path of its own.
+
 Speed:
 
 A reply's speed is its tokens over the seconds of the whole request, the wait
@@ -135,8 +145,10 @@ speed is the median over those of its last 20 replies of the last 30 days that
 have at least 50 tokens, as the rate log (rate_db_path) records them;
 apply_config() and refresh_selection() read it. Only models that were used have
 a speed, so the strategy "fastest" prefers one of those, and speed_floor keeps
-those that are known to reach it, or every model if none is. To measure a model,
-name it in a call or two that get a reply of some length. With
+those that are known to reach it, or every model if none is. The floor decides
+which model is selected, not which may stand in for one that fails: every model
+that the config allows may, those known to reach the floor first. To measure a
+model, name it in a call or two that get a reply of some length. With
 rate_throttle=False nothing is recorded or read, and no speed is known.
 
 Failures:
@@ -222,7 +234,8 @@ These settings of LLMConfig bound a call:
                              a model's own entry wins. A host's entry also
                              holds for a model that is not in the catalogue, if
                              its name starts with that host's id, as in
-                             "openai/gpt-brand-new". The fields are rpm
+                             "openai/gpt-brand-new". A tenth is taken off these
+                             too, so rpm=500 means 450. The fields are rpm
                              (requests), tpm_in, tpm_out and tpm_sum (tokens in
                              and out together); one that you leave out is not
                              limited. A local server is limited only if it is
@@ -499,6 +512,11 @@ class Completion:
     cost:         float | None
     seconds:             float
     attempts: tuple[Attempt, ...]
+
+def _reaches_floor(model: ModelInfo, floor: float) -> bool:
+    """Say whether a model is known to reply at `floor` tokens per second or faster."""
+    return model.speed is not None and model.speed >= floor
+
 
 class _LibraryMissingError(TransientError):
     """
@@ -940,14 +958,14 @@ class LLMs:
                 mi.meta.pop("filter_reasons", None)
         return res
 
-    def _selection_pool(self, cfg: LLMConfig, *, with_cooling: bool = False) -> tuple[list[ModelInfo],
-                                                                                      SelectionContext,
-                                                                                      dict[str, list[str]]]:
+    def _selection_pool(self, cfg: LLMConfig, *, with_cooling: bool = False,
+                        floored: bool = True) -> tuple[list[ModelInfo], SelectionContext, dict[str, list[str]]]:
         """
         Build the effective candidate pool and SelectionContext for a given config.
 
         Models that are cooling down after a failure are left out, unless with_cooling is set or no other is
-        left. The reasons then still say that they are cooling down.
+        left. The reasons then still say that they are cooling down. With floored=False, speed_floor leaves no
+        model out: it decides which model is selected, not who may stand in.
         """
         raw_candidates = [self._build_model_info(m, cfg) for m in cfg.candidate_models]
         ctx = SelectionContext(
@@ -961,10 +979,10 @@ class LLMs:
             extras={"config": cfg},
         )
         try:
-            eff, reasons_map = self._pool_of(raw_candidates, ctx, cfg, with_cooling=with_cooling)
+            eff, reasons_map = self._pool_of(raw_candidates, ctx, cfg, with_cooling=with_cooling, floored=floored)
         except RuntimeError as nothing_left:
             try:
-                eff, reasons_map = self._pool_of(raw_candidates, ctx, cfg, with_cooling=True)
+                eff, reasons_map = self._pool_of(raw_candidates, ctx, cfg, with_cooling=True, floored=floored)
             except RuntimeError:
                 raise nothing_left from None
             _, resting  = self._filter_candidates(raw_candidates, ctx)
@@ -972,7 +990,7 @@ class LLMs:
         return eff, ctx, reasons_map
 
     def _pool_of(self, raw_candidates: list[ModelInfo], ctx: SelectionContext, cfg: LLMConfig, *,
-                 with_cooling: bool) -> tuple[list[ModelInfo], dict[str, list[str]]]:
+                 with_cooling: bool, floored: bool) -> tuple[list[ModelInfo], dict[str, list[str]]]:
         """
         Return the candidates that a config leaves, and the reasons per model name.
 
@@ -1012,8 +1030,8 @@ class LLMs:
                     f"Cheapest is '{cheapest.name}' at ~${cheapest_cost:.4g} "
                     f"for assumed_in={cfg.assumed_prompt_tokens}, assumed_out={cfg.assumed_output_tokens}."
                 )
-        if cfg.speed_floor:
-            tmp = [m for m in eff if (m.speed is not None and m.speed >= cfg.speed_floor)]
+        if floored and cfg.speed_floor:
+            tmp = [m for m in eff if _reaches_floor(m, cfg.speed_floor)]
             if tmp:
                 eff = tmp
         if not eff:
@@ -1390,10 +1408,10 @@ class LLMs:
             return
         try:
             # The engine passes over what is cooling down, and says which model is usable again first.
-            pool, ctx, _ = self._selection_pool(self._config, with_cooling=True)
+            pool, ctx, _ = self._selection_pool(self._config, with_cooling=True, floored=False)
             pool         = [mi for mi in pool if mi.name != requested]
             if not pool:  # selecting without the requested model raises what rules out the others
-                self._selection_pool(replace(self._config, candidate_models=others), with_cooling=True)
+                self._selection_pool(replace(self._config, candidate_models=others), with_cooling=True, floored=False)
         except RuntimeError as e:
             logging.warning("No other model can stand in for %s: %s", requested, e)
             return
@@ -1418,7 +1436,8 @@ class LLMs:
         if not local:
             return
         try:
-            pool, ctx, _ = self._selection_pool(replace(self._config, candidate_models=local), with_cooling=True)
+            pool, ctx, _ = self._selection_pool(replace(self._config, candidate_models=local), with_cooling=True,
+                                                floored=False)
         except RuntimeError as e:
             if logging.getLogger().isEnabledFor(logging.DEBUG): logging.debug("No local model can stand in for %s: %s", requested, e)
             return
@@ -1429,7 +1448,7 @@ class LLMs:
         """
         Yield the models of a pool with their hosts, from best to worst.
 
-        The strategy is applied again and again to those that are left, so any strategy can be used.
+        Those that reach the config's speed_floor come first, then the others. The strategy is applied again and again to those that are left, so any strategy can be used.
         It ends the ranking by failing, or by returning something that is not among them.
 
         Args:
@@ -1438,22 +1457,28 @@ class LLMs:
             fit:  Raises ValueError for a model that the prompt does not fit; it is left out.
         """
         strategy = self._strategies.get(self._last_strategy) or self._strategies[SelectionStrategy.CHEAPEST.value]
-        while pool:
-            try:
-                winner = strategy(pool, ctx).name
-            except Exception as e:  # a strategy of the caller's
-                logging.warning("Strategy %s ranked no more models: %s", self._last_strategy, type(e).__name__)
-                return
-            if all(mi.name != winner for mi in pool):
-                logging.warning("Strategy %s ranked no more models: it returned %r, which is not a candidate",
-                                self._last_strategy, winner)
-                return
-            pool = [mi for mi in pool if mi.name != winner]
-            try:
-                fit(winner)
-            except ValueError:
-                continue
-            yield winner, self._account_host(winner)
+        floor    = self._config.speed_floor if self._config is not None else None
+        groups   = [pool]
+        if floor:
+            groups = [[mi for mi in pool if _reaches_floor(mi, floor)],
+                      [mi for mi in pool if not _reaches_floor(mi, floor)]]
+        for group in groups:
+            while group:
+                try:
+                    winner = strategy(group, ctx).name
+                except Exception as e:  # a strategy of the caller's
+                    logging.warning("Strategy %s ranked no more models: %s", self._last_strategy, type(e).__name__)
+                    return
+                if all(mi.name != winner for mi in group):
+                    logging.warning("Strategy %s ranked no more models: it returned %r, which is not a candidate",
+                                    self._last_strategy, winner)
+                    return
+                group = [mi for mi in group if mi.name != winner]
+                try:
+                    fit(winner)
+                except ValueError:
+                    continue
+                yield winner, self._account_host(winner)
 
     def _warn_passed_over(self, requested: str, instead: str) -> None:
         """

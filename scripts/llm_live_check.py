@@ -623,7 +623,9 @@ def main(
         return 1
 
     # What an earlier run sent is no reason to wait, or to pass a model over.
-    THROTTLE_DB.unlink(missing_ok=True)
+    # A killed run can leave the files that SQLite keeps beside it.
+    for suffix in ("", "-wal", "-shm"):
+        THROTTLE_DB.with_name(THROTTLE_DB.name + suffix).unlink(missing_ok=True)
     os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
     litellm = importlib.import_module("litellm")
     setattr(litellm, "suppress_debug_info", True)  # noqa: B010 - untyped module

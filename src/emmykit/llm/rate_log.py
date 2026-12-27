@@ -219,8 +219,9 @@ class RateLog:
                     conn.execute(
                         "DELETE FROM calls WHERE model=? AND rowid NOT IN ("
                         "SELECT rowid FROM calls WHERE model=? "
-                        "ORDER BY ts DESC, rowid DESC LIMIT ?)",
-                        (model, model, RECENT_CALLS),
+                        # those from after now, as when the clock was set back, go first
+                        "ORDER BY ts <= ? DESC, ts DESC, rowid DESC LIMIT ?)",
+                        (model, model, now, RECENT_CALLS),
                     )
                 if stated:
                     conn.execute(
@@ -284,10 +285,12 @@ class RateLog:
         """
         try:
             rates: dict[str, list[float]] = {}
+            now = time.time()
             for model, tokens, seconds in self._read(
                 "SELECT model, tokens_out, seconds FROM calls "
-                "WHERE ts >= ? AND tokens_out >= ? AND seconds > 0",
-                time.time() - RECENT_DAYS * _DAY,
+                "WHERE ts BETWEEN ? AND ? AND tokens_out >= ? AND seconds > 0",
+                now - RECENT_DAYS * _DAY,
+                now,
                 MIN_SPEED_TOKENS,
             ):
                 rates.setdefault(model, []).append(tokens / seconds)
@@ -401,13 +404,14 @@ class RateLog:
             conn.execute("BEGIN IMMEDIATE")  # lock to make check+insert atomic
             now = time.time()  # after the lock, which may have taken a while
             longest = conn.execute(
-                "SELECT MAX(tokens_out) FROM calls WHERE model=? AND ts>=?",
-                (model, now - RECENT_DAYS * _DAY),
+                "SELECT MAX(tokens_out) FROM calls WHERE model=? AND ts BETWEEN ? AND ?",
+                (model, now - RECENT_DAYS * _DAY, now),
             ).fetchone()[0]
             if longest:  # no recent call, or only empty replies: expect what was asked
                 tokens_out = min(tokens_out, longest)
-            where = "provider=? AND model='*' AND ts>=?"
-            params: tuple[object, ...] = (provider, now - _WINDOW)
+            # Rows from after now are left over from before the clock was set back.
+            where = "provider=? AND model='*' AND ts BETWEEN ? AND ?"
+            params: tuple[object, ...] = (provider, now - _WINDOW, now)
             if applied.scope == "model":
                 where += " AND name=?"
                 params += (model,)

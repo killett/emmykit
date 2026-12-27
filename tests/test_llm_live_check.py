@@ -977,3 +977,28 @@ def test_a_timed_reply_of_just_enough_tokens_works(
     slow[0] = 50
     assert _run() == 0
     assert _speed(tmp_path)[MINI]["speed"] == 21.3
+
+
+def test_what_a_killed_run_left_beside_the_log_is_deleted(
+    sent: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Fails if a stale -wal or -shm file is still there when the first case runs.
+
+    Nothing has opened the log by then, so none can have taken its place.
+    """
+    stale = [tmp_path / "rate.db-wal", tmp_path / "rate.db-shm"]
+    for path in stale:
+        path.write_bytes(b"left by a killed run")
+    there: list[list[bool]] = []
+
+    def looking(run: Callable[..., Any]) -> Callable[..., Any]:
+        def first_look(*args: Any) -> Any:
+            there.append([path.exists() for path in stale])
+            return run(*args)
+
+        return first_look
+
+    for name in ("run_library", "run_raw"):
+        monkeypatch.setattr(live, name, looking(getattr(live, name)))
+    _run()
+    assert there[0] == [False, False]
