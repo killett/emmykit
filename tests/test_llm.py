@@ -853,7 +853,8 @@ def test_model_info_keeps_the_old_shape() -> None:
     models.apply_config(LLMConfig(**CONFIG))
     entry = dict(models.model_info["openai/gpt-5-mini"])
     assert entry.pop("parameters") > 1e90
-    assert dict(entry.pop("rate_limit")) == {"scope": "provider", "rpm": 50, "tpm_in": 30_000, "tpm_out": 8_000}
+    assert dict(entry.pop("rate_limit")) == {"scope": "provider", "rpm": 50, "tpm_in": 30_000, "tpm_out": 8_000,
+                                             "tpm_sum": 0, "source": "assumed"}
     assert entry == {"provider": "OpenAI", "host": "openai", "lab": "openai", "context": 200_000,
                      "code_skill": None, "general_skill": None, "code_skill_source": "none", "code_skill_metric": None,
                      "general_skill_source": "none", "TTFT": None, "speed": None,
@@ -1266,7 +1267,8 @@ def test_a_local_model_is_cleared_only_when_declared(monkeypatch: pytest.MonkeyP
     assert set(models.model_info) == {"local:llamacpp/llama-local"}
     entry = models.model_info["local:llamacpp/llama-local"]
     assert (entry["local"], entry["runtime"], entry["provider"]) == (True, "openai-compatible", "llamacpp")
-    assert dict(entry["rate_limit"]) == {"scope": "model", "rpm": 0, "tpm_in": 0, "tpm_out": 0}
+    assert dict(entry["rate_limit"]) == {"scope": "model", "rpm": 0, "tpm_in": 0, "tpm_out": 0,
+                                         "tpm_sum": 0, "source": "none"}
     chosen = models.selected
     assert chosen is not None
     assert (chosen.host, chosen.lab, chosen.context_window) == ("local:llamacpp", "meta", 0)
@@ -1965,13 +1967,16 @@ def test_a_prompt_that_is_too_long_for_a_deprecated_model_is_refused() -> None:
 
 
 def test_requests_to_a_deprecated_model_count_against_its_hosts_rate_limits(tmp_path: Path) -> None:
-    """Fails if they are not logged, or not with those of the host's other models."""
+    """Fails if they are not logged, or not with those of the host's other models.
+
+    The first request is refused, so it got no reply that counts.
+    """
     log = tmp_path / "rate.db"
     models = _asking(_with_old(), ScriptedTransport(DOWN, tokens=12), rate_throttle=True, rate_db_path=log)
     assert models.complete("hi", model="old", max_tokens=50).model == "openai/gpt-5-mini"
     with closing(sqlite3.connect(log)) as conn:
         rows = conn.execute("SELECT provider, model, tokens_in, tokens_out FROM requests").fetchall()
-    assert rows == [("OpenAI", "*", 12, 50)] * 2
+    assert rows == [("OpenAI", "*", 12, 0), ("OpenAI", "*", 12, 50)]
 
 
 def test_the_redirect_warning_also_comes_for_a_deprecated_model(

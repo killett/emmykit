@@ -28,8 +28,9 @@ _ADDR_RE = re.compile(r"0x[0-9a-fA-F]+")
 def _normalize_sig(sig: str, home: Path | None = None) -> str:
     """Strip what varies between machines and processes from a signature string.
 
-    Memory addresses become ``0xADDR``. The home directory, which
-    `LLMConfig`'s default database path is built from, becomes ``~``.
+    Memory addresses become ``0xADDR``. The home directory, which a default
+    value could be built from, becomes ``~``. No default holds it now:
+    `LLMConfig` looks up its rate log when a config is made.
 
     Args:
         sig: A signature as ``str(inspect.signature(obj))`` gives it.
@@ -93,8 +94,9 @@ def test_callable_signatures_match_baseline() -> None:
 def test_signatures_match_baseline_under_another_home(tmp_path: Path) -> None:
     """The baseline names no machine's home directory, so the check passes anywhere.
 
-    `LLMConfig`'s default database path is built from the home directory when
-    emmykit is imported, so this imports it afresh with HOME pointing elsewhere.
+    A default value that is built from the home directory when emmykit is
+    imported would name one, so this imports it afresh with HOME pointing
+    elsewhere.
     """
     names = [n for n, entry in BASELINE.items() if entry.get("signature") is not None]
     script = (

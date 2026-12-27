@@ -48,7 +48,7 @@ merged on 2026-12-26 (pull request #3) and released as 0.9.0.
   `docs/superpowers/plans/2026-12-26-llm-limiter.md`. The owner approved it
   on 2026-12-26. Its working notes are in the git-ignored
   `.superpowers/sdd/2026-12-26-llm-limiter/progress.md`.
-- **Next action:** Task 3 of the stage 4 plan.
+- **Next action:** Task 4 of the stage 4 plan.
 
 ## Deferred items
 
@@ -287,8 +287,6 @@ Gaps, none of them urgent:
   redirected host is then loaded and shown, but every send to it fails.
 - A cooldown learnt while a gateway was in use, such as ten minutes for a
   refused key, still holds after a strict config is applied.
-- A caller's own transport that raises `ImportError` is asked only once, but
-  that try is still entered in the rate log.
 - A look with `alternative_model()` can load the catalogue again each time,
   when the applied config was offline or local only, or there was none.
 - The test run shows about 20 warnings from LiteLLM, pydantic and httpx that
@@ -298,13 +296,6 @@ Gaps, none of them urgent:
 
 For stage 4 (the limiter):
 
-- `complete()`'s `attempt()` sees `Reply.headers` and `TransportError.headers`.
-  `prepare` can decline a request and say when it could be made
-  (`NotReadyError`), but the throttle returns no row to correct or release: a
-  request that failed keeps its reservation of `max_tokens`.
-- `Attempt.seconds` includes counting tokens and the first import of LiteLLM,
-  which takes seconds, so observed speed has to be timed around
-  `transport.send()`.
 - Ignore an account phrase that the prompt itself holds, such as "credit
   balance", when a refusal that repeats the prompt is classed.
 

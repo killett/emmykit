@@ -169,15 +169,29 @@ These settings of LLMConfig bound a call:
     request_timeout          seconds to wait for one answer. None, the default,
                              means 60 and 0.1 more for each token of max_tokens,
                              at most 600, and 600 for a local model
-    rate_throttle            keep to assumed rate limits (True), which all your
-                             programs on this computer share: 50 requests,
-                             30,000 tokens in and 8,000 out a minute for each
-                             remote host, less a tenth. The first request to the
-                             model that you asked for waits as long as it needs.
-                             Another request that would have to wait for longer
-                             than rate_retry_max_wait allows is not made, and
-                             the next model is asked. A warning announces a wait
-                             of more than 5 seconds
+    rate_throttle            keep to rate limits (True), less a tenth, which all
+                             your programs on this computer share. The limits of
+                             a model are learned from the responses of OpenAI,
+                             Anthropic and Mistral. A remote host's models for
+                             which nothing is learned yet share what is assumed:
+                             50 requests, 30,000 tokens in and 8,000 out a
+                             minute. The first request to the model that you
+                             asked for waits as long as it needs. Another request
+                             that would have to wait for longer than
+                             rate_retry_max_wait allows is not made, and the next
+                             model is asked. A warning announces a wait of more
+                             than 5 seconds, and says whether the limits are set
+                             in rate_limits, learned or assumed
+    rate_limits              your own limits a minute, instead of the learned and
+                             assumed ones, such as {"openai":
+                             RateLimits(rpm=500, tpm_sum=200_000)}, with
+                             RateLimits from emmykit. The name is that of a model,
+                             or the id of a host, whose models then share them;
+                             a model's own entry wins. The fields are rpm
+                             (requests), tpm_in, tpm_out and tpm_sum (tokens in
+                             and out together); one that you leave out is not
+                             limited. A local server is limited only if it is
+                             named here, as in "local:box"
 
 Connecting is given up after 10 seconds, for a remote host with LiteLLM 1.112.0
 or later; a warning says so if yours is older. Without LiteLLM, asking for a
@@ -270,7 +284,7 @@ from emmykit.llm.policy import (
     policy_file,
     unknown_override_hosts,
 )
-from emmykit.llm.rate_limits import AppliedLimits, RateLimits
+from emmykit.llm.rate_limits import AppliedLimits, RateLimits, fill, read_limits
 from emmykit.llm.refresh import SCORES_MAX_AGE, default_cache_dir, load_catalogue, load_scores
 from emmykit.llm.scores import RowScores, ScoreRule, ScoreRuleError, load_rule
 from emmykit.llm.scores_data import MIN_METRIC_MODELS, Benchmarks, EpochIndex, ScoresData
@@ -310,6 +324,9 @@ class LLMConfig:
     # the model that was asked for. If no model answers, as much again for those that are about to be back.
     rate_retry_max_wait:     int = 60
     rate_db_path:           Path = field(default_factory=lambda: rate_log.default_rate_db_path())  # SQLite rate log
+    # Your own limits, by canonical model name or by host id, which then hold for all of that host's models together.
+    # They replace those that are learned or assumed: {"openai": RateLimits(rpm=500, tpm_sum=200_000)}
+    rate_limits: Mapping[str, RateLimits] = field(default_factory=dict)
 
     retries_per_model:       int =  2     # most further requests to a model after a rate limit or a temporary failure
     max_failover_candidates: int =  6     # most models to ask for one prompt, the requested one included
@@ -369,6 +386,9 @@ _DEFAULT_MODEL_TPM_OUT:      int =  8_000  # default output tokens-per-minute fo
 _LONGEST_ANSWER:           float =  600.0  # seconds to wait for an answer, unless the config says otherwise
 
 _ANNOUNCED_WAIT:           float =    5.0  # seconds; a longer wait for the throttle is logged before it starts
+
+# How a wait for the throttle names the source of the limits.
+_LIMITS_ARE = {"config": "set in LLMConfig.rate_limits", "learned": "learned", "assumed": "assumed"}
 
 @dataclass
 class ModelInfo:
@@ -479,22 +499,52 @@ def _time_limit(setting: float | None, max_tokens: int, *, local: bool) -> float
         return setting
     return _LONGEST_ANSWER if local else min(60.0 + 0.1 * max_tokens, _LONGEST_ANSWER)
 
-def _assumed_limits(row: CatalogueEntry | None) -> AppliedLimits:
-    """Return the limits that are assumed for a model: none for a local one or one without a catalogue row."""
+def _check_rate_limits(config: LLMConfig) -> None:
+    """
+    Refuse a config whose rate limits cannot be used.
+
+    Raises:
+        TypeError: rate_limits is not a mapping, or a value in it is not a RateLimits.
+    """
+    if not isinstance(config.rate_limits, Mapping):
+        raise TypeError(f"LLMConfig.rate_limits must be a mapping, not a {type(config.rate_limits).__name__}")
+    for name, limits in config.rate_limits.items():
+        if not isinstance(limits, RateLimits):
+            raise TypeError(f"LLMConfig.rate_limits[{name!r}] must be a RateLimits, not a {type(limits).__name__}")
+
+def _limits_in_force(name: str, row: CatalogueEntry | None, overrides: Mapping[str, RateLimits],
+                     learned: RateLimits | None) -> AppliedLimits:
+    """
+    Return the rate limits that hold for a model.
+
+    Args:
+        name:      The model's canonical name.
+        row:       Its catalogue row, if it has one.
+        overrides: LLMConfig.rate_limits.
+        learned:   What the model's responses have stated, if anything.
+    """
+    if name in overrides:
+        return AppliedLimits(overrides[name], "config", "model")
+    if row is not None and row.host in overrides:
+        return AppliedLimits(overrides[row.host], "config", "provider")
     if row is None or row.is_local:
         return AppliedLimits(RateLimits(), "none", "model")
-    limits = RateLimits(rpm=_DEFAULT_MODEL_RPM, tpm_in=_DEFAULT_MODEL_TPM_IN, tpm_out=_DEFAULT_MODEL_TPM_OUT)
-    return AppliedLimits(limits, "assumed", "provider")
+    assumed = RateLimits(rpm=_DEFAULT_MODEL_RPM, tpm_in=_DEFAULT_MODEL_TPM_IN, tpm_out=_DEFAULT_MODEL_TPM_OUT)
+    if learned is not None:
+        return AppliedLimits(fill(learned, assumed), "learned", "model")
+    return AppliedLimits(assumed, "assumed", "provider")
 
-def _rate_limit(row: CatalogueEntry) -> dict[str, Any]:
-    """Return the rate limits that are assumed for a catalogue row, as model_info shows them; 0 means unlimited."""
-    applied = _assumed_limits(row)
+def _rate_limit(applied: AppliedLimits) -> dict[str, Any]:
+    """Return the rate limits that hold for a model as model_info shows them; 0 means unlimited."""
     return {"scope"   : applied.scope,
             "rpm"     : applied.limits.rpm,
             "tpm_in"  : applied.limits.tpm_in,
-            "tpm_out" : applied.limits.tpm_out}
+            "tpm_out" : applied.limits.tpm_out,
+            "tpm_sum" : applied.limits.tpm_sum,
+            "source"  : applied.source}
 
-def _old_shape(row: CatalogueEntry, provider: str, cleared: bool, scores: RowScores) -> Mapping[str, Any]:
+def _old_shape(row: CatalogueEntry, provider: str, cleared: bool, scores: RowScores,
+               limits: AppliedLimits) -> Mapping[str, Any]:
     """Return a catalogue row as a read-only `LLMs.model_info` value."""
     return MappingProxyType({
         "provider"      : provider,
@@ -512,13 +562,13 @@ def _old_shape(row: CatalogueEntry, provider: str, cleared: bool, scores: RowSco
         "runtime"       : "openai-compatible" if row.is_local else None,
         "cleared"       : cleared,
         "parameters"    : row.parameters or _DEFAULT_MODEL_PARAMETERS,
-        "rate_limit"    : MappingProxyType(_rate_limit(row)),
+        "rate_limit"    : MappingProxyType(_rate_limit(limits)),
     })
 
 def _old_shapes(entries: Mapping[str, CatalogueEntry], hosts: Mapping[str, HostInfo], verdicts: Mapping[str, Verdict],
-                scores: Mapping[str, RowScores]) -> dict[str, Mapping[str, Any]]:
+                scores: Mapping[str, RowScores], limits: Mapping[str, AppliedLimits]) -> dict[str, Mapping[str, Any]]:
     """Return catalogue rows as the contents of `LLMs.model_info`, by row name."""
-    return {name: _old_shape(row, hosts[row.host].name, verdicts[name].cleared, scores[name])
+    return {name: _old_shape(row, hosts[row.host].name, verdicts[name].cleared, scores[name], limits[name])
             for name, row in entries.items()}
 
 # The attributes of LLMs that loading a config's models replaces. alternative_model() puts them back.
@@ -586,6 +636,7 @@ class LLMs:
         self._redirects_warned:                         set[str] = set()  # host ids; see _warn_redirected()
         self._refusals_warned:                          set[str] = set()  # host ids; see _warn_refused()
         self._metrics_warned:                           set[str] = set()  # see _warn_short_metrics()
+        self._limits_warned:                            set[str] = set()  # names; see _warn_unknown_limits()
         self._temperature_warned:                       set[str] = set()  # model names; see _temperature_for()
         self._deprecated_warned:                        set[str] = set()  # model names; see complete()
         self._availability_cache: dict[tuple[str, bool], tuple[bool, float]] = {}  # by host id, and whether it was pinned
@@ -621,9 +672,11 @@ class LLMs:
         Raises:
             PolicyConflictError: only_cleared_models is set and the cleared policy contradicts itself.
             RuntimeError:        No candidate is left.
+            TypeError:           A value of rate_limits is not a RateLimits. The earlier config stays in force.
             ValueError:          Two local endpoints have the same name, or a bare
                 model id in the config is offered by several active hosts.
         """
+        _check_rate_limits(config)
         # Keep the user-provided config so we can re-apply it later on failure
         self._base_config = replace(config)
         try:
@@ -631,7 +684,7 @@ class LLMs:
         except Exception:
             # Fail closed: models loaded under an earlier, laxer config must not outlive this one.
             self._config = replace(config)
-            self._set_loaded({}, {}, {}, {}, {}, {})
+            self._set_loaded({}, {}, {}, {}, {}, {}, {})
             self._policy = self._policy_cache = None
             self._applied_cleared = frozenset()
             self._forget_unloaded_models()
@@ -642,6 +695,7 @@ class LLMs:
         for endpoint in self._silent:
             logging.warning("The local server %s at %s does not answer, or lists no model. It is looked for again when no "
                             "other model answers a call", endpoint.name, _without_secrets(endpoint.base_url))
+        self._warn_unknown_limits(cfg)
 
         # Build pool and context with the resolved cfg
         eff, ctx, reasons_map = self._selection_pool(cfg)
@@ -975,6 +1029,7 @@ class LLMs:
         # apply partial overrides
         try:
             tmp_cfg = replace(base_cfg, **cfg_overrides)
+            _check_rate_limits(tmp_cfg)
         except TypeError as e:
             raise ValueError(f"Invalid override(s): {e}")
         before = {name: getattr(self, name) for name in _SET_BY_LOADING}
@@ -1006,6 +1061,7 @@ class LLMs:
                 "explanation"  : "No selection computed yet. Call apply_config().",
             }
         scores     = self._scores or ScoresData()
+        limits     = self._limits_of({mi.name: self._row_of(mi.name) for mi in self._candidates_after_filter}, cfg)
         considered = []
         for mi in self._candidates_after_filter:
             meta: dict[str, Any] = {"filter_reasons": mi.meta.get("filter_reasons", [])}
@@ -1031,6 +1087,7 @@ class LLMs:
                 "runtime"               : mi.runtime,
                 "source"                : mi.meta.get("source"),  # of the catalogue fields
                 "lab_source"            : mi.meta.get("lab_source"),
+                "rate_limit"            : _rate_limit(limits[mi.name]),  # as of now, unlike the rest
                 "meta"                  : meta,
             })
         return {
@@ -1131,6 +1188,7 @@ class LLMs:
 
         fitted: dict[str, tuple[int, int]] = {}  # by model, as counting a long prompt takes time
         prepared:                 set[str] = set()  # models
+        reserved:     dict[str, int | None] = {}  # by model: the row in the rate log of a request that is about to be made
 
         def fit(name: str) -> tuple[int, int]:
             """Return the prompt's tokens and the room for a reply; ValueError if the prompt does not fit."""
@@ -1144,42 +1202,58 @@ class LLMs:
             tokens_in, room = fit(name)
             waited = 0.0
             if not self._lacks_litellm(name):  # else nothing will be sent, so there is nothing to wait for or to log
-                waited, _ = self._throttle_if_needed(
+                waited, reserved[name] = self._throttle_if_needed(
                     provider=self._provider_of(name),
                     model=name,
                     tokens_in=tokens_in,
                     tokens_out=room,
                     may_wait=may_wait,
                 )
-            if name not in prepared:  # not a retry
-                if name != requested and not prepared:  # the engine passes over the first one only if it is cooling
-                    self._warn_passed_over(requested, name)
-                if room < asked_tokens:
-                    logging.warning("Clamped max_tokens from %d to %d to fit %s", asked_tokens, room, name)
-                prepared.add(name)
+            try:
+                if name not in prepared:  # not a retry
+                    if name != requested and not prepared:  # the engine passes over the first one only if it is cooling
+                        self._warn_passed_over(requested, name)
+                    if room < asked_tokens:
+                        logging.warning("Clamped max_tokens from %d to %d to fit %s", asked_tokens, room, name)
+                    prepared.add(name)
+            except BaseException:  # then there will be no request
+                self._release(reserved.pop(name, None))
+                raise
             return waited
 
         def attempt(name: str) -> Reply:
-            """Make one request."""
-            silent = self._silent_server_of(name)
-            if silent is not None:  # nothing else can serve the model, and only a server that answers says more of it
-                raise TransientError(f"the local server {silent.name} does not answer", connection=True, timed_out=True)
-            row     = self._row_of(name)
-            room    = fit(name)[1]
-            request = self._request_for(name, messages, max_tokens=room,
-                                        timeout=_time_limit(cfg.request_timeout, room,
-                                                            local=row is not None and row.is_local),
-                                        temperature=self._temperature_for(name, asked_temp))
-            transport = self._transport_for(request.host)
-            self._assert_sendable(name)  # again, as the throttle can have waited for a minute
+            """Make one request, and settle its reservation."""
+            reservation = reserved.pop(name, None)  # at once: a row may be settled once only, as its id is used again
             try:
-                return transport.send(request)
+                silent = self._silent_server_of(name)
+                if silent is not None:  # nothing else can serve the model, and only a server that answers says more of it
+                    raise TransientError(f"the local server {silent.name} does not answer", connection=True, timed_out=True)
+                row     = self._row_of(name)
+                room    = fit(name)[1]
+                request = self._request_for(name, messages, max_tokens=room,
+                                            timeout=_time_limit(cfg.request_timeout, room,
+                                                                local=row is not None and row.is_local),
+                                            temperature=self._temperature_for(name, asked_temp))
+                transport = self._transport_for(request.host)
+                self._assert_sendable(name)  # again, as the throttle can have waited for a minute
+            except BaseException:  # nothing was sent
+                self._release(reservation)
+                raise
+            sent = time.monotonic()
+            try:
+                reply = transport.send(request)
             except ImportError as error:
+                self._release(reservation)
                 if name == requested:
                     raise
                 # The caller did not ask for this one, and a local model may still answer. Nothing was sent, so it
                 # takes no place among the models that are asked.
                 raise _LibraryMissingError(" ".join(str(error).split()), connection=True, timed_out=True) from None
+            except TransportError as error:
+                self._settle(name, reservation, error)
+                raise
+            self._settle(name, reservation, reply, seconds=time.monotonic() - sent)
+            return reply
 
         # A refusal and a prompt that does not fit are found before each request too. But the engine passes
         # over a model that is cooling down, and what the caller is told must not depend on that.
@@ -1709,6 +1783,25 @@ class LLMs:
                                 "missing; `python -m emmykit.llm check` explains", count, metric.label)
                 self._metrics_warned.add(metric.label)
 
+    def _warn_unknown_limits(self, cfg: LLMConfig) -> None:
+        """
+        Warn, once per name, that rate_limits names something that is not known, as after a typing mistake.
+
+        Args:
+            cfg: The config, once its models are loaded.
+        """
+        servers = {endpoint.host_id for endpoint in cfg.local_endpoints} | self._endpoints.keys()
+        silent  = servers - {row.host for row in self._entries.values()}  # nobody can say which models these have
+        known   = servers.union(self._entries)
+        if self._catalogue is not None:
+            known = known.union(self._catalogue.hosts, self._catalogue.entries)
+        for name in cfg.rate_limits:
+            if name in known or name in self._limits_warned or name.partition("/")[0] in silent:
+                continue
+            logging.warning("LLMConfig.rate_limits names %r, which is no known host, declared local server or model; "
+                            "it takes names such as 'openai' and 'openai/gpt-5-mini'", name)
+            self._limits_warned.add(name)
+
     def _load_models(self, cfg: LLMConfig) -> None:
         """
         Load the models a config allows: those of its active hosts and of its local servers.
@@ -1774,7 +1867,8 @@ class LLMs:
         self._warn_short_metrics(self._scores or ScoresData(), rule)
         self._policy = policy
         self._set_loaded(dict(loaded.catalogue.entries), dict(loaded.catalogue.hosts),
-                         dict(loaded.verdicts), endpoints, loaded.scores, loaded.left_out)
+                         dict(loaded.verdicts), endpoints, loaded.scores,
+                         self._limits_of(loaded.catalogue.entries, cfg), loaded.left_out)
         self._silent = tuple(endpoints[host.id] for host, rows in local if not rows)
 
     def _servers_without_models(self) -> list[LocalEndpoint]:
@@ -1815,7 +1909,8 @@ class LLMs:
             self._hosts      = {**self._hosts,    **loaded.catalogue.hosts}
             self._verdicts   = {**self._verdicts, **loaded.verdicts}
             self._model_info = MappingProxyType({**self._model_info, **_old_shapes(loaded.catalogue.entries, loaded.catalogue.hosts,
-                                                                                    loaded.verdicts, loaded.scores)})
+                                                                                    loaded.verdicts, loaded.scores,
+                                                                                    self._limits_of(loaded.catalogue.entries, cfg))})
             self._found_late = self._found_late.union(loaded.catalogue.entries)
             # From the caller's config again: it can name, filter or score a model that was not known until now.
             self._config = self._hydrated(replace(self._base_config or cfg, only_local_models=cfg.only_local_models))
@@ -1855,7 +1950,8 @@ class LLMs:
 
     def _set_loaded(self, entries: dict[str, CatalogueEntry], hosts: dict[str, HostInfo],
                     verdicts: dict[str, Verdict], endpoints: dict[str, LocalEndpoint],
-                    scores: Mapping[str, RowScores], left_out: Mapping[str, Sequence[str]]) -> None:
+                    scores: Mapping[str, RowScores], limits: Mapping[str, AppliedLimits],
+                    left_out: Mapping[str, Sequence[str]]) -> None:
         """Replace the loaded models, the model_info view of them, and what is known of the hosts left out."""
         self._entries    = entries
         self._hosts      = hosts
@@ -1864,7 +1960,7 @@ class LLMs:
         self._left_out   = left_out
         self._found_late = frozenset()
         self._silent     = ()
-        self._model_info = MappingProxyType(_old_shapes(entries, hosts, verdicts, scores))
+        self._model_info = MappingProxyType(_old_shapes(entries, hosts, verdicts, scores, limits))
 
     def _forget_unloaded_models(self) -> None:
         """Drop the earlier selection and candidates that are no longer loaded."""
@@ -2144,14 +2240,25 @@ class LLMs:
 
     # --- BEGIN: rate throttling helpers ---
 
+    def _limits_of(self, rows: Mapping[str, CatalogueEntry | None], cfg: LLMConfig) -> dict[str, AppliedLimits]:
+        """
+        Return the rate limits that hold now for some models.
+
+        Args:
+            rows: Their catalogue rows by canonical name; None for a model without one.
+            cfg:  The config. If it turns the throttle off, the rate log is not read for what was learned.
+        """
+        learned = rate_log.RateLog(cfg.rate_db_path).learned() if cfg.rate_throttle else {}
+        return {name: _limits_in_force(name, row, cfg.rate_limits, learned.get(name)) for name, row in rows.items()}
+
     def _limits_for(self, name: str) -> AppliedLimits:
-        """Return the rate limits that hold for a model."""
-        return _assumed_limits(self._row_of(name))
+        """Return the rate limits that hold now for a model."""
+        return self._limits_of({name: self._row_of(name)}, self._config or LLMConfig())[name]
 
     def _throttle_if_needed(self, provider: str, model: str,
                             tokens_in: int, tokens_out: int, may_wait: float = math.inf) -> tuple[float, int | None]:
         """
-        Wait until the assumed rate limits have room for a request, and reserve it.
+        Wait until the rate limits have room for a request, and reserve it.
 
         A long wait is logged before it starts. LLMConfig.rate_throttle=False turns all of this off.
 
@@ -2171,20 +2278,65 @@ class LLMs:
         cfg = self._config or LLMConfig()
         if not cfg.rate_throttle:
             return 0.0, None
-        log     = rate_log.RateLog(cfg.rate_db_path, headroom=cfg.rate_headroom)
-        applied = self._limits_for(model)
-        waited  = 0.0
+        log    = rate_log.RateLog(cfg.rate_db_path, headroom=cfg.rate_headroom)
+        waited = 0.0
         while True:
-            grant = log.reserve(provider, model, applied, tokens_in, tokens_out)
+            applied = self._limits_for(model)
+            grant   = log.reserve(provider, model, applied, tokens_in, tokens_out)
             if grant.wait <= 0.0:
                 return waited, grant.row
+            whose = provider if applied.scope == "provider" else model
+            why   = f"to keep to the rate limits {_LIMITS_ARE[applied.source]} for {whose}"
             if waited + grant.wait > may_wait:
-                raise NotReadyError(f"to keep to the rate limits assumed for {provider}", grant.wait)
+                raise NotReadyError(why, grant.wait)
             if grant.wait > _ANNOUNCED_WAIT:
-                logging.warning("Waiting %d s before the next request to %s, to keep to the rate limits assumed for %s "
-                                "(LLMConfig.rate_throttle)", math.ceil(grant.wait), model, provider)
+                logging.warning("Waiting %d s before the next request to %s, %s (LLMConfig.rate_throttle)",
+                                math.ceil(grant.wait), model, why)
             time.sleep(grant.wait)
-            waited += grant.wait  # and look again: other processes may have used the room meanwhile
+            # And look again: other processes may have used the room meanwhile, or learned other limits.
+            waited += grant.wait
+
+    def _release(self, reservation: int | None) -> None:
+        """
+        Take back the reservation of a request that was not sent.
+
+        Args:
+            reservation: Its row in the rate log; None if nothing was logged. It must not be used again.
+        """
+        rate_log.RateLog((self._config or LLMConfig()).rate_db_path).release(reservation)
+
+    def _settle(self, model: str, reservation: int | None, result: Reply | TransportError,
+                *, seconds: float | None = None) -> None:
+        """
+        Correct a request's reservation by what came of it, and keep what the response tells of the model.
+
+        That is how long a reply took, and the rate limits that its headers, or those of a refusal, state.
+
+        A failed request has no reply that counts, unless it timed out: the reply may still be written then.
+        LLMConfig.rate_throttle=False turns all of this off.
+
+        Args:
+            model:       The model's canonical name.
+            reservation: The request's row in the rate log; None if nothing was logged. It must not be used again.
+            result:      The reply, or why there is none.
+            seconds:     How long the reply took.
+        """
+        cfg = self._config or LLMConfig()
+        if not cfg.rate_throttle:
+            return
+        if isinstance(result, TransientError) and result.connection:  # look at this first: it can have timed out too
+            self._release(reservation)
+            return
+        log     = rate_log.RateLog(cfg.rate_db_path)
+        row     = self._row_of(model)
+        learned = read_limits(row.host, result.headers) if row is not None else None
+        if isinstance(result, Reply):
+            log.finish(model, reservation, tokens_in=result.tokens_in, tokens_out=result.tokens_out, seconds=seconds,
+                       learned=learned)
+        elif isinstance(result, TransientError) and result.timed_out:
+            log.finish(model, reservation, learned=learned)
+        else:
+            log.finish(model, reservation, tokens_out=0, learned=learned)
 
     # --- END: rate throttling helpers ---
 

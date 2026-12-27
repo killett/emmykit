@@ -6,13 +6,34 @@ All notable changes to `emmykit` are documented here. Format follows
 
 ## [Unreleased]
 
+### Added
+
+- `LLMs` learns the rate limits of each OpenAI, Anthropic and Mistral model from
+  the headers of its responses, refusals included, and keeps to them. All
+  programs that share the rate log use what one of them learned. Until then the
+  assumed limits hold as before, for all of a host's models together.
+- `LLMConfig.rate_limits` sets your own limits instead, for a model or for all
+  models of a host: `{"openai": RateLimits(rpm=500, tpm_sum=200_000)}`. It can
+  also limit a local server. `RateLimits` is new in the package.
+- `describe_selection()` shows the `rate_limit` of each model that was
+  considered. There and in `model_info`, it now has `tpm_sum` (tokens in and out
+  together) and `source`: `config`, `learned`, `assumed` or `none`.
+
 ### Changed
 
+- A request counts against the rate limits with the tokens that it used, once
+  that is known, and no longer with `max_tokens`. One that was never sent does
+  not count, and one that was refused counts only with its prompt. So short
+  replies and retries wait much less.
+- The warning that announces a wait says whether the limits are set in
+  `LLMConfig.rate_limits`, learned or assumed. So does `FailoverError`, if a
+  model was passed over because of them.
 - The rate log gains a `name` column that holds the model of each request, and
   requests older than a day are deleted from it. A file of 0.9.0 keeps working,
   and programs with either version can use it at the same time.
 - `LLMConfig.rate_db_path` takes its default when a config is made, not when
-  emmykit is imported. Requests to a local server no longer make the file.
+  emmykit is imported. Requests to a local server are not counted there, unless
+  `rate_limits` names it; only the time and the tokens of its replies are kept.
 
 ## [0.9.0] - 2026-12-26
 

@@ -259,6 +259,7 @@ from emmykit.llm import (
     StrategyFn,
 )
 from emmykit.llm.failover import Attempt, FailoverError
+from emmykit.llm.rate_limits import RateLimits
 
 __all__ = [
     "ADAPTIVE_FORMAT_LEVELS",
@@ -332,6 +333,7 @@ __all__ = [
     "RDQUOTE",
     "REPLACE_WITH_SPACE",
     "RSQUOTE",
+    "RateLimits",
     "SECONDS",
     "SETUP_CARTOPY_SCRIPT",
     "SUBTITLE_EXTENSIONS",

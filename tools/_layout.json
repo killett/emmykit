@@ -34,5 +34,6 @@
   "llm": ["Completion","LLMConfig","LLMs","ModelInfo","SelectionContext","SelectionStrategy","StrategyFn","_DEFAULT_MODEL_PARAMETERS","_DEFAULT_MODEL_RPM","_DEFAULT_MODEL_TPM_IN","_DEFAULT_MODEL_TPM_OUT"],
   "llm.failover": ["Attempt","Cooldowns","FailoverError","run_failover"],
   "llm.local": ["LocalEndpoint","discover_local","http_get_json"],
-  "llm.policy": ["ClearedPolicy","NotClearedError","PolicyConflictError","PolicyError","Verdict","apply_policy","judge","load_policy","policy_file","unclassified_labs","unknown_override_hosts","unmatched_overrides"]
+  "llm.policy": ["ClearedPolicy","NotClearedError","PolicyConflictError","PolicyError","Verdict","apply_policy","judge","load_policy","policy_file","unclassified_labs","unknown_override_hosts","unmatched_overrides"],
+  "llm.rate_limits": ["AppliedLimits","RateLimits","fill","read_limits"]
 }

@@ -68,6 +68,7 @@ LAYER_ORDER: list[tuple[int, str]] = [
     (8, "llm.failover"),
     (8, "llm.local"),
     (8, "llm.policy"),
+    (8, "llm.rate_limits"),
 ]
 
 # `module: (descriptive subtitle, 1-2 sentence intro)`.
@@ -169,6 +170,8 @@ MODULE_DESCRIPTIONS: dict[str, tuple[str, str]] = {
                          "Describe a llama.cpp, vLLM or other OpenAI-compatible server that `LLMs` may use."),
     "llm.policy":       ("Which models are cleared for use",
                          "Errors raised when the cleared policy contradicts itself or refuses a model."),
+    "llm.rate_limits":  ("Your own rate limits",
+                         "The most that `LLMs` may send in a minute, for `LLMConfig.rate_limits`."),
 }
 
 
