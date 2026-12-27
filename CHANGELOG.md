@@ -6,6 +6,8 @@ All notable changes to `emmykit` are documented here. Format follows
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-26
+
 `LLMs` answers each kind of failure in its own way, and can say what it did. A
 program that calls it in a loop gets its answers although one provider hangs,
 refuses everything or is lost for a moment.
@@ -49,8 +51,8 @@ To upgrade code that uses `LLMs`: remove `rate_retry_max_attempts` from your
   as long as the provider asks, unless that is longer than
   `rate_retry_max_wait`. Everything else goes straight to the next model. A
   refused key, or credit that is used up (402 included), also rules out the
-  other models of that host. After any failure but a prompt that is too long, the models of
-  other hosts are asked before the rest of that host's. At most
+  other models of that host. After any failure but a prompt that is too long,
+  the models of other hosts are asked before the rest of that host's. At most
   `max_failover_candidates` models are asked, not counting one whose host could
   not be reached; of three or more, the last place is kept for a local model.
 - **Breaking:** what failed is left alone for a while, across calls and
@@ -104,9 +106,9 @@ To upgrade code that uses `LLMs`: remove `rate_retry_max_attempts` from your
   variable such as `$OPENAI_BASE_URL`, or `litellm.api_base`, is ignored for
   OpenAI, Anthropic and Mistral; before, it left the host out. Any other host is
   still left out. A host whose own key variable is not set is not asked, where
-  LiteLLM could have used another provider's key. Every remote host is left out, and requests are refused, while
-  LiteLLM's proxy switch is on, as before, and now also while LiteLLM is set to
-  use another model or to add headers: `litellm.model_fallbacks`,
+  LiteLLM could have used another provider's key. Every remote host is left
+  out, and requests are refused, while LiteLLM's proxy switch is on, as before,
+  and now also while LiteLLM is set to use another model or to add headers: `litellm.model_fallbacks`,
   `litellm.model_alias_map`, `litellm.headers`, `litellm.proxy_auth` or
   `$OPENAI_CUSTOM_HEADERS`. Without `only_cleared_models`, these settings of
   `litellm` cause a warning, once per host, before a prompt is sent, but not

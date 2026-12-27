@@ -1,8 +1,8 @@
 # LLM module modernization — design
 
 Date: 2026-12-23. Status: **approved by the owner on 2026-12-24**; stages 0
-to 2 are released as 0.8.0; stage 3 is built on branch `llm-transport`, not
-released; the owner accepted the scoring rule for stage 2 on the same day. A
+to 2 are released as 0.8.0 and stage 3 as 0.9.0; the owner accepted the scoring
+rule for stage 2 on the same day. A
 reviewer read it once as a builder would before approval; what they found is
 folded in.
 Background facts and measurements are in

@@ -7,7 +7,8 @@ Read this first in every session (see `AGENTS.md`).
 **Modernizing the LLM module** — started 2026-12-23. Stages 0, 1 and 2 of the
 design (the package move; the catalogue and the cleared policy; skills from
 open benchmark data) were merged into `main` on 2026-12-26 (pull request #1).
-They were released as 0.8.0 the same day.
+They were released as 0.8.0 the same day. Stage 3 (transport and client) was
+merged on 2026-12-26 (pull request #3) and released as 0.9.0.
 
 - Research notes: `docs/superpowers/specs/2026-12-23-llm-modernization-research.md`
 - Design doc: `docs/superpowers/specs/2026-12-23-llm-modernization-design.md`
@@ -19,9 +20,8 @@ They were released as 0.8.0 the same day.
 - Each plan's last section lists every ruling made while it was carried out.
 - Scores spike report, with the rule the owner accepted:
   `docs/superpowers/specs/2026-12-24-llm-scores-spike.md`.
-- Later stages (3 transport and client, 4 limiter, 5 optional extras) each
-  get their own plan. Stages 3 and 4 are written against what the live check
-  records.
+- Later stages (4 limiter, 5 optional extras) each get their own plan. Stage 4
+  is written against what the live check records.
 - Live check: `scripts/llm_live_check.py`. The owner ran it on their own
   machine on 2026-12-26 (LiteLLM 1.114.2, Python 3.14) with a key for each
   of the three providers. Claude Haiku 4.5 and 5.5, `gpt-6-luna`,
@@ -41,14 +41,12 @@ They were released as 0.8.0 the same day.
 - Inputs: `src/emmykit/llm/`; `old_conversation/` (untracked, the owner's
   material — read, do not commit or edit without being asked).
 - Plan for stage 3 (transport and client), approved by the owner on
-  2026-12-26 and built, not released: `docs/superpowers/plans/2026-12-26-llm-transport-and-client.md`,
-  with its own `.tasks.json`, on branch `llm-transport`. The execution ledger
+  2026-12-26, all 10 tasks done:
+  `docs/superpowers/plans/2026-12-26-llm-transport-and-client.md`. The execution ledger
   is the git-ignored
   `.superpowers/sdd/2026-12-26-llm-transport-and-client/progress.md`.
-- **Next action:** all ten tasks of the stage 3 plan are done, the owner's live
-  run included. Next: the owner decides how `llm-transport` is merged into
-  `main`, and whether it is released as 0.9.0 (`RELEASING.md`). Then the plan for
-  stage 4 (limiter).
+- **Next action:** write the plan for stage 4 (limiter: learned rate limits and
+  observed speed), when the owner asks for it.
 
 ## Deferred items
 
