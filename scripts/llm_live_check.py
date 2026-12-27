@@ -12,7 +12,8 @@ sends anything. For each provider whose key is set it
   answer (their names, not their values), and whether the rate log then holds the
   tokens that the reply used;
 * asks the cheapest model through `LLMs` for the numbers from one to sixty, to
-  measure how fast it answers;
+  measure how fast it answers: the case works if a speed was measured, even if
+  the model spent all of its reply on reasoning and left no text;
 * if a second provider has a key too, sends "ping" through `LLMs` with a wrong
   key for this one, to see that the second answers;
 * sends a few more requests, most of them meant to be refused, to learn the
@@ -50,14 +51,14 @@ from emmykit.llm import Completion, LLMConfig, LLMs
 from emmykit.llm.catalogue import CatalogueEntry
 from emmykit.llm.failover import Attempt
 from emmykit.llm.litellm_transport import request_arguments
-from emmykit.llm.rate_log import RateLog
+from emmykit.llm.rate_log import MIN_SPEED_TOKENS, RateLog
 from emmykit.llm.transport import Request
 
 HOSTS: Final = ("openai", "anthropic", "mistral")
 DEFAULT_OUT: Final = "llm_live_fixtures.json"
 PROMPT: Final = "ping"
 SPEED_PROMPT: Final = "Write the numbers from one to sixty as words."
-SPEED_MAX_TOKENS: Final = 600
+SPEED_MAX_TOKENS: Final = 2000
 _LIMIT_WORDS: Final = {
     "rpm": "requests",
     "tpm_in": "tokens in",
@@ -403,9 +404,16 @@ def run_library(
 
 
 def _print_library(case: Case, result: Mapping[str, Any]) -> bool:
-    """Print how a case sent through `LLMs` went, and return whether it worked."""
+    """Print how a case sent through `LLMs` went, and return whether it worked.
+
+    A speed case works if a speed was measured, with text in the reply or not.
+    """
     expected = (case.behind or case.row).name
-    good = result["outcome"] == "ok" and result["model"] == expected
+    if case.name == "speed":
+        worked = bool(result["speed"])
+    else:
+        worked = result["outcome"] == "ok"
+    good = worked and result.get("model") == expected
     how = ", through LLMs" if case.behind is None else " with a wrong key"
     if case.name == "speed":
         how = ", timed through LLMs"
@@ -422,11 +430,25 @@ def _print_library(case: Case, result: Mapping[str, Any]) -> bool:
     return good
 
 
+def _why_no_speed(tokens_out: int | None) -> str:
+    """Say why a reply of this many tokens gave no speed."""
+    if tokens_out is None:
+        return "the reply states no token count"
+    if tokens_out < MIN_SPEED_TOKENS:
+        return f"the reply had {tokens_out} tokens, fewer than {MIN_SPEED_TOKENS}"
+    return "the rate log holds no speed"
+
+
 def _print_observed(result: Mapping[str, Any]) -> None:
     """Print in a short line what the rate log showed, if the case noted any."""
     if "speed" in result:
         speed = result["speed"]
-        shown = "not measured" if speed is None else f"{speed} tokens/s"
+        if speed is not None:
+            shown = f"{speed} tokens/s"
+        elif "error" in result:
+            shown = "not measured"
+        else:
+            shown = f"not measured; {_why_no_speed(result['tokens_out'])}"
         print(f"        speed: {shown}")
     if "limits_learned" not in result:
         return
@@ -613,7 +635,7 @@ def main(
 
     selection = llms.describe_selection()
     data = {
-        "format": 2,
+        "format": 3,
         "created": datetime.now(UTC).date().isoformat(),
         "versions": _versions(),
         "platform": f"{platform.system()} {platform.machine()}",

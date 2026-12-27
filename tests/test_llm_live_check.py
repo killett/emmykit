@@ -87,7 +87,9 @@ def sent(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[dict[str, Any]
             raise AuthenticationError(f"Incorrect API key provided: {live.BAD_KEY}.")
         if "no-such-model" in kwargs["model"]:
             raise ValueError("no such model")
-        usage = Choice(prompt_tokens=3, completion_tokens=4)
+        # Only the timed reply is long enough to be measured.
+        long = 200 if _timed(kwargs) else 4
+        usage = Choice(prompt_tokens=3, completion_tokens=long)
         choice = Choice(message={"content": REPLY}, finish_reason="stop")
         return Response(choices=[choice], usage=usage)
 
@@ -400,7 +402,7 @@ def test_the_file_states_its_new_format(
     """Fails if files of the old and the new shape carry the same number."""
     _run()
     data = json.loads((tmp_path / live.DEFAULT_OUT).read_text(encoding="utf-8"))
-    assert data["format"] == 2
+    assert data["format"] == 3
 
 
 def test_behind_a_wrong_key_the_other_provider_answers(
@@ -733,7 +735,8 @@ def test_a_rate_log_that_cannot_be_read_does_not_end_the_run(
         (tmp_path / "rate.db").write_bytes(b"not a database " * 100)
 
     _answering(monkeypatch, spoil)
-    assert _run() == 0
+    assert _run() == 1  # no speed can be measured
+    assert _speed(tmp_path)[MINI]["speed"] is None
     assert _library(tmp_path)[MINI]["counted_as_used"] is False
     assert _library(tmp_path)[MINI]["limits_learned"] == []
 
@@ -811,7 +814,7 @@ def test_each_provider_is_timed_with_its_cheapest_model(
     ]
     assert [
         r.get("max_tokens", r.get("max_completion_tokens")) for _, _, r in timed
-    ] == [600, 600]
+    ] == [2000, 2000]
     speed = _speed(tmp_path)
     assert sorted(speed) == [HAIKU, MINI]
     assert [(c["tokens_out"], c["speed"]) for c in speed.values()] == [(200, 85.3)] * 2
@@ -820,18 +823,87 @@ def test_each_provider_is_timed_with_its_cheapest_model(
     assert out.count("        speed: 85.3 tokens/s\n") == 2
 
 
-def test_a_reply_too_short_to_time_has_no_speed(
+def test_a_reply_too_short_to_time_fails_the_case_and_says_why(
     sent: list[dict[str, Any]],
     slow: list[int],
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Fails if the script divides for itself: the rate log takes 50 tokens or more."""
+    """Fails if a run that measured nothing passes, or the script divides for itself.
+
+    The rate log takes replies of 50 tokens or more.
+    """
     slow[0] = 49
+    assert _run() == 1
+    case = _speed(tmp_path)[MINI]
+    assert (case["outcome"], case["tokens_out"], case["speed"]) == ("ok", 49, None)
+    out = capsys.readouterr().out
+    assert f"FAILED  {MINI}, timed through LLMs: " in out
+    assert (
+        "        speed: not measured; the reply had 49 tokens, fewer than 50\n" in out
+    )
+
+
+def test_a_timed_reply_that_states_no_count_says_so(
+    sent: list[dict[str, Any]],
+    slow: list[int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Fails if a missing count is shown as a short reply, or ends the run."""
+    slow[0] = None  # type: ignore[call-overload]
+    assert _run() == 1
+    out = capsys.readouterr().out
+    assert "speed: not measured; the reply states no token count\n" in out
+
+
+def test_a_long_enough_reply_without_a_speed_blames_the_rate_log(
+    sent: list[dict[str, Any]],
+    slow: list[int],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Fails if the length is blamed for what the rate log did not keep."""
+    monkeypatch.setattr(RateLog, "speeds", lambda self: {})
+    assert _run() == 1
+    out = capsys.readouterr().out
+    assert "speed: not measured; the rate log holds no speed\n" in out
+
+
+def test_an_empty_timed_reply_with_a_speed_works_and_is_recorded_as_empty(
+    sent: list[dict[str, Any]],
+    slow: list[int],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Fails if a model that spent its tokens on reasoning fails its speed case."""
+
+    def empty(kwargs: dict[str, Any], answer: Any) -> None:
+        if _timed(kwargs):
+            answer.choices[0].message = {"content": ""}
+
+    _answering(monkeypatch, empty)
     assert _run() == 0
     case = _speed(tmp_path)[MINI]
-    assert (case["tokens_out"], case["speed"]) == (49, None)
-    assert "        speed: not measured\n" in capsys.readouterr().out
+    assert (case["outcome"], case["speed"]) == ("empty reply", 85.3)
+    assert f"worked  {MINI}, timed through LLMs: " in capsys.readouterr().out
+
+
+def test_an_empty_reply_to_the_ping_still_fails(
+    sent: list[dict[str, Any]],
+    slow: list[int],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Fails if empty replies are let through for every case, not the timed one."""
+
+    def empty(kwargs: dict[str, Any], answer: Any) -> None:
+        if not _timed(kwargs):
+            answer.choices[0].message = {"content": ""}
+
+    _answering(monkeypatch, empty)
+    assert _run() == 1
+    assert f"FAILED  {MINI}, through LLMs: " in capsys.readouterr().out
 
 
 def test_a_failed_timed_request_fails_the_run_and_has_no_speed(
@@ -854,11 +926,11 @@ def test_a_failed_timed_request_fails_the_run_and_has_no_speed(
     assert f"FAILED  {MINI}, timed through LLMs\n" in capsys.readouterr().out
 
 
-def test_the_cost_of_the_timed_case_is_that_of_600_tokens() -> None:
+def test_the_cost_of_the_timed_case_is_that_of_2000_tokens() -> None:
     """Fails if the timed request is left out of the cost or priced at another length.
 
-    102 tokens in at $0.25 per million and 600 out at $1.
+    102 tokens in at $0.25 per million and 2,000 out at $1.
     """
     row = sample_catalogue().entries[MINI]
     [case] = [c for c in live.choose_cases([row]) if c.name == "speed"]
-    assert live.most_it_can_cost([case]) == pytest.approx(25.5e-6 + 600e-6)
+    assert live.most_it_can_cost([case]) == pytest.approx(25.5e-6 + 2000e-6)
