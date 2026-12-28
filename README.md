@@ -798,7 +798,7 @@ Raises:
 
 _Layer 1._  `from emmykit.logging_utils import …`
 
-Drop-in `configure_logging`, level-filtering handlers, an in-memory ring-buffer handler, and an introspection helper (`return_method_name`) used throughout the package for self-naming log messages.
+Drop-in `configure_logging`, level-filtering handlers, a handler that keeps every error in memory for `print_all_errors`, and an introspection helper (`return_method_name`) used throughout the package for self-naming log messages.
 
 <a id="configure_logging"></a><a id="user-content-configure_logging"></a>
 <details>
@@ -811,21 +811,29 @@ configure_logging(basename: 'str', log_level: 'int | str' = 20, rawlog: 'bool' =
 ```text
 Configure logging to write to files and stdout/stderr, and return a MemoryHandler to capture ERROR logs for later (duplicate) printing.
 
+The files are named '.<basename>-log-<date>-<time>.out' and '.err', with '-1', '-2'...
+after the time if a run that started in the same second has taken the name.
+
+Only the first call in a program configures logging. A later one returns the same
+MemoryHandler, and logs a warning if it asks for another log_level or logdir. To change
+the level after the first call, use logging.getLogger().setLevel().
+
 Args:
     basename : Base name for the log files.
-    log_level: Logging level (default: logging.INFO).
+    log_level: Logging level, as a number or a name in any case (default: logging.INFO).
     rawlog   : If True, use a simple log format without timestamps or levels.
     logdir   : Directory to store log files. Defaults to './logs'.
 
 Returns:
-    MemoryHandler instance capturing ERROR logs, or None if log files couldn't be created.
+    MemoryHandler instance capturing ERROR logs, or None if the log folder or files couldn't
+    be created. A message is then printed. Logging stays as it was, or goes to the console
+    only if it was not set up.
 
 Raises:
-    OSError: If the log folder cannot be created. (If a log file can't be opened, a
-             message is printed and None is returned instead.)
+    ValueError: If log_level is a name that no level has. Nothing is changed in that case.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/logging_utils.py#L64)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/logging_utils.py#L95)
 
 </details>
 
@@ -842,11 +850,11 @@ Configure the root logger with a basic configuration if no handlers are set.
 Run this at the start of functions which might be run without first configuring logging.
 
 Args:
-    log_level: The logging level to set. Defaults to logging.INFO.
+    log_level: The logging level to set, as a number or a name in any case. Defaults to logging.INFO.
     rawlog:    If True, use a simple log format without timestamps or levels.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/logging_utils.py#L47)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/logging_utils.py#L62)
 
 </details>
 
@@ -864,7 +872,7 @@ A logging handler that flushes the stream after emitting each log so the logs ar
 
 **Public methods:** `acquire`, `addFilter`, `close`, `createLock`, `emit`, `filter`, `flush`, `format`, `get_name`, `handle`, `handleError`, `release`, `removeFilter`, `setFormatter`, `setLevel`, `setStream`, `set_name`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/logging_utils.py#L25)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/logging_utils.py#L28)
 
 </details>
 
@@ -882,7 +890,7 @@ A logging filter that only allows logs up to a certain level to pass through, so
 
 **Public methods:** `filter`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/logging_utils.py#L35)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/logging_utils.py#L38)
 
 </details>
 
@@ -906,17 +914,17 @@ A logging handler that stores logs in memory so the errors can be printed at the
 
 <a id="print_all_errors"></a><a id="user-content-print_all_errors"></a>
 <details>
-<summary><code>print_all_errors</code> — Print all the captured error messages.</summary>
+<summary><code>print_all_errors</code> — Print all the captured error messages. Prints nothing for None, which configure_logging returns if it couldn't create i…</summary>
 
 ```python
-print_all_errors(memory_handler: 'MemoryHandler', rawlog: 'bool' = False) -> 'None'
+print_all_errors(memory_handler: 'MemoryHandler | None', rawlog: 'bool' = False) -> 'None'
 ```
 
 ```text
-Print all the captured error messages.
+Print all the captured error messages. Prints nothing for None, which configure_logging returns if it couldn't create its files.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/logging_utils.py#L153)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/logging_utils.py#L205)
 
 </details>
 
@@ -948,7 +956,7 @@ Raises:
           if sys._getframe or inspect fails.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/logging_utils.py#L163)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/logging_utils.py#L215)
 
 </details>
 
@@ -1343,7 +1351,7 @@ Returns:
      - cannot be read (for example, permission denied)
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/io_subprocess.py#L128)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/io_subprocess.py#L140)
 
 </details>
 
@@ -1357,6 +1365,11 @@ my_popen(command_list: 'list', suppress_info: 'bool' = False, suppress_error: 'b
 
 ```text
 Execute a command using subprocess.Popen and capture the output line by line using threads.
+
+Each line is logged as soon as the command writes it. Many programs hold their output back
+when it doesn't go to a terminal. For Python programs this is prevented by setting
+PYTHONUNBUFFERED=1, unless that variable is already set; other programs need an option of
+their own.
 ```
 
 [source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/io_subprocess.py#L50)
@@ -2840,10 +2853,10 @@ Raises:
 
 <a id="computer_name"></a><a id="user-content-computer_name"></a>
 <details>
-<summary><code>COMPUTER_NAME</code> — str = 'b8f4853ef8ca'</summary>
+<summary><code>COMPUTER_NAME</code> — str = '4d7c2c2f4d7e'</summary>
 
 ```python
-COMPUTER_NAME: str = 'b8f4853ef8ca'
+COMPUTER_NAME: str = '4d7c2c2f4d7e'
 ```
 
 [source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/hosts.py#L147)

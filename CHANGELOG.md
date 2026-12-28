@@ -6,6 +6,41 @@ All notable changes to `emmykit` are documented here. Format follows
 
 ## [Unreleased]
 
+### Changed
+
+- A second call of `configure_logging` logs a warning if it asks for another level
+  or log folder. It still changes nothing and returns the first call's handler.
+- `my_popen` logs the output of a Python program while the program runs. The lines
+  came all at once at the end, because Python holds its output back when it doesn't
+  go to a terminal. `my_popen` now sets `PYTHONUNBUFFERED=1` for the command, unless
+  the variable is already set.
+
+### Fixed
+
+- A call that suppresses its own messages no longer silences the whole program.
+  `my_fopen(suppress_errors=True)` and `my_popen(suppress_info=True)`, when they
+  were the first emmykit call in a program without logging set up, left the root
+  logger at CRITICAL or ERROR, so later messages were lost. `is_python_script`
+  and other functions that read files quietly did the same.
+- `MemoryHandler` no longer ends the program when the arguments of a log message
+  don't fit its text. It reports the mistake on stderr, as the standard handlers do.
+- `configure_logging` returns `None`, as documented, when it can't create the log
+  folder; it raised `OSError`. If logging was not set up before, messages then go
+  to the console, where those below WARNING were lost.
+- `print_all_errors` accepts that `None`, instead of failing at the end of the run.
+- `configure_logging` and `fallback_logging_config` take a level name in any case.
+  An unknown name raises `ValueError` before anything changes;
+  `configure_logging` had already removed the existing handlers.
+- Two runs with the same `basename` that start in the same second get log files of
+  their own. The later one has `-1`, `-2` and so on after the time in the name.
+- The log files are always UTF-8, and characters that can't be encoded, such as
+  those in a file name that isn't valid text, are written as escapes. Such
+  messages were missing from the files.
+- Messages with a level between WARNING and ERROR appear on stdout. They were only
+  in the files.
+- The README called `MemoryHandler` a ring buffer. It keeps every error, without a
+  limit.
+
 ## [0.10.0] - 2026-12-27
 
 `LLMs` learns each model's rate limits from the provider's own replies and keeps
