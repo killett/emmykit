@@ -63,7 +63,8 @@ was merged on 2026-12-27 (pull request #4) and released as 0.10.0.
 **Logging fixes** — approved by the owner on 2026-12-27, done on the branch
 `fix/logging-robustness`; the changelog's Unreleased section lists them.
 
-- **Next action:** the owner decides how the branch is merged and released.
+- **Next action:** the owner reviews and merges pull request #5, then decides on
+  a release.
 
 ## Deferred items
 
