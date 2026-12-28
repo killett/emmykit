@@ -123,7 +123,11 @@ counts with its prompt only.
 
 A limit that was learned from a model's responses, refusals included, counts
 that model's requests only, and all your programs that share the rate log
-(rate_db_path) use it. The assumed limits are for the models of a remote host
+(rate_db_path) use it. Some Claude models share one limit, as Claude Opus 5.6
+and 5.5 do, and the responses do not say which. So a Claude model's limit also
+counts the requests of the other models of its family, such as Claude Opus,
+except those that have learned other limits. That can be more than the ones that
+share it. The assumed limits are for the models of a remote host
 for which nothing is learned yet, all together. The settings rate_throttle and
 rate_limits are described below.
 
@@ -333,7 +337,7 @@ from emmykit.llm.policy import (
     policy_file,
     unknown_override_hosts,
 )
-from emmykit.llm.rate_limits import AppliedLimits, RateLimits, fill, read_limits
+from emmykit.llm.rate_limits import AppliedLimits, RateLimits, fill, read_limits, sharing
 from emmykit.llm.refresh import SCORES_MAX_AGE, default_cache_dir, load_catalogue, load_scores
 from emmykit.llm.scores import RowScores, ScoreRule, ScoreRuleError, load_rule
 from emmykit.llm.scores_data import MIN_METRIC_MODELS, Benchmarks, EpochIndex, ScoresData
@@ -576,7 +580,7 @@ def _check_rate_limits(config: LLMConfig) -> None:
             raise TypeError(f"LLMConfig.rate_limits[{name!r}] must be a RateLimits, not a {type(limits).__name__}")
 
 def _limits_in_force(name: str, row: CatalogueEntry | None, host: str | None, overrides: Mapping[str, RateLimits],
-                     learned: RateLimits | None) -> AppliedLimits:
+                     learned: Mapping[str, RateLimits], family: Collection[str]) -> AppliedLimits:
     """
     Return the rate limits that hold for a model.
 
@@ -585,7 +589,8 @@ def _limits_in_force(name: str, row: CatalogueEntry | None, host: str | None, ov
         row:       Its catalogue row, if it has one.
         host:      The id of its host, if that is known.
         overrides: LLMConfig.rate_limits.
-        learned:   What the model's responses have stated, if anything.
+        learned:   What the responses of each model have stated, by canonical name.
+        family:    The canonical names of the models of its family at that host.
     """
     if name in overrides:
         return AppliedLimits(overrides[name], "config", "model")
@@ -594,8 +599,9 @@ def _limits_in_force(name: str, row: CatalogueEntry | None, host: str | None, ov
     if row is None or row.is_local:
         return AppliedLimits(RateLimits(), "none", "model")
     assumed = RateLimits(rpm=_DEFAULT_MODEL_RPM, tpm_in=_DEFAULT_MODEL_TPM_IN, tpm_out=_DEFAULT_MODEL_TPM_OUT)
-    if learned is not None:
-        return AppliedLimits(fill(learned, assumed), "learned", "model")
+    if name in learned:
+        others = sharing(row.host, name, family, learned)
+        return AppliedLimits(fill(learned[name], assumed), "learned", "family" if others else "model", others)
     return AppliedLimits(assumed, "assumed", "provider")
 
 def _rate_limit(applied: AppliedLimits) -> dict[str, Any]:
@@ -2407,6 +2413,11 @@ class LLMs:
             cfg:  The config. If it turns the throttle off, the rate log is not read for what was learned.
         """
         learned = rate_log.RateLog(cfg.rate_db_path).learned() if cfg.rate_throttle else {}
+        # Of the whole catalogue, as another program on the same rate log can have loaded other models.
+        families: dict[tuple[str, str], list[str]] = {}
+        for known in (self._catalogue.entries if self._catalogue is not None else {}).values():
+            if known.family is not None:
+                families.setdefault((known.host, known.family), []).append(known.name)
         limits = {}
         for name, row in rows.items():
             if row is not None:
@@ -2414,7 +2425,8 @@ class LLMs:
             else:
                 host    = self._host_with_an_entry(name, cfg.rate_limits)
                 host_id = None if host is None else host.id
-            limits[name] = _limits_in_force(name, row, host_id, cfg.rate_limits, learned.get(name))
+            family = [] if row is None or row.family is None else families.get((row.host, row.family), [])
+            limits[name] = _limits_in_force(name, row, host_id, cfg.rate_limits, learned, family)
         return limits
 
     def _limits_for(self, name: str) -> AppliedLimits:
@@ -2451,7 +2463,8 @@ class LLMs:
             grant   = log.reserve(provider, model, applied, tokens_in, tokens_out)
             if grant.wait <= 0.0:
                 return waited, grant.row
-            whose = provider if applied.scope == "provider" else model
+            whose = {"provider": provider, "family": f"{model} and the models that may share them",
+                     "model": model}[applied.scope]
             why   = f"to keep to the rate limits {_LIMITS_ARE[applied.source]} for {whose}"
             if waited + grant.wait > may_wait:
                 raise NotReadyError(why, grant.wait)

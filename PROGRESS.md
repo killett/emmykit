@@ -311,9 +311,6 @@ Gaps, none of them urgent:
 
 Deferred by the limiter plan (stage 4) and its reviews:
 
-- Anthropic's models of one class share a limit, and the headers do not say so.
-  emmykit counts each model's requests alone, so together they can go over it
-  and be refused.
 - A speed includes the time to the first token, which is not measured.
 - Learned limits never expire; the time stored with them is not read.
 - Short replies take up places among a model's 20 recent calls, so a model used
@@ -330,6 +327,18 @@ Deferred by the limiter plan (stage 4) and its reviews:
 - A rate log that another program keeps locked costs a call 6 to 7 s, not 5.
 
 ## Cross-cutting decisions
+
+- **Claude models that may share a limit are counted together (Claude's design,
+  2026-12-28, for the owner's "Do 6,11,12"):** this departs, for Anthropic only,
+  from the stage 4 ruling that a learned limit belongs to one model. Anthropic's
+  page shows which models share limits (Opus 5.6 with 5.5, Fable 5.1 with 5, all
+  Opus 4.x), but no rule in the names gives that, the headers do not say it, and
+  its Rate Limits API needs an admin credential. A list kept by hand would go
+  stale and is an anti-goal. So a model's limit also counts its family's models,
+  except those that have learned other limits: models that share limits have
+  equal ones, so none is missed. The price: models with equal limits that do not
+  share them, such as Opus 5 and 4.8, are counted together too, so emmykit can
+  wait when it need not.
 
 - **Stage 5 of the LLM work is shelved (owner, 2026-12-28):** "Shelve stage 5" —
   the reply to Claude's recommendation. Its parts (design section 5.12) are calling

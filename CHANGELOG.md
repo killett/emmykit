@@ -17,6 +17,17 @@ All notable changes to `emmykit` are documented here. Format follows
 - `apply_config()` warns if `candidate_models` or `model_filter` names a model
   that is not in the catalogue. Such a name was left out silently.
 
+### Changed
+
+- Claude models that may share a rate limit are counted together. Anthropic
+  gives some models one limit, such as Claude Opus 5.6 and 5.5, and the
+  responses do not say which. Each was counted alone, so together they could go
+  over the limit and be refused. The learned limit of a Claude model now also
+  counts the requests of the other models of its family, except those that have
+  learned other limits. `model_info` and `describe_selection()` show this as the
+  `scope` `"family"`. Models that have equal limits without sharing them, such as
+  Claude Opus 5 and 4.8, are counted together too, so a wait can come early.
+
 ## [0.11.0] - 2026-12-27
 
 Logging no longer ends or silences the program that uses it, no message is dropped

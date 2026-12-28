@@ -2802,3 +2802,130 @@ def test_a_mistyped_candidate_is_reported(caplog: pytest.LogCaptureFixture) -> N
         "LLMConfig.candidate_models names openai/gpt-6-lunna, which is not in the catalogue, "
         f"so it is left out. Did you mean {LUNA}?"
     ]
+
+
+# --- models that share a limit --------------------------------------------------
+
+SONNET_55 = "anthropic/claude-sonnet-5-5"
+
+
+def _anthropic_limits(requests: int) -> dict[str, str]:
+    """Return the headers of a Claude model.
+
+    Args:
+        requests: Its limit of requests a minute. Those on tokens are out of reach.
+    """
+    return {
+        "anthropic-ratelimit-requests-limit": str(requests),
+        "anthropic-ratelimit-input-tokens-limit": "2000000",
+        "anthropic-ratelimit-output-tokens-limit": "400000",
+    }
+
+
+def _after_one_request_each(
+    log: Path, first: str, other: str, headers: Sequence[dict[str, str]], **facts: Any
+) -> LLMs:
+    """Send one request to each of two models, so that both have learned their limits.
+
+    Args:
+        log: The rate log.
+        first: The model that is asked first. It is in the sample.
+        other: The model that is asked next: a copy of the first.
+        headers: Those of the two replies.
+        **facts: What the copy has of its own.
+
+    Returns:
+        What sent them. It keeps to the whole of a limit, without headroom.
+    """
+    whole = sample_catalogue()
+    copy = replace(whole.entries[first], model_id=other.partition("/")[2], **facts)
+    models = applied(
+        ScriptedTransport(*(Reply("x", headers=one) for one in headers)),
+        catalogue=whole.extended([], [copy]),
+        hosts=("openai", "anthropic"),
+        rate_throttle=True,
+        rate_headroom=1.0,
+        rate_db_path=log,
+    )
+    models.complete(PROMPT, model=first, max_tokens=10)
+    models.complete(PROMPT, model=other, max_tokens=10)
+    return models
+
+
+def test_claude_models_that_share_a_limit_are_counted_together(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Two requests a minute are used up by one to each of two models that share them.
+
+    Anthropic: Claude Sonnet 5.6 and Claude Sonnet 5.5 "share those limits". Fails
+    if a model's own requests are counted alone: the third request then goes out at
+    once, and is refused.
+    """
+    clock = Clock(monkeypatch)
+    limits = _anthropic_limits(2)
+    models = _after_one_request_each(tmp_path / "rate.db", SONNET, SONNET_55, [limits, limits])
+    assert clock.slept == []
+
+    models.complete(PROMPT, model=SONNET, max_tokens=10)
+
+    assert clock.slept == [pytest.approx(60.0)]
+    [announced] = [text for text in caplog.messages if text.startswith("Waiting")]
+    assert f"learned for {SONNET} and the models that may share them" in announced
+    assert _shown(models, SONNET)["scope"] == "family"
+
+
+@pytest.mark.parametrize(
+    ("first", "other", "headers", "facts"),
+    [
+        (SONNET, SONNET_55, [_anthropic_limits(2), _anthropic_limits(3)], {}),
+        (SONNET, "anthropic/claude-x", [_anthropic_limits(2)] * 2, {"family": "claude-x"}),
+        (SONNET, "anthropic/claude-x", [_anthropic_limits(2)] * 2, {"family": None}),
+        (MINI, "openai/gpt-5-mini-b", [{"x-ratelimit-limit-requests": "2"}] * 2, {}),
+    ],
+    ids=["other limits", "another family", "no family", "a host with limits for each model"],
+)
+def test_models_that_cannot_share_a_limit_are_counted_apart(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    first: str,
+    other: str,
+    headers: Sequence[dict[str, str]],
+    facts: dict[str, Any],
+) -> None:
+    """A model waits for its own requests only.
+
+    Fails if all models of a host or of a family are lumped together, as Claude Opus
+    5 and 5.6 are not: a busy model with high limits would then hold up another.
+    """
+    clock = Clock(monkeypatch)
+    models = _after_one_request_each(tmp_path / "rate.db", first, other, headers, **facts)
+
+    models.complete(PROMPT, model=first, max_tokens=10)
+
+    assert clock.slept == []
+    assert _shown(models, first)["scope"] == "model"
+
+
+def test_your_own_limit_for_a_model_counts_that_model_alone(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """An entry of rate_limits is for the model that it names.
+
+    Fails if the other models of the family use it up.
+    """
+    clock = Clock(monkeypatch)
+    log = tmp_path / "rate.db"
+    limits = _anthropic_limits(2)
+    _after_one_request_each(log, SONNET, SONNET_55, [limits, limits])
+    models = applied(
+        ScriptedTransport(),
+        hosts=("anthropic",),
+        rate_throttle=True,
+        rate_headroom=1.0,
+        rate_db_path=log,
+        rate_limits={SONNET: RateLimits(rpm=2)},
+    )
+
+    models.complete(PROMPT, model=SONNET, max_tokens=10)
+
+    assert clock.slept == []

@@ -580,6 +580,26 @@ def test_a_busy_model_with_its_own_limits_does_not_hold_up_a_new_one(
     assert log.reserve("OpenAI", "openai/b", assumed, 1, 1) == Grant(0.0, 61)
 
 
+def test_a_shared_limit_counts_the_models_that_share_it(
+    tmp_path: Path, now: list[float]
+) -> None:
+    """Two a minute, of which `a` and `b` took one each, leave none to `a`.
+
+    Fails if `b` is not counted, or if `c`, which has limits of its own, is.
+    """
+    log = _exact(tmp_path / "rate.db")
+    two = RateLimits(rpm=2)
+    alone = AppliedLimits(two, "learned", "model")
+    for name in ("anthropic/a", "anthropic/c"):
+        log.reserve("Anthropic", name, alone, 1, 1)
+    shared = AppliedLimits(two, "learned", "family", frozenset({"anthropic/b"}))
+
+    assert log.reserve("Anthropic", "anthropic/a", shared, 1, 1) == Grant(0.0, 3)
+    log.release(3)
+    log.reserve("Anthropic", "anthropic/b", alone, 1, 1)
+    assert log.reserve("Anthropic", "anthropic/a", shared, 1, 1) == Grant(60.0, None)
+
+
 def test_assumed_limits_still_count_the_rows_of_0_9_0(
     tmp_path: Path, now: list[float]
 ) -> None:

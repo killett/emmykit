@@ -35,5 +35,5 @@
   "llm.failover": ["Attempt","Cooldowns","FailoverError","run_failover"],
   "llm.local": ["LocalEndpoint","discover_local","http_get_json"],
   "llm.policy": ["ClearedPolicy","NotClearedError","PolicyConflictError","PolicyError","Verdict","apply_policy","judge","load_policy","policy_file","unclassified_labs","unknown_override_hosts","unmatched_overrides"],
-  "llm.rate_limits": ["AppliedLimits","RateLimits","fill","read_limits"]
+  "llm.rate_limits": ["AppliedLimits","RateLimits","fill","read_limits","sharing"]
 }
