@@ -298,8 +298,6 @@ Gaps, none of them urgent:
   in the first place, and a deprecated model that is refused is told to "apply
   the config again", where only the next refusal says what to do. For the next
   edit of `__main__.py` and of `_assert_sendable()`.
-- A model name with a typo is answered by the cheapest model, with warnings. A
-  "did you mean" would help.
 - A `LiteLLMTransport` made with other `addresses` can disagree with `LLMs`: a
   redirected host is then loaded and shown, but every send to it fails.
 - A cooldown learnt while a gateway was in use, such as ten minutes for a

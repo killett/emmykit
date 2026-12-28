@@ -10,6 +10,12 @@ All notable changes to `emmykit` are documented here. Format follows
 
 - `python -m emmykit` says which version is installed and which commands there
   are, and `python -m emmykit --version` prints the version alone.
+- A mistyped model name gets a suggestion, as in "Did you mean
+  openai/gpt-6-luna?". It is in the warning that the name is not in the
+  catalogue, and in the error with `only_cleared_models`. What is sent, and
+  which model answers, is as before.
+- `apply_config()` warns if `candidate_models` or `model_filter` names a model
+  that is not in the catalogue. Such a name was left out silently.
 
 ## [0.11.0] - 2026-12-27
 

@@ -2688,3 +2688,117 @@ def test_an_error_that_skips_the_base_class_still_fails_over(tmp_path: Path) -> 
     done = models.complete(PROMPT)
     assert (done.text, done.attempts[0].model) == ("Yes.", MINI)
     assert done.model != MINI
+
+
+# --- a name that is not in the catalogue --------------------------------------
+
+
+@pytest.mark.parametrize(
+    "typed", ["openai/gpt-6-lunna", "gpt6-luna", "OpenAI/GPT-6-Luna", "opnai/gpt-6-luna"]
+)
+def test_a_mistyped_model_is_sent_with_a_hint_of_the_right_name(
+    caplog: pytest.LogCaptureFixture, typed: str
+) -> None:
+    """The warning names the loaded model that is most like it.
+
+    Fails if there is no hint, so that the reason for an answer by another model
+    has to be guessed, or if a bare id, other capitals or a mistake in the host
+    keep the name from being found.
+    """
+    applied(ScriptedTransport()).complete(PROMPT, model=typed)
+
+    assert (
+        f"Model {typed} is not in the catalogue as loaded; sending it as given. "
+        f"Did you mean {LUNA}?"
+    ) in caplog.messages
+
+
+@pytest.mark.parametrize(
+    "name", ["openai/brand-new", "azure/gpt-6-luna", "openrouter/openai/gpt-6-luna"]
+)
+def test_a_name_that_may_be_right_gets_no_hint(caplog: pytest.LogCaptureFixture, name: str) -> None:
+    """A model that LiteLLM knows and emmykit does not is not taken for a mistake.
+
+    Fails if the nearest name is given however far away it is, or if a model that
+    is reached through another provider is taken for the one of OpenAI's own.
+    """
+    applied(ScriptedTransport()).complete(PROMPT, model=name)
+
+    assert (
+        f"Model {name} is not in the catalogue as loaded; sending it as given"
+    ) in caplog.messages
+
+
+def test_strict_mode_refuses_a_mistyped_model_with_a_hint() -> None:
+    """The error names the right model, and nothing is sent.
+
+    Fails if the user is only told that the name is not cleared, which reads as a
+    decision of the policy.
+    """
+    fake = ScriptedTransport()
+    models = applied(fake, only_cleared_models=True)
+
+    with pytest.raises(NotClearedError, match=f"Did you mean {LUNA}\\?$"):
+        models.complete(PROMPT, model="openai/gpt-6-lunna")
+
+    assert fake.requests == []
+
+
+def test_strict_mode_gives_no_hint_for_a_model_that_is_known() -> None:
+    """A model that the policy does not clear is refused for that, not as a slip of the keyboard.
+
+    Fails if every refusal ends with a hint, here of a model with a similar name.
+    """
+    whole = sample_catalogue()
+    known = replace(whole.entries[LUNA], lab="zhipuai", model_id="gpt-6-lunar")
+    models = applied(
+        ScriptedTransport(), catalogue=whole.extended([], [known]), only_cleared_models=True
+    )
+
+    with pytest.raises(NotClearedError) as refused:
+        models.complete(PROMPT, model="openai/gpt-6-lunar")
+
+    assert "is not among the loaded, cleared models" in str(refused.value)
+    assert "Did you mean" not in str(refused.value)
+
+
+def test_a_mistyped_model_filter_is_reported(caplog: pytest.LogCaptureFixture) -> None:
+    """The error that no candidate is left comes after a warning that says why.
+
+    Fails if only the error is given, which counts the candidates and does not
+    name the filter.
+    """
+    with pytest.raises(RuntimeError, match="No candidates available"):
+        applied(ScriptedTransport(), model_filter="openai/gpt-6-lunna")
+
+    assert [line for line in caplog.messages if "model_filter" in line] == [
+        "LLMConfig.model_filter names openai/gpt-6-lunna, which is not in the catalogue, "
+        f"so it is left out. Did you mean {LUNA}?"
+    ]
+
+
+def test_a_known_candidate_without_a_key_is_not_reported_as_unknown(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A model of a host that is not in use is in the catalogue, so nothing is wrong with its name.
+
+    Fails if every candidate that is not loaded gets the warning.
+    """
+    applied(ScriptedTransport(), candidate_models=["anthropic/claude-sonnet-5-6", SOL])
+
+    assert [line for line in caplog.messages if "candidate_models" in line] == []
+
+
+def test_a_mistyped_candidate_is_reported(caplog: pytest.LogCaptureFixture) -> None:
+    """A name in candidate_models that nothing is known of is left out with a warning.
+
+    Fails if it is left out silently, so that the choice is made among fewer
+    models than the program asked for. The name that is right gets no warning.
+    """
+    models = applied(ScriptedTransport(), candidate_models=["openai/gpt-6-lunna", SOL])
+
+    assert models.selected is not None and models.selected.name == SOL
+    assert [line for line in caplog.messages if "candidate_models" in line] == [
+        "LLMConfig.candidate_models names openai/gpt-6-lunna, which is not in the catalogue, "
+        f"so it is left out. Did you mean {LUNA}?"
+    ]
