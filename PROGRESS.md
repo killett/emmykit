@@ -21,7 +21,7 @@ was merged on 2026-12-27 (pull request #4) and released as 0.10.0.
 - Each plan's last section lists every ruling made while it was carried out.
 - Scores spike report, with the rule the owner accepted:
   `docs/superpowers/specs/2026-12-24-llm-scores-spike.md`.
-- Stage 5 (optional extras) gets its own plan.
+- Stage 5 (optional extras) is shelved; see Cross-cutting decisions.
 - Live check: `scripts/llm_live_check.py`. The owner ran it on their own
   machine on 2026-12-26 (LiteLLM 1.114.2, Python 3.14) with a key for each
   of the three providers. Claude Haiku 4.5 and 5.5, `gpt-6-luna`,
@@ -57,8 +57,7 @@ was merged on 2026-12-27 (pull request #4) and released as 0.10.0.
 - Plan for stage 4 (limiter), approved by the owner on 2026-12-26, all 8 tasks
   done: `docs/superpowers/plans/2026-12-26-llm-limiter.md`. Its working notes are
   in the git-ignored `.superpowers/sdd/2026-12-26-llm-limiter/progress.md`.
-- **Next action:** the owner decides whether stage 5 (optional extras) gets a
-  plan, and which of its parts.
+- **Next action:** none. Stages 0 to 4 are released, and stage 5 is shelved.
 
 **Logging fixes** — approved by the owner on 2026-12-27, merged the same day (pull
 request #5) and released as 0.11.0. The changelog lists them. Nothing is open.
@@ -335,6 +334,15 @@ Deferred by the limiter plan (stage 4) and its reviews:
 - A rate log that another program keeps locked costs a call 6 to 7 s, not 5.
 
 ## Cross-cutting decisions
+
+- **Stage 5 of the LLM work is shelved (owner, 2026-12-28):** "Shelve stage 5" —
+  the reply to Claude's recommendation. Its parts (design section 5.12) are calling
+  OpenAI and Mistral without LiteLLM, calling Anthropic without LiteLLM, and the
+  Artificial Analysis overlay. Reasons given to take up the direct calls again:
+  emmykit is needed on a machine where LiteLLM can't be installed, or a LiteLLM
+  update breaks something. The overlay adds little: Epoch AI already gives the
+  general skill and emmykit measures speed itself, the free data had no coding
+  scores, and its terms restrict use for model selection in third-party products.
 
 - **`log_level` is one control for everything (Claude's reading, 2026-12-27):**
   it is the root logger's level, so with the default INFO no DEBUG message
