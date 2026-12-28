@@ -49,7 +49,14 @@ class MyPopenResult:
 
 def my_popen(command_list: list, suppress_info: bool = False,
              suppress_error: bool = False) -> MyPopenResult:
-    """Execute a command using subprocess.Popen and capture the output line by line using threads."""
+    """
+    Execute a command using subprocess.Popen and capture the output line by line using threads.
+
+    Each line is logged as soon as the command writes it. Many programs hold their output back
+    when it doesn't go to a terminal. For Python programs this is prevented by setting
+    PYTHONUNBUFFERED=1, unless that variable is already set; other programs need an option of
+    their own.
+    """
     import threading
     import subprocess
     import shlex
@@ -70,6 +77,8 @@ def my_popen(command_list: list, suppress_info: bool = False,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
+            # Our own value of the variable, if there is one, comes last and wins.
+            env={"PYTHONUNBUFFERED": "1", **os.environ},
             # A strict decode error would kill the reader thread, leave the
             # pipe undrained and block the child, so wait() never returns.
             errors="replace",

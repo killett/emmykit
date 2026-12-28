@@ -1351,7 +1351,7 @@ Returns:
      - cannot be read (for example, permission denied)
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/io_subprocess.py#L131)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/io_subprocess.py#L140)
 
 </details>
 
@@ -1365,6 +1365,11 @@ my_popen(command_list: 'list', suppress_info: 'bool' = False, suppress_error: 'b
 
 ```text
 Execute a command using subprocess.Popen and capture the output line by line using threads.
+
+Each line is logged as soon as the command writes it. Many programs hold their output back
+when it doesn't go to a terminal. For Python programs this is prevented by setting
+PYTHONUNBUFFERED=1, unless that variable is already set; other programs need an option of
+their own.
 ```
 
 [source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/io_subprocess.py#L50)

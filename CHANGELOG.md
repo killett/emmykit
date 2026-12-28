@@ -10,6 +10,10 @@ All notable changes to `emmykit` are documented here. Format follows
 
 - A second call of `configure_logging` logs a warning if it asks for another level
   or log folder. It still changes nothing and returns the first call's handler.
+- `my_popen` logs the output of a Python program while the program runs. The lines
+  came all at once at the end, because Python holds its output back when it doesn't
+  go to a terminal. `my_popen` now sets `PYTHONUNBUFFERED=1` for the command, unless
+  the variable is already set.
 
 ### Fixed
 

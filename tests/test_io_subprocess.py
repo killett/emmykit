@@ -49,6 +49,63 @@ def test_output_that_is_not_utf8_neither_hangs_nor_is_lost() -> None:
     assert result.stderr == "\ufffd\n"
 
 
+class _TouchWhenSeen(logging.Handler):
+    """Creates a file as soon as a certain message is logged."""
+
+    def __init__(self, message: str, path: Path) -> None:
+        """Wait for `message`, then create `path`."""
+        super().__init__()
+        self.message = message
+        self.path = path
+
+    def emit(self, record: logging.LogRecord) -> None:
+        """Create the file if this is the message."""
+        if record.getMessage() == self.message:
+            self.path.touch()
+
+
+def test_a_python_child_is_logged_while_it_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A line that a Python script prints without a flush is logged before the script ends.
+
+    The child waits for a file that appears once its line is logged. Fails, with
+    the child's own message, if the child keeps the line in its buffer.
+    """
+    monkeypatch.delenv("PYTHONUNBUFFERED", raising=False)
+    seen = tmp_path / "seen"
+    child = (
+        "import pathlib, sys, time\n"
+        "print('first line')\n"
+        "deadline = time.monotonic() + 5\n"
+        f"while not pathlib.Path({str(seen)!r}).exists():\n"
+        "    if time.monotonic() > deadline: sys.exit('not logged while running')\n"
+        "    time.sleep(0.01)\n"
+    )
+
+    with unconfigured_logging() as root:
+        root.addHandler(_TouchWhenSeen("first line", seen))
+        root.setLevel(logging.INFO)
+        result = my_popen([sys.executable, "-c", child])
+
+    assert (result.returncode, result.stderr) == (0, "")
+
+
+def test_the_child_gets_the_environment_of_the_program(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The child sees the program's variables, and the program's own buffering choice.
+
+    Fails if the environment is replaced instead of extended, or if a
+    PYTHONUNBUFFERED that the user set (empty means "do buffer") is overwritten.
+    """
+    monkeypatch.setenv("EMMYKIT_TEST_VARIABLE", "kept")
+    monkeypatch.setenv("PYTHONUNBUFFERED", "")
+    child = "import os; print([os.environ.get(n) for n in ('EMMYKIT_TEST_VARIABLE', 'PYTHONUNBUFFERED')])"
+
+    result = my_popen([sys.executable, "-c", child], suppress_info=True)
+
+    assert result.stdout == "['kept', '']\n"
+
+
 # --- my_fopen: which encoding wins -------------------------------------------
 
 def test_text_encodings_is_the_short_text_only_list() -> None:
