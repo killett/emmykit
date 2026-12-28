@@ -6,6 +6,11 @@ All notable changes to `emmykit` are documented here. Format follows
 
 ## [Unreleased]
 
+### Added
+
+- `python -m emmykit` says which version is installed and which commands there
+  are, and `python -m emmykit --version` prints the version alone.
+
 ## [0.11.0] - 2026-12-27
 
 Logging no longer ends or silences the program that uses it, no message is dropped

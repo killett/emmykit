@@ -86,8 +86,6 @@ request #5) and released as 0.11.0. The changelog lists them. Nothing is open.
   transport whether a host's credentials are present. So a host counts as
   usable when any one of its credential variables is set, which is wrong for a
   host that needs several.
-- `src/emmykit/__main__.py` does not exist, although the owner's global
-  rules ask for a runnable package. Not part of the LLM work.
 
 Deferred by the catalogue and policy plan (stages 0 and 1) and its reviews:
 
