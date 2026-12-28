@@ -1,14 +1,24 @@
-"""`logging_utils`: caller names for log messages, `configure_logging` and `MaxLevelFilter`."""
+"""`logging_utils`: caller names for log messages, `configure_logging` and its handlers."""
 
 from __future__ import annotations
 
+import datetime
 import logging
+import os
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
-from emmykit.logging_utils import MaxLevelFilter, configure_logging, return_method_name
+from emmykit.logging_utils import (
+    MaxLevelFilter,
+    MemoryHandler,
+    configure_logging,
+    fallback_logging_config,
+    print_all_errors,
+    return_method_name,
+)
+from tests._helpers import run_python, unconfigured_logging
 
 
 def plain_function() -> str:
@@ -121,3 +131,209 @@ def test_max_level_filter_is_a_complete_logging_filter() -> None:
 
     assert flt.name == ""
     assert flt.filter(warning) and not flt.filter(error)
+
+
+def _log_files(folder: Path) -> dict[str, str]:
+    """Return the text of each file in a log folder, by name."""
+    return {path.name: path.read_text(encoding="utf-8") for path in folder.iterdir()}
+
+
+class _FrozenClock(datetime.datetime):
+    """A clock that stands still, so that every run starts in the same second."""
+
+    @classmethod
+    def now(cls, tz: datetime.tzinfo | None = None) -> _FrozenClock:
+        """Return 2026-01-02 03:04:05."""
+        return cls(2026, 1, 2, 3, 4, 5, tzinfo=tz)
+
+
+def test_each_level_goes_to_its_files_and_to_one_console_stream(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Every message is on the console once, whatever its level, and in the right files.
+
+    Level 35 lies between WARNING and ERROR. Fails if a level reaches neither
+    stdout nor stderr, or both, or if a file or the memory takes other levels.
+    """
+    monkeypatch.setattr(datetime, "datetime", _FrozenClock)
+    with unconfigured_logging():
+        memory = configure_logging("demo", rawlog=True, logdir=tmp_path)
+        assert memory is not None
+        for level, name in [(10, "debug"), (20, "info"), (30, "warning"), (35, "between"),
+                            (40, "error"), (50, "critical")]:
+            logging.log(level, name)
+
+    assert capsys.readouterr() == ("info\nwarning\nbetween\n", "error\ncritical\n")
+    assert _log_files(tmp_path) == {
+        ".demo-log-20260102-030405.out": "info\nwarning\nbetween\nerror\ncritical\n",
+        ".demo-log-20260102-030405.err": "warning\nbetween\nerror\ncritical\n",
+    }
+    assert memory.logs == ["error", "critical"]
+
+
+def test_print_all_errors_repeats_the_captured_errors_in_order(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The errors come out after the heading, first one first."""
+    memory = MemoryHandler()
+    for name in ("first", "second"):
+        memory.handle(logging.LogRecord("x", logging.ERROR, __file__, 1, name, None, None))
+
+    print_all_errors(memory)
+
+    assert capsys.readouterr().out.splitlines()[-3:] == [
+        "All Error messages from above:", "first", "second"
+    ]
+
+
+def test_a_malformed_message_does_not_stop_the_program(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A message that can't be formatted is reported, as other handlers do; later ones are kept.
+
+    Fails if MemoryHandler lets the TypeError out of `logging.error()`, which
+    ends the program because of a typing error in a log message.
+    """
+    with unconfigured_logging() as root:
+        memory = MemoryHandler()
+        root.addHandler(memory)
+
+        logging.error("bad %s %s", "argument")
+        logging.error("good %s", "argument")
+
+    assert memory.logs == ["good argument"]
+    report = capsys.readouterr().err
+    assert "--- Logging error ---" in report
+    assert "Message: 'bad %s %s'" in report
+
+
+@pytest.mark.parametrize("problem", ["a file is in the way", "the working directory is gone"])
+def test_configure_logging_survives_a_folder_it_cannot_make(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    problem: str,
+) -> None:
+    """Without a log folder it says so, returns None, and still logs to the console.
+
+    Fails if the OSError reaches the program, or if INFO messages are lost for
+    the rest of the run because nothing set up the console.
+    """
+    logdir: Path | str
+    if problem == "a file is in the way":
+        (tmp_path / "file").write_text("")
+        logdir = tmp_path / "file" / "logs"
+    else:
+        (tmp_path / "gone").mkdir()
+        monkeypatch.chdir(tmp_path / "gone")
+        (tmp_path / "gone").rmdir()
+        logdir = ""  # the default, ./logs
+
+    with unconfigured_logging():
+        assert configure_logging("demo", rawlog=True, logdir=logdir) is None
+        logging.info("still here")
+
+    out, err = capsys.readouterr()
+    assert out.startswith("Failed to create log files: ")
+    assert err == "still here\n"
+
+
+def test_print_all_errors_accepts_the_none_of_a_failed_setup(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The last line of a script works whatever `configure_logging` returned.
+
+    Fails, with an AttributeError at the end of a long run, if None is not expected.
+    """
+    print_all_errors(None)
+
+    assert capsys.readouterr() == ("", "")
+
+
+@pytest.mark.parametrize("name", ["DEBUG", "debug", "Debug"])
+def test_a_level_name_may_be_in_any_case(tmp_path: Path, name: str) -> None:
+    """Both functions that take a level take its name as people type it."""
+    with unconfigured_logging() as root:
+        configure_logging("demo", log_level=name, logdir=tmp_path)
+        assert root.level == logging.DEBUG
+    with unconfigured_logging() as root:
+        fallback_logging_config(name)
+        assert root.level == logging.DEBUG
+
+
+def test_a_level_name_registered_in_lower_case_still_works(tmp_path: Path) -> None:
+    """A program's own level name is taken as it is before its case is changed.
+
+    Fails if every name is put in upper case, which would make this one unknown.
+    """
+    logging.addLevelName(7, "emmykit-test-level")
+    with unconfigured_logging() as root:
+        configure_logging("demo", log_level="emmykit-test-level", logdir=tmp_path)
+        assert root.level == 7
+
+
+def test_an_unknown_level_raises_before_anything_changes(tmp_path: Path) -> None:
+    """The mistake is reported with logging as it was and no log files made.
+
+    Fails if the level is looked at only after the old handlers are gone, which
+    leaves a program that catches the error with no logging at all.
+    """
+    with unconfigured_logging() as root:
+        existing = logging.NullHandler()
+        root.addHandler(existing)
+
+        with pytest.raises(ValueError, match="Unknown level: 'loud'"):
+            configure_logging("demo", log_level="loud", logdir=tmp_path / "logs")
+
+        assert root.handlers == [existing]
+        assert root.level == logging.WARNING
+    assert not (tmp_path / "logs").exists()
+
+
+def test_runs_that_start_in_the_same_second_keep_separate_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The second and third runs get a number; each pair of files is one run's own.
+
+    Fails if a run opens files that exist, which mixes the messages of two jobs.
+    """
+    monkeypatch.setattr(datetime, "datetime", _FrozenClock)
+    for run in ("one", "two", "three"):
+        with unconfigured_logging():
+            configure_logging("demo", rawlog=True, logdir=tmp_path)
+            logging.warning(run)
+
+    stem = ".demo-log-20260102-030405"
+    assert _log_files(tmp_path) == {
+        f"{stem}{number}{suffix}": f"{run}\n"
+        for number, run in [("", "one"), ("-1", "two"), ("-2", "three")]
+        for suffix in (".out", ".err")
+    }
+
+
+def test_a_file_name_that_is_not_text_still_reaches_the_log_files(tmp_path: Path) -> None:
+    """Python's stand-in for an undecodable byte is written as an escape.
+
+    Fails if the files are opened with strict errors: the whole message is then
+    missing from them.
+    """
+    with unconfigured_logging():
+        configure_logging("demo", rawlog=True, logdir=tmp_path)
+        logging.error("cannot read %s", "caf\udce9.nc")
+
+    assert list(_log_files(tmp_path).values()) == ["cannot read caf\\udce9.nc\n"] * 2
+
+
+def test_log_files_are_utf8_whatever_the_locale(tmp_path: Path) -> None:
+    """A degree sign is stored as its two UTF-8 bytes, also where the locale is ASCII.
+
+    Fails if the files use the locale's encoding, as on Windows or under `LC_ALL=C`.
+    """
+    result = run_python(
+        "import logging\n"
+        "from emmykit import configure_logging\n"
+        f"configure_logging('demo', rawlog=True, logdir={os.fspath(tmp_path)!r})\n"
+        "logging.warning('5 \\u00b0C')\n",
+        {"LC_ALL": "C", "PYTHONCOERCECLOCALE": "0", "PYTHONUTF8": "0"},
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert [path.read_bytes() for path in tmp_path.iterdir()] == [b"5 \xc2\xb0C\n"] * 2

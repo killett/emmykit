@@ -606,7 +606,7 @@
   },
   "print_all_errors": {
     "kind": "function",
-    "signature": "(memory_handler: 'MemoryHandler', rawlog: 'bool' = False) -> 'None'"
+    "signature": "(memory_handler: 'MemoryHandler | None', rawlog: 'bool' = False) -> 'None'"
   },
   "prompt_then_choose": {
     "kind": "function",

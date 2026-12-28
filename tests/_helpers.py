@@ -25,17 +25,20 @@ def all_palette_colors(pal: Palette) -> list[str]:
     return [*pal.series, pal.background, pal.foreground, pal.grid]
 
 
-def run_python(code: str) -> subprocess.CompletedProcess[str]:
+def run_python(
+    code: str, extra_env: dict[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
     """Run `code` in a fresh interpreter that imports this checkout of emmykit.
 
     Args:
         code: Python source passed to `python -c`.
+        extra_env: Environment variables to set for it, on top of this process's own.
 
     Returns:
         The completed process, with text stdout and stderr captured.
     """
     path = [str(SRC_DIR), *filter(None, [os.environ.get("PYTHONPATH")])]
-    env = {**os.environ, "PYTHONPATH": os.pathsep.join(path)}
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join(path), **(extra_env or {})}
     return subprocess.run(
         [sys.executable, "-c", code],
         capture_output=True,

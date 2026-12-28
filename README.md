@@ -811,21 +811,25 @@ configure_logging(basename: 'str', log_level: 'int | str' = 20, rawlog: 'bool' =
 ```text
 Configure logging to write to files and stdout/stderr, and return a MemoryHandler to capture ERROR logs for later (duplicate) printing.
 
+The files are named '.<basename>-log-<date>-<time>.out' and '.err', with '-1', '-2'...
+after the time if a run that started in the same second has taken the name.
+
 Args:
     basename : Base name for the log files.
-    log_level: Logging level (default: logging.INFO).
+    log_level: Logging level, as a number or a name in any case (default: logging.INFO).
     rawlog   : If True, use a simple log format without timestamps or levels.
     logdir   : Directory to store log files. Defaults to './logs'.
 
 Returns:
-    MemoryHandler instance capturing ERROR logs, or None if log files couldn't be created.
+    MemoryHandler instance capturing ERROR logs, or None if the log folder or files couldn't
+    be created. A message is then printed. Logging stays as it was, or goes to the console
+    only if it was not set up.
 
 Raises:
-    OSError: If the log folder cannot be created. (If a log file can't be opened, a
-             message is printed and None is returned instead.)
+    ValueError: If log_level is a name that no level has. Nothing is changed in that case.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/logging_utils.py#L64)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/logging_utils.py#L80)
 
 </details>
 
@@ -842,11 +846,11 @@ Configure the root logger with a basic configuration if no handlers are set.
 Run this at the start of functions which might be run without first configuring logging.
 
 Args:
-    log_level: The logging level to set. Defaults to logging.INFO.
+    log_level: The logging level to set, as a number or a name in any case. Defaults to logging.INFO.
     rawlog:    If True, use a simple log format without timestamps or levels.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/logging_utils.py#L47)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/logging_utils.py#L62)
 
 </details>
 
@@ -864,7 +868,7 @@ A logging handler that flushes the stream after emitting each log so the logs ar
 
 **Public methods:** `acquire`, `addFilter`, `close`, `createLock`, `emit`, `filter`, `flush`, `format`, `get_name`, `handle`, `handleError`, `release`, `removeFilter`, `setFormatter`, `setLevel`, `setStream`, `set_name`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/logging_utils.py#L25)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/logging_utils.py#L28)
 
 </details>
 
@@ -882,7 +886,7 @@ A logging filter that only allows logs up to a certain level to pass through, so
 
 **Public methods:** `filter`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/logging_utils.py#L35)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/logging_utils.py#L38)
 
 </details>
 
@@ -906,17 +910,17 @@ A logging handler that stores logs in memory so the errors can be printed at the
 
 <a id="print_all_errors"></a><a id="user-content-print_all_errors"></a>
 <details>
-<summary><code>print_all_errors</code> — Print all the captured error messages.</summary>
+<summary><code>print_all_errors</code> — Print all the captured error messages. Prints nothing for None, which configure_logging returns if it couldn't create i…</summary>
 
 ```python
-print_all_errors(memory_handler: 'MemoryHandler', rawlog: 'bool' = False) -> 'None'
+print_all_errors(memory_handler: 'MemoryHandler | None', rawlog: 'bool' = False) -> 'None'
 ```
 
 ```text
-Print all the captured error messages.
+Print all the captured error messages. Prints nothing for None, which configure_logging returns if it couldn't create its files.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/logging_utils.py#L153)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/logging_utils.py#L185)
 
 </details>
 
@@ -948,7 +952,7 @@ Raises:
           if sys._getframe or inspect fails.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/logging_utils.py#L163)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/logging_utils.py#L195)
 
 </details>
 
