@@ -6,6 +6,11 @@ All notable changes to `emmykit` are documented here. Format follows
 
 ## [Unreleased]
 
+### Changed
+
+- A second call of `configure_logging` logs a warning if it asks for another level
+  or log folder. It still changes nothing and returns the first call's handler.
+
 ### Fixed
 
 - A call that suppresses its own messages no longer silences the whole program.
@@ -29,6 +34,8 @@ All notable changes to `emmykit` are documented here. Format follows
   messages were missing from the files.
 - Messages with a level between WARNING and ERROR appear on stdout. They were only
   in the files.
+- The README called `MemoryHandler` a ring buffer. It keeps every error, without a
+  limit.
 
 ## [0.10.0] - 2026-12-27
 

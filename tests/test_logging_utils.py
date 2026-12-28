@@ -337,3 +337,56 @@ def test_log_files_are_utf8_whatever_the_locale(tmp_path: Path) -> None:
 
     assert result.returncode == 0, result.stderr
     assert [path.read_bytes() for path in tmp_path.iterdir()] == [b"5 \xc2\xb0C\n"] * 2
+
+
+# --- configure_logging called a second time -----------------------------------
+
+@pytest.mark.parametrize(
+    ("level", "folder", "warning"),
+    [
+        ("DEBUG", "", "log_level DEBUG (it stays INFO)"),
+        ("INFO", "other", "logdir '{tmp}/other'"),
+        ("DEBUG", "other", "log_level DEBUG (it stays INFO), logdir '{tmp}/other'"),
+    ],
+    ids=["level", "folder", "both"],
+)
+def test_a_second_call_says_which_settings_it_ignores(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], level: str, folder: str, warning: str
+) -> None:
+    """The first setup stays, and a request for another level or folder is not passed over silently.
+
+    Fails if the second call returns without a word, as when a notebook cell is
+    run again with `log_level="DEBUG"`, or if it changes the setup after all.
+    """
+    with unconfigured_logging() as root:
+        first = configure_logging("demo", rawlog=True, logdir=tmp_path / "logs")
+        handlers = root.handlers[:]
+        second = configure_logging("demo", log_level=level, rawlog=True,
+                                   logdir=tmp_path / folder if folder else "")
+
+        assert second is first
+        assert root.handlers == handlers
+        assert root.level == logging.INFO
+
+    assert capsys.readouterr().out == (
+        "configure_logging(): logging is already configured, so these settings are ignored: "
+        + warning.format(tmp=tmp_path) + "\n"
+    )
+    assert not (tmp_path / "other").exists()
+
+
+def test_a_second_call_that_asks_for_nothing_new_is_silent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The same level and folder, however the folder is written, or no folder: no warning.
+
+    Fails if every second call warns, or if a relative path or `..` makes the
+    folder in use look like another one.
+    """
+    monkeypatch.chdir(tmp_path)
+    with unconfigured_logging():
+        first = configure_logging("demo", rawlog=True, logdir=tmp_path / "logs")
+        for logdir in ("", tmp_path / "logs", "logs", "logs/../logs"):
+            assert configure_logging("other", rawlog=True, logdir=logdir) is first
+
+    assert capsys.readouterr() == ("", "")

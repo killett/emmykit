@@ -60,7 +60,18 @@ was merged on 2026-12-27 (pull request #4) and released as 0.10.0.
 - **Next action:** the owner decides whether stage 5 (optional extras) gets a
   plan, and which of its parts.
 
+**Logging fixes** — approved by the owner on 2026-12-27, done on the branch
+`fix/logging-robustness`; the changelog's Unreleased section lists them.
+
+- **Next action:** the owner decides how the branch is merged and released.
+
 ## Deferred items
+
+- **Logging, left as it is (Claude's recommendation, 2026-12-27; the owner
+  approved the fixes without these two):** `configure_logging` removes the root
+  handlers that the caller had set up, without closing them; and if `my_diff` or the tree view is the first emmykit call in a program
+  without logging set up, later messages have no time or level, because
+  `fallback_logging_config(rawlog=True)` sets the format for the whole program.
 
 - `pixi.lock` covers `linux-aarch64` only. The other three platforms need a
   `pixi install` on the macOS host.
@@ -326,6 +337,11 @@ Deferred by the limiter plan (stage 4) and its reviews:
 - A rate log that another program keeps locked costs a call 6 to 7 s, not 5.
 
 ## Cross-cutting decisions
+
+- **`log_level` is one control for everything (Claude's reading, 2026-12-27):**
+  it is the root logger's level, so with the default INFO no DEBUG message
+  reaches the `.out` file, though that file's handler accepts them. The text that
+  `my_critical_error` prints at a breakpoint relies on this.
 
 - **Approach (owner, 2026-12-23):** a small core with clear seams in which
   LiteLLM stays the default transport; a standard-library adapter is a

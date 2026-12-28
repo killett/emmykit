@@ -798,7 +798,7 @@ Raises:
 
 _Layer 1._  `from emmykit.logging_utils import …`
 
-Drop-in `configure_logging`, level-filtering handlers, an in-memory ring-buffer handler, and an introspection helper (`return_method_name`) used throughout the package for self-naming log messages.
+Drop-in `configure_logging`, level-filtering handlers, a handler that keeps every error in memory for `print_all_errors`, and an introspection helper (`return_method_name`) used throughout the package for self-naming log messages.
 
 <a id="configure_logging"></a><a id="user-content-configure_logging"></a>
 <details>
@@ -813,6 +813,10 @@ Configure logging to write to files and stdout/stderr, and return a MemoryHandle
 
 The files are named '.<basename>-log-<date>-<time>.out' and '.err', with '-1', '-2'...
 after the time if a run that started in the same second has taken the name.
+
+Only the first call in a program configures logging. A later one returns the same
+MemoryHandler, and logs a warning if it asks for another log_level or logdir. To change
+the level after the first call, use logging.getLogger().setLevel().
 
 Args:
     basename : Base name for the log files.
@@ -829,7 +833,7 @@ Raises:
     ValueError: If log_level is a name that no level has. Nothing is changed in that case.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/logging_utils.py#L80)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/logging_utils.py#L95)
 
 </details>
 
@@ -920,7 +924,7 @@ print_all_errors(memory_handler: 'MemoryHandler | None', rawlog: 'bool' = False)
 Print all the captured error messages. Prints nothing for None, which configure_logging returns if it couldn't create its files.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/logging_utils.py#L185)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/logging_utils.py#L205)
 
 </details>
 
@@ -952,7 +956,7 @@ Raises:
           if sys._getframe or inspect fails.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/logging_utils.py#L195)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/logging_utils.py#L215)
 
 </details>
 

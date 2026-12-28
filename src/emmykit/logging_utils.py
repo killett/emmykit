@@ -77,6 +77,21 @@ def fallback_logging_config(log_level: int | str = logging.INFO, rawlog: bool = 
         else:  # rawlog is True, so use a simple format without timestamps or levels.
             logging.basicConfig(level=log_level, format="%(message)s")
 
+def _warn_about_ignored_settings(log_level: int, logdir: str | os.PathLike[str]) -> None:
+    """Log a warning if a repeated configure_logging call asks for another level or folder than the ones in use."""
+    root_logger = logging.getLogger()
+    ignored: list[str] = []
+    if log_level != root_logger.level:
+        ignored.append(f"log_level {logging.getLevelName(log_level)} (it stays {logging.getLevelName(root_logger.level)})")
+    if logdir:
+        wanted = os.path.abspath(ensure_path(logdir))
+        in_use = {os.path.dirname(handler.baseFilename) for handler in root_logger.handlers
+                  if isinstance(handler, logging.FileHandler)}
+        if wanted not in in_use:
+            ignored.append(f"logdir '{wanted}'")
+    if ignored:
+        root_logger.warning("configure_logging(): logging is already configured, so these settings are ignored: %s", ", ".join(ignored))
+
 def configure_logging(basename: str, log_level: int | str = logging.INFO,
                       rawlog: bool = False, logdir: str | os.PathLike[str] = "") -> MemoryHandler | None:
     """
@@ -84,6 +99,10 @@ def configure_logging(basename: str, log_level: int | str = logging.INFO,
 
     The files are named '.<basename>-log-<date>-<time>.out' and '.err', with '-1', '-2'...
     after the time if a run that started in the same second has taken the name.
+
+    Only the first call in a program configures logging. A later one returns the same
+    MemoryHandler, and logs a warning if it asks for another log_level or logdir. To change
+    the level after the first call, use logging.getLogger().setLevel().
 
     Args:
         basename : Base name for the log files.
@@ -109,6 +128,7 @@ def configure_logging(basename: str, log_level: int | str = logging.INFO,
     if root_logger.hasHandlers():
         for handler in root_logger.handlers:
             if isinstance(handler, MemoryHandler):
+                _warn_about_ignored_settings(log_level, logdir)
                 return handler
 
     # Proceed with configuring logging if no MemoryHandler was found

@@ -101,7 +101,7 @@ MODULE_DESCRIPTIONS: dict[str, tuple[str, str]] = {
     "inflect_utils":    ("Grammar + pluralization helpers",
                          "Lazy wrapper over the `inflect` package with a stdlib-only fallback table for common nouns when the extra isn't installed."),
     "logging_utils":    ("Logging configuration and custom handlers",
-                         "Drop-in `configure_logging`, level-filtering handlers, an in-memory ring-buffer handler, and an introspection helper "
+                         "Drop-in `configure_logging`, level-filtering handlers, a handler that keeps every error in memory for `print_all_errors`, and an introspection helper "
                          "(`return_method_name`) used throughout the package for self-naming log messages."),
     "safe_paths":       ("Exception-swallowing filesystem queries",
                          "`safe_*` wrappers around `os.stat`/`Path.exists`/`is_file`/`is_dir` that return a value instead of raising on permission "
