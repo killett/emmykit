@@ -6,6 +6,14 @@ All notable changes to `emmykit` are documented here. Format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A call that suppresses its own messages no longer silences the whole program.
+  `my_fopen(suppress_errors=True)` and `my_popen(suppress_info=True)`, when they
+  were the first emmykit call in a program without logging set up, left the root
+  logger at CRITICAL or ERROR, so later messages were lost. `is_python_script`
+  and other functions that read files quietly did the same.
+
 ## [0.10.0] - 2026-12-27
 
 `LLMs` learns each model's rate limits from the provider's own replies and keeps

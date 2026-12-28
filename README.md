@@ -1343,7 +1343,7 @@ Returns:
      - cannot be read (for example, permission denied)
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/io_subprocess.py#L128)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/io_subprocess.py#L131)
 
 </details>
 
@@ -2840,10 +2840,10 @@ Raises:
 
 <a id="computer_name"></a><a id="user-content-computer_name"></a>
 <details>
-<summary><code>COMPUTER_NAME</code> — str = 'b8f4853ef8ca'</summary>
+<summary><code>COMPUTER_NAME</code> — str = '4d7c2c2f4d7e'</summary>
 
 ```python
-COMPUTER_NAME: str = 'b8f4853ef8ca'
+COMPUTER_NAME: str = '4d7c2c2f4d7e'
 ```
 
 [source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/hosts.py#L147)

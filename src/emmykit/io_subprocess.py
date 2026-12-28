@@ -53,13 +53,16 @@ def my_popen(command_list: list, suppress_info: bool = False,
     import threading
     import subprocess
     import shlex
-    fallback_logging_config(log_level=logging.INFO if not suppress_info else logging.ERROR)
+    # A fully suppressed call leaves logging unconfigured. The root logger's own
+    # methods are used because logging.info() and its kin would configure it.
+    logger = logging.getLogger()
+    if not (suppress_info and suppress_error): fallback_logging_config()
     command_list_str = [str(item) for item in command_list]
     the_statement = "Executing command: " + " ".join(shlex.quote(str(arg)) for arg in command_list_str)
     if not suppress_info:
-        logging.info(the_statement)
+        logger.info(the_statement)
     else:
-        if logging.getLogger().isEnabledFor(logging.DEBUG): logging.debug(the_statement)
+        if logger.isEnabledFor(logging.DEBUG): logger.debug(the_statement)
 
     try:
         process = subprocess.Popen(
@@ -84,9 +87,9 @@ def my_popen(command_list: list, suppress_info: bool = False,
                 stdout_lines.append(line)
                 log_line = line.strip()
                 if not suppress_info:
-                    logging.info(log_line)
+                    logger.info(log_line)
                 else:
-                    if logging.getLogger().isEnabledFor(logging.DEBUG): logging.debug(log_line)
+                    if logger.isEnabledFor(logging.DEBUG): logger.debug(log_line)
 
         def read_stderr() -> None:
             """Read stderr line by line and log it."""
@@ -96,11 +99,11 @@ def my_popen(command_list: list, suppress_info: bool = False,
                 stderr_lines.append(line)
                 log_line = line.strip()
                 if not suppress_error:
-                    logging.error(log_line)
+                    logger.error(log_line)
                 elif not suppress_info:
-                    logging.info(log_line)
+                    logger.info(log_line)
                 else:
-                    if logging.getLogger().isEnabledFor(logging.DEBUG): logging.debug(log_line)
+                    if logger.isEnabledFor(logging.DEBUG): logger.debug(log_line)
 
         # Start threads
         stdout_thread = threading.Thread(target=read_stdout)
@@ -120,9 +123,9 @@ def my_popen(command_list: list, suppress_info: bool = False,
 
     except Exception as e:  # I don't want any exception here to crash the script, so I catch it and return a MyPopenResult with an error message.
         if not suppress_error:
-            logging.error("An error occurred while executing the command '%s'", command_list_str, exc_info=True)
+            logger.error("An error occurred while executing the command '%s'", command_list_str, exc_info=True)
         else:
-            logging.info("An error occurred while executing the command '%s'", command_list_str, exc_info=True)
+            logger.info("An error occurred while executing the command '%s'", command_list_str, exc_info=True)
         return MyPopenResult(stdout="", stderr=str(e), returncode=-1)
 
 def my_fopen(file_path: str | os.PathLike[str],
@@ -152,62 +155,64 @@ def my_fopen(file_path: str | os.PathLike[str],
          - is a non-text file (video, audio, image, archive)
          - cannot be read (for example, permission denied)
     """
-    fallback_logging_config(log_level=logging.INFO if not suppress_errors else logging.CRITICAL,
-                            rawlog=rawlog)
+    # A suppressed call leaves logging unconfigured. The root logger's own
+    # methods are used because logging.info() and its kin would configure it.
+    logger = logging.getLogger()
+    if not suppress_errors: fallback_logging_config(rawlog=rawlog)
     file_path = ensure_path(file_path)
     if not safe_exists(file_path):
         if verbose:
             this_message = f"File does not exist: {os.fspath(file_path)}"
             if not rawlog:
-                if not suppress_errors: logging.error(this_message)
-                else:                   logging.info( this_message)
+                if not suppress_errors: logger.error(this_message)
+                else:                   logger.info( this_message)
         return None
     if not safe_is_file(file_path):
         if verbose:
             this_message = f"Path is a directory, not a file: {os.fspath(file_path)}"
             if not rawlog:
-                if not suppress_errors: logging.error(this_message)
-                else:                   logging.info( this_message)
+                if not suppress_errors: logger.error(this_message)
+                else:                   logger.info( this_message)
         return None
     if (file_path_size := safe_size(file_path)) is None:
         if verbose:
             this_message = f"Could not determine file size: {os.fspath(file_path)}"
             if not rawlog:
-                if not suppress_errors: logging.error(this_message)
-                else:                   logging.info( this_message)
+                if not suppress_errors: logger.error(this_message)
+                else:                   logger.info( this_message)
         return None
     if file_path_size == 0:
         if verbose:
             this_message = f"File is empty: {os.fspath(file_path)}"
             if not rawlog:
-                if not suppress_errors: logging.error(this_message)
-                else:                   logging.info( this_message)
+                if not suppress_errors: logger.error(this_message)
+                else:                   logger.info( this_message)
         return None
     # Does the file extension match any of these (non-text) extensions?
     casefolded_suffix = file_path.suffix.casefold()
     if casefolded_suffix in VIDEO_EXTENSIONS_SET:
         if verbose and not rawlog:
             this_message = f"Skipping video file {os.fspath(file_path)}"
-            if not suppress_errors: logging.error(this_message)
-            else:                   logging.info( this_message)
+            if not suppress_errors: logger.error(this_message)
+            else:                   logger.info( this_message)
         return None
     if casefolded_suffix in AUDIO_EXTENSIONS_SET:
         if verbose and not rawlog:
             this_message = f"Skipping audio file {os.fspath(file_path)}"
-            if not suppress_errors: logging.error(this_message)
-            else:                   logging.info( this_message)
+            if not suppress_errors: logger.error(this_message)
+            else:                   logger.info( this_message)
         return None
     if casefolded_suffix in IMAGE_EXTENSIONS_SET:
         if verbose and not rawlog:
             this_message = f"Skipping image file {os.fspath(file_path)}"
-            if not suppress_errors: logging.error(this_message)
-            else:                   logging.info( this_message)
+            if not suppress_errors: logger.error(this_message)
+            else:                   logger.info( this_message)
         return None
     if casefolded_suffix in ARCHIVE_EXTENSIONS_SET:
         if verbose and not rawlog:
             this_message = f"Skipping archive file {os.fspath(file_path)}"
-            if not suppress_errors: logging.error(this_message)
-            else:                   logging.info( this_message)
+            if not suppress_errors: logger.error(this_message)
+            else:                   logger.info( this_message)
         return None
     # UTF-16 decodes almost any even-length byte string, so try it only after a UTF-16 BOM.
     try:
@@ -224,24 +229,24 @@ def my_fopen(file_path: str | os.PathLike[str],
                     file_content = file.read()
                 else:
                     file_content = "".join(file.readline() for _ in range(numlines))
-            if logging.getLogger().isEnabledFor(logging.DEBUG): logging.debug("Successfully read %s with encoding %s", os.fspath(file_path), encoding)
+            if logger.isEnabledFor(logging.DEBUG): logger.debug("Successfully read %s with encoding %s", os.fspath(file_path), encoding)
             return file_content  # Exit the function if reading is successful
         except UnicodeDecodeError:
             if verbose and not rawlog:
                 this_message = f"Unicode decode error with encoding {encoding} reading file {os.fspath(file_path)}"
-                if not suppress_errors: logging.warning(this_message, exc_info=True)
-                else:                   logging.info(   this_message, exc_info=True)
+                if not suppress_errors: logger.warning(this_message, exc_info=True)
+                else:                   logger.info(   this_message, exc_info=True)
             continue
         except LookupError:
             if verbose and not rawlog:
                 this_message = f"Unknown codec {encoding} for file {os.fspath(file_path)}"
-                if not suppress_errors: logging.warning(this_message, exc_info=True)
-                else:                   logging.info(   this_message, exc_info=True)
+                if not suppress_errors: logger.warning(this_message, exc_info=True)
+                else:                   logger.info(   this_message, exc_info=True)
             continue
         except Exception:  # Catch any other exceptions that might occur, but don't crash.
             if verbose and not rawlog:
                 this_message = f"Error reading file {os.fspath(file_path)} with encoding {encoding}."
-                if not suppress_errors: logging.error(this_message, exc_info=True)
-                else:                   logging.info( this_message, exc_info=True)
+                if not suppress_errors: logger.error(this_message, exc_info=True)
+                else:                   logger.info( this_message, exc_info=True)
             return None
     return None
