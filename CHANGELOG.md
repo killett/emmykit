@@ -6,6 +6,16 @@ All notable changes to `emmykit` are documented here. Format follows
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-27
+
+Logging no longer ends or silences the program that uses it, no message is dropped
+from the log files, and the output of a Python command is logged while it runs.
+
+To upgrade: if your program catches the `OSError` that `configure_logging` raised
+when it couldn't create the log folder, check for `None` instead. A Python command
+run by `my_popen` no longer holds its output back; set `PYTHONUNBUFFERED` to an
+empty string if you want the old behaviour.
+
 ### Changed
 
 - A second call of `configure_logging` logs a warning if it asks for another level
