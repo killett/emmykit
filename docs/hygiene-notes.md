@@ -166,9 +166,6 @@ A docstring edit under `src/` also needs the README regenerated.
 
 Source:
 
-- **Redundant.** `LiteLLMTransport._pinned` calls `can_pin()` and then
-  `obstacles()`, and `can_pin` is `not obstacles(...)`. Change the call site
-  only: `can_pin` is public.
 - **Redundant.** `llm.scores_data.reduce_benchmarks` spells out what
   `_mappings` does; the other five sites call the helper.
 - **Dead.** Standard-library imports inside a function that repeat a
