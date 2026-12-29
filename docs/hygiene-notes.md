@@ -166,8 +166,6 @@ A docstring edit under `src/` also needs the README regenerated.
 
 Source:
 
-- **Redundant.** `_MOST = 2**63 - 1` in `llm.rate_log` repeats
-  `llm.rate_limits._MOST`; the module already imports from `rate_limits`.
 - **Redundant.** `LiteLLMTransport._pinned` calls `can_pin()` and then
   `obstacles()`, and `can_pin` is `not obstacles(...)`. Change the call site
   only: `can_pin` is public.
