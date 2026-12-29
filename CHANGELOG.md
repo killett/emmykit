@@ -6,6 +6,8 @@ All notable changes to `emmykit` are documented here. Format follows
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-28
+
 ### Added
 
 - `python -m emmykit` says which version is installed and which commands there

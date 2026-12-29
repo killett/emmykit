@@ -62,6 +62,10 @@ was merged on 2026-12-27 (pull request #4) and released as 0.10.0.
 **Logging fixes** — approved by the owner on 2026-12-27, merged the same day (pull
 request #5) and released as 0.11.0. The changelog lists them. Nothing is open.
 
+**Three deferred items** (the owner's "Do 6,11,12", 2026-12-28): `python -m emmykit`,
+a suggestion for a mistyped model name, and shared limits of Claude models. Merged
+the same day (pull request #6) and released as 0.12.0. Nothing is open.
+
 ## Deferred items
 
 - **Logging, left as it is (Claude's recommendation, 2026-12-27; the owner
