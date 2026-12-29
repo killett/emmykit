@@ -166,9 +166,6 @@ A docstring edit under `src/` also needs the README regenerated.
 
 Source:
 
-- **Redundant.** The vLLM address fallback (`VLLM_BASE_URL` unless the config
-  sets one) is written out in both `LLMs._warn_unknown_limits` and
-  `LLMs._configured_endpoints`.
 - **Redundant.** `_MOST = 2**63 - 1` in `llm.rate_log` repeats
   `llm.rate_limits._MOST`; the module already imports from `rate_limits`.
 - **Redundant.** `LiteLLMTransport._pinned` calls `can_pin()` and then

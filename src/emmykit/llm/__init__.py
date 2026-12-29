@@ -564,6 +564,10 @@ def _time_limit(setting: float | None, max_tokens: int, *, local: bool) -> float
         return setting
     return _LONGEST_ANSWER if local else min(60.0 + 0.1 * max_tokens, _LONGEST_ANSWER)
 
+def _vllm_address(config: LLMConfig) -> str | None:
+    """Return the address of the vLLM shorthand: LLMConfig.vllm_base_url, or $VLLM_BASE_URL if that is None."""
+    return os.environ.get("VLLM_BASE_URL") if config.vllm_base_url is None else config.vllm_base_url
+
 def _check_rate_limits(config: LLMConfig) -> None:
     """
     Refuse a config whose rate limits cannot be used.
@@ -1949,7 +1953,7 @@ class LLMs:
         """
         # Not self._endpoints: with allow_local_models=False it is empty, and the servers are declared all the same.
         servers = {endpoint.host_id for endpoint in cfg.local_endpoints}
-        if os.environ.get("VLLM_BASE_URL") if cfg.vllm_base_url is None else cfg.vllm_base_url:
+        if _vllm_address(cfg):
             servers.add("local:vllm")
         silent  = servers - {row.host for row in self._entries.values()}  # nobody can say which models these have
         known   = servers.union(self._entries)
@@ -2134,7 +2138,7 @@ class LLMs:
     def _configured_endpoints(self, cfg: LLMConfig) -> dict[str, LocalEndpoint]:
         """Return the config's local endpoints by host id; the vLLM shorthand yields to one named "vllm"."""
         configured = list(cfg.local_endpoints)
-        vllm_url   = os.environ.get("VLLM_BASE_URL") if cfg.vllm_base_url is None else cfg.vllm_base_url
+        vllm_url   = _vllm_address(cfg)
         if vllm_url and all(endpoint.name != "vllm" for endpoint in configured):
             configured.append(LocalEndpoint(name="vllm", base_url=vllm_url))
         endpoints: dict[str, LocalEndpoint] = {}
