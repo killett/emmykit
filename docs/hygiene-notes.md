@@ -166,8 +166,6 @@ A docstring edit under `src/` also needs the README regenerated.
 
 Source:
 
-- **Redundant.** `llm.scores_data.reduce_benchmarks` spells out what
-  `_mappings` does; the other five sites call the helper.
 - **Dead.** Standard-library imports inside a function that repeat a
   module-level import: `math` in `LLMs._rough_token_count`, `os` in
   `network._should_use_proc_cap`, `urllib.request` in
