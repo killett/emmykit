@@ -1,5 +1,5 @@
 {
- "etag": "\"095cdf2cd496d93050b1b044362e53f9\"",
+ "etag": "\"b7300f9f192d91f6ecd845d6e26e2942\"",
  "family_labs": {
   "affine": "affine",
   "aion": "aion-labs",
@@ -361,7 +361,7 @@
   "wizardlm": "microsoft",
   "xiaomi-ocr": "xiaomi"
  },
- "fetched_at": "2026-12-28T03:13:50.327798+00:00",
+ "fetched_at": "2026-12-29T04:34:10.245815+00:00",
  "format": 2,
  "hosts": {
   "anthropic": {
