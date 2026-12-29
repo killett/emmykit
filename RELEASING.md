@@ -76,7 +76,7 @@ entry is changed to match.
    `[Unreleased]` items to `## [X.Y.Z] - YYYY-MM-DD`, leaving an empty
    `## [Unreleased]` above them. Commit both as `chore(release): X.Y.Z`.
 4. Tag it with an annotated tag: `git tag -a vX.Y.Z -m "emmykit X.Y.Z"`.
-5. Optionally check the build first: `pixi run -q python -m build`, then
+5. Optionally check the build first: `uv build`, then
    `uvx twine check --strict dist/*`. A local tag is cheap to delete and redo.
 6. Push `main`, then the tag: `git push origin main vX.Y.Z`. **The tag push is
    the irreversible step.**

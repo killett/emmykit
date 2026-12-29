@@ -78,7 +78,6 @@ the same day (pull request #6) and released as 0.12.0. Nothing is open.
   `pixi install` on the macOS host.
 - The git pre-commit hook is not installed. Installing it from the container
   would write a container-only Python path into the bind-mounted repo.
-- `python -m build` (RELEASING.md step 5) is not in the pixi environment.
 - `pyproject.toml` has no ruff or mypy configuration. `pixi run lint` reports
   about 600 findings and `pixi run format` would rewrite 68 files. Neither
   has been applied.
