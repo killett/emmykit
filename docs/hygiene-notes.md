@@ -74,10 +74,77 @@ with the reason, so later passes don't argue about them again. Locations are
 - **`safe_paths`' suppressed-errno debug log, written four times.** A helper
   must keep `return_method_name()` pointing at the right frame, and `safe_paths`
   is a third covered by tests.
-- **`llm`'s `getattr(cfg, …, default)` calls, the `"multi_objective"` literal
-  and the `9e9` unknown-price placeholder.** The placeholder is an open bug
-  (it flips the cheapest-model choice), and the rest is best cleaned up with
-  `llm`'s other open bugs.
+- **`llm`'s `getattr(cfg, …, default)` calls and the `"multi_objective"`
+  literal.** Best cleaned up with `llm`'s other open bugs. (Corrected
+  2026-12-29: this note also listed a `9e9` unknown-price placeholder as an
+  open bug. The December rewrite removed it: an unknown price is now marked
+  `meta["price_unknown"]` in `LLMs._build_model_info` and handled in
+  `LLMs._pool_of`. One `getattr(cfg, …, default)` is left, in
+  `LLMs._probe_provider_available`. The `9E99` of `_DEFAULT_MODEL_PARAMETERS`
+  is another sentinel, which PROGRESS.md lists.)
 - **Private entries in `tools/_layout.json`.** Only public names are read now;
   the private ones served the deleted `tools/extract_symbols.py`. Deriving the
   whole map from the module ASTs would retire the file.
+
+## Pass of 2026-12-29 (whole repo, audit only)
+
+This pass changed no code; its findings went to the owner. It was the first to
+see the `llm` package of the December rewrite. Kept:
+
+### Kept because the copies model different things
+
+- **Two duration parsers, each with its own `_SECONDS` table.**
+  `llm.rate_limits._duration` reads a reset header such as `100ms` or `7m12s`;
+  `llm.litellm_transport._named_delay` reads a delay out of the words of a
+  refusal. Different grammars.
+- **Two mappings from an HTTP status to a kind of error**:
+  `llm.litellm_transport.classify` and `llm.local_transport._refusal`. They
+  differ on purpose: a 403 is a model that is not available from a provider and
+  an account refusal from a local server, and each has a test
+  (`tests/test_llm_litellm_transport.py`, `tests/test_llm_local_transport.py`).
+- **`llm.transport.whole_number` and `llm.rate_log._count`**: the second adds
+  the bound of what SQLite holds.
+- **`_message` in both `llm.litellm_transport` and `llm.local_transport`**:
+  different inputs.
+
+### Kept because a test or the public surface pins them
+
+- **`llm.transport._delta_text`**, which reads a streamed fragment although
+  neither transport asks for a stream (`llm.local_transport` sends
+  `"stream": False`). It is one of the shapes the public `reply_text` accepts,
+  and `tests/test_llm_transport.py` has cases for it.
+- **The debug line "refresh skipped: it failed less than an hour ago" in
+  `llm.refresh._refresh_if_due`**, which says `REFRESH_RETRY_AFTER` in words.
+  It is log text, so changing it is not behavior-preserving.
+- **`SPEED_PROMPT` written out again in `tests/test_llm_live_check.py`**: it
+  pins the prompt that `scripts/llm_live_check.py` sends, like the tag literals
+  of `tests/test_json_registry.py`.
+
+### Left for now: not clearly an improvement
+
+- **`llm.__main__._stale` repeating the test of `llm.refresh._age`** (no time,
+  or a time without a zone, is unknown). Three lines; the limit is shared
+  (`STALE_WARNING_AGE`) and the two report differently.
+- **`LLMs._build_model_info` and `LLMs._hydrated` reading the public
+  `model_info` back**, and the names `_old_shape` / `_old_shapes`. Consistent
+  as long as that view is built one-to-one from the catalogue rows.
+- **The same decisions tested at two levels**: through `LLMs.apply_config` in
+  `tests/test_llm.py` and through `load_rows` in `tests/test_llm_loading.py`.
+  `load_rows` also serves the command line, and the `LLMs` tests check the
+  warnings and `model_info` too.
+- **`NOW`, `OLD`, `LOGGER` and `_warnings` written out in both
+  `tests/test_llm_refresh.py` and `tests/test_llm_scores_refresh.py`.** The
+  two files test the two halves of `llm/refresh.py`, whose split PROGRESS.md
+  defers; the copies would then part.
+- **Test constants that arrived after the tests that could use them**: `MINI`,
+  `LUNA`, `SOL`, `LOCAL`, `PAID` and `ELSEWHERE` in `tests/test_llm.py`, `D`
+  and `BOX` in `tests/test_llm_failover.py`. Older tests still spell the
+  values out; replacing them all is churn.
+- **The second assertion of
+  `tests/test_hosts.test_computer_name_constant_matches_a_fresh_lookup`**,
+  which repeats the expression that defines `hosts.IS_NASA_COMPUTER`.
+- **The `if logger.isEnabledFor(logging.DEBUG): logger.debug(...)` guards in
+  `io_subprocess.my_popen` and `my_fopen`.** Since 0.11.0 these call a
+  `Logger` object, which installs no handler, so the reason given above for
+  guarding `logging.debug()` does not apply to them. They are harmless and
+  match the rest of the file.
