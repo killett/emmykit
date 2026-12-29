@@ -125,15 +125,11 @@ def is_process_running(process_name: str) -> bool:
     """Check if a process with the given name is running."""
     import subprocess
     fallback_logging_config()
-    try:
-        the_command = ["pgrep", "-f", process_name]
-        results = subprocess.run(the_command, capture_output=True, text=True)
-        if results.returncode != 0:
-            return False
-        return True
-    except subprocess.CalledProcessError as e:
-        logging.error(f"Error occurred: {e}")
+    the_command = ["pgrep", "-f", process_name]
+    results = subprocess.run(the_command, capture_output=True, text=True)
+    if results.returncode != 0:
         return False
+    return True
 
 def start_only_one_instance(process_name: str) -> None:
     """Start a process, but only if it's not already running."""

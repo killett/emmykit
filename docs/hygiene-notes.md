@@ -166,9 +166,6 @@ A docstring edit under `src/` also needs the README regenerated.
 
 Source:
 
-- **Dead.** `except subprocess.CalledProcessError` in
-  `system.is_process_running`: `subprocess.run` is called without
-  `check=True`, so it cannot fire.
 - **Dead.** The "is not a file" check in `text.fix_mojibake`, right after
   `ensure_file()` has raised for the same condition.
 - **Structural.** `lint._gather_flake8_issues` is a one-hop wrapper around

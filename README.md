@@ -3697,7 +3697,7 @@ Raises:
     None.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/system.py#L179)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/system.py#L175)
 
 </details>
 
@@ -3762,7 +3762,7 @@ Open the file manager with the specified directories.
 Note: Most file managers don't support multiple tabs via command line, so open separate windows.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/system.py#L151)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/system.py#L147)
 
 </details>
 
@@ -3796,7 +3796,7 @@ start_only_one_instance(process_name: 'str') -> 'None'
 Start a process, but only if it's not already running.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/system.py#L138)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/system.py#L134)
 
 </details>
 
