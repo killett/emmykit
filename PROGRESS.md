@@ -66,6 +66,11 @@ request #5) and released as 0.11.0. The changelog lists them. Nothing is open.
 a suggestion for a mistyped model name, and shared limits of Claude models. Merged
 the same day (pull request #6) and released as 0.12.0. Nothing is open.
 
+**Hygiene audit** — whole repo, 2026-12-29, audit only: no code was changed.
+What it kept and what it left open (safe fixes, questions for the owner,
+possible bugs) is in `docs/hygiene-notes.md`, under "Pass of 2026-12-29".
+Nothing there has been fixed or decided yet.
+
 ## Deferred items
 
 - **Logging, left as it is (Claude's recommendation, 2026-12-27; the owner
