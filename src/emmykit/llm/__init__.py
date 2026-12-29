@@ -123,7 +123,11 @@ counts with its prompt only.
 
 A limit that was learned from a model's responses, refusals included, counts
 that model's requests only, and all your programs that share the rate log
-(rate_db_path) use it. The assumed limits are for the models of a remote host
+(rate_db_path) use it. Some Claude models share one limit, as Claude Opus 5.6
+and 5.5 do, and the responses do not say which. So a Claude model's limit also
+counts the requests of the other models of its family, such as Claude Opus,
+except those that have learned other limits. That can be more than the ones that
+share it. The assumed limits are for the models of a remote host
 for which nothing is learned yet, all together. The settings rate_throttle and
 rate_limits are described below.
 
@@ -298,6 +302,7 @@ win over model_scores. The show command does not show those skills.
 """
 from __future__ import annotations
 
+import difflib
 import logging
 import math
 import os
@@ -332,7 +337,7 @@ from emmykit.llm.policy import (
     policy_file,
     unknown_override_hosts,
 )
-from emmykit.llm.rate_limits import AppliedLimits, RateLimits, fill, read_limits
+from emmykit.llm.rate_limits import AppliedLimits, RateLimits, fill, read_limits, sharing
 from emmykit.llm.refresh import SCORES_MAX_AGE, default_cache_dir, load_catalogue, load_scores
 from emmykit.llm.scores import RowScores, ScoreRule, ScoreRuleError, load_rule
 from emmykit.llm.scores_data import MIN_METRIC_MODELS, Benchmarks, EpochIndex, ScoresData
@@ -434,6 +439,12 @@ _DEFAULT_MODEL_TPM_OUT:      int =  8_000  # default output tokens-per-minute fo
 _LONGEST_ANSWER:           float =  600.0  # seconds to wait for an answer, unless the config says otherwise
 
 _ANNOUNCED_WAIT:           float =    5.0  # seconds; a longer wait for the throttle is logged before it starts
+
+# How like a known name, from 0 to 1, a name must be to be taken for a mistyped one. Common mistakes in the names of the
+# catalogue of December 2026 scored 0.70 and more, and the names of other models 0.56 and less.
+_LIKE_A_MODEL:             float =    0.65
+
+_LIKE_A_HOST:              float =    0.8  # "mistralai" is 0.88 like "mistral"; "openai_like", another provider, 0.71 like "openai"
 
 # How a wait for the throttle names the source of the limits.
 _LIMITS_ARE = {"config": "set in LLMConfig.rate_limits", "learned": "learned", "assumed": "assumed"}
@@ -569,7 +580,7 @@ def _check_rate_limits(config: LLMConfig) -> None:
             raise TypeError(f"LLMConfig.rate_limits[{name!r}] must be a RateLimits, not a {type(limits).__name__}")
 
 def _limits_in_force(name: str, row: CatalogueEntry | None, host: str | None, overrides: Mapping[str, RateLimits],
-                     learned: RateLimits | None) -> AppliedLimits:
+                     learned: Mapping[str, RateLimits], family: Collection[str]) -> AppliedLimits:
     """
     Return the rate limits that hold for a model.
 
@@ -578,7 +589,8 @@ def _limits_in_force(name: str, row: CatalogueEntry | None, host: str | None, ov
         row:       Its catalogue row, if it has one.
         host:      The id of its host, if that is known.
         overrides: LLMConfig.rate_limits.
-        learned:   What the model's responses have stated, if anything.
+        learned:   What the responses of each model have stated, by canonical name.
+        family:    The canonical names of the models of its family at that host.
     """
     if name in overrides:
         return AppliedLimits(overrides[name], "config", "model")
@@ -587,8 +599,9 @@ def _limits_in_force(name: str, row: CatalogueEntry | None, host: str | None, ov
     if row is None or row.is_local:
         return AppliedLimits(RateLimits(), "none", "model")
     assumed = RateLimits(rpm=_DEFAULT_MODEL_RPM, tpm_in=_DEFAULT_MODEL_TPM_IN, tpm_out=_DEFAULT_MODEL_TPM_OUT)
-    if learned is not None:
-        return AppliedLimits(fill(learned, assumed), "learned", "model")
+    if name in learned:
+        others = sharing(row.host, name, family, learned)
+        return AppliedLimits(fill(learned[name], assumed), "learned", "family" if others else "model", others)
     return AppliedLimits(assumed, "assumed", "provider")
 
 def _rate_limit(applied: AppliedLimits) -> dict[str, Any]:
@@ -757,6 +770,7 @@ class LLMs:
             logging.warning("The local server %s at %s does not answer, or lists no model. It is looked for again when no "
                             "other model answers a call", endpoint.name, _without_secrets(endpoint.base_url))
         self._warn_unknown_limits(cfg)
+        self._warn_unknown_models(config)
 
         # Build pool and context with the resolved cfg
         eff, ctx, reasons_map = self._selection_pool(cfg)
@@ -1207,7 +1221,8 @@ class LLMs:
             model:          A canonical name ("openai/gpt-5-mini"), or a bare id that one active host
                             offers. A deprecated model is used with a warning; with only_cleared_models,
                             only if the config names it. Any other name is sent as given, with a
-                            warning. None means the selected model.
+                            warning, which suggests a loaded model if one has a similar name. None means
+                            the selected model.
             temperature:    Sampling temperature; None means LLMConfig.default_temperature. Left out, with
                             one warning per model, if the catalogue says that the model does not accept one.
                             LiteLLM may also drop it, silently, for a model that it knows does not.
@@ -1317,7 +1332,8 @@ class LLMs:
         # over a model that is cooling down, and what the caller is told must not depend on that.
         self._assert_sendable(requested)
         if self._row_of(requested) is None and self._silent_server_of(requested) is None:
-            logging.warning("Model %s is not in the catalogue as loaded; sending it as given", requested)
+            logging.warning("Model %s is not in the catalogue as loaded; sending it as given%s", requested,
+                            self._did_you_mean(requested))
         elif requested not in self._entries and requested not in self._deprecated_warned:
             logging.warning("Model %s is deprecated, and may stop working; it is used because it was named", requested)
             self._deprecated_warned.add(requested)
@@ -1687,6 +1703,51 @@ class LLMs:
         row = self._catalogue.entries.get(name)
         return row if row is not None and row.host in self._hosts and row.is_deprecated and row.is_chat else None
 
+    def _is_known(self, name: str) -> bool:
+        """Say whether a canonical name, or a bare model id, is that of a model in the catalogue, loaded or not."""
+        rows = {**(self._catalogue.entries if self._catalogue is not None else {}), **self._entries}
+        return name in rows or any(row.model_id == name for row in rows.values())
+
+    def _did_you_mean(self, name: str) -> str:
+        """
+        Suggest the loaded model that a mistyped name most likely means.
+
+        A name that starts with something other than a host, as "azure/gpt-5-mini" does, may be a route that only
+        LiteLLM knows, so nothing is suggested for it.
+
+        Args:
+            name: A canonical name, or a bare model id.
+
+        Returns:
+            The end of a sentence, such as ". Did you mean openai/gpt-5-mini?"; "" if the name is that of a known
+            model, or like none that is loaded.
+        """
+        if self._is_known(name):
+            return ""
+        prefix, slash, wanted = name.casefold().partition("/")
+        hosts = {row.host for row in self._entries.values()}
+        if slash:
+            hosts = set(difflib.get_close_matches(prefix, sorted(hosts), n=1, cutoff=_LIKE_A_HOST))
+        else:
+            wanted = prefix
+        names = {row.model_id.casefold(): key for key, row in sorted(self._entries.items()) if row.host in hosts}
+        alike = difflib.get_close_matches(wanted, names, n=1, cutoff=_LIKE_A_MODEL)
+        return f". Did you mean {names[alike[0]]}?" if alike else ""
+
+    def _warn_unknown_models(self, cfg: LLMConfig) -> None:
+        """
+        Warn that candidate_models or model_filter names a model that is not known, as after a typing mistake.
+
+        Args:
+            cfg: The config as the caller gave it, once its models are loaded.
+        """
+        for setting, names in (("candidate_models", cfg.candidate_models), ("model_filter", sorted(_as_names(cfg.model_filter)))):
+            for name in dict.fromkeys(names):
+                if self._is_known(name) or self._silent_server_of(name) is not None:
+                    continue
+                logging.warning("LLMConfig.%s names %s, which is not in the catalogue, so it is left out%s", setting, name,
+                                self._did_you_mean(name))
+
     def _provider_of(self, name: str) -> str:
         """Return the display name of a model's host, under which its requests are logged; "Unknown" if it is not known."""
         row = self._row_of(name)
@@ -1744,8 +1805,8 @@ class LLMs:
                                   f"when the config was applied, because {obstacle} was set, and only_cleared_models "
                                   "is set; nothing was sent to it. Once that is changed, apply the config again")
         if verdict is None:
-            raise NotClearedError(f"Model {name!r} is not among the loaded, cleared models, "
-                                  "and only_cleared_models is set; nothing was sent to it")
+            raise NotClearedError(f"Model {name!r} is not among the loaded, cleared models, and only_cleared_models "
+                                  f"is set; nothing was sent to it{self._did_you_mean(name)}")
         if not verdict.cleared:
             raise NotClearedError(f"Model {name!r} is not cleared ({verdict.reason}), "
                                   "and only_cleared_models is set; nothing was sent to it")
@@ -2352,6 +2413,11 @@ class LLMs:
             cfg:  The config. If it turns the throttle off, the rate log is not read for what was learned.
         """
         learned = rate_log.RateLog(cfg.rate_db_path).learned() if cfg.rate_throttle else {}
+        # Of the whole catalogue, as another program on the same rate log can have loaded other models.
+        families: dict[tuple[str, str], list[str]] = {}
+        for known in (self._catalogue.entries if self._catalogue is not None else {}).values():
+            if known.family is not None:
+                families.setdefault((known.host, known.family), []).append(known.name)
         limits = {}
         for name, row in rows.items():
             if row is not None:
@@ -2359,7 +2425,8 @@ class LLMs:
             else:
                 host    = self._host_with_an_entry(name, cfg.rate_limits)
                 host_id = None if host is None else host.id
-            limits[name] = _limits_in_force(name, row, host_id, cfg.rate_limits, learned.get(name))
+            family = [] if row is None or row.family is None else families.get((row.host, row.family), [])
+            limits[name] = _limits_in_force(name, row, host_id, cfg.rate_limits, learned, family)
         return limits
 
     def _limits_for(self, name: str) -> AppliedLimits:
@@ -2396,7 +2463,8 @@ class LLMs:
             grant   = log.reserve(provider, model, applied, tokens_in, tokens_out)
             if grant.wait <= 0.0:
                 return waited, grant.row
-            whose = provider if applied.scope == "provider" else model
+            whose = {"provider": provider, "family": f"{model} and the models that may share them",
+                     "model": model}[applied.scope]
             why   = f"to keep to the rate limits {_LIMITS_ARE[applied.source]} for {whose}"
             if waited + grant.wait > may_wait:
                 raise NotReadyError(why, grant.wait)

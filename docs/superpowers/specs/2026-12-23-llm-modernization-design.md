@@ -373,7 +373,8 @@ strategies, `multi_objective`, and `register_strategy`.
 > one, if that is shorter than `max_tokens`; the delay that a refusal names is
 > not shared between programs; speed includes the time to the first token; and
 > with `rate_throttle=False` nothing is learned. Where the two differ, the plan
-> holds.
+> holds. Since 2026-12-28 a Claude model's learned limit also counts other models
+> of its family; see `PROGRESS.md`, "Cross-cutting decisions".
 
 The SQLite sliding-window throttle carries over: same default file,
 headroom, oversized-request handling, and fail-open on store errors. The

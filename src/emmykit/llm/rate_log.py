@@ -412,9 +412,10 @@ class RateLog:
             # Rows from after now are left over from before the clock was set back.
             where = "provider=? AND model='*' AND ts BETWEEN ? AND ?"
             params: tuple[object, ...] = (provider, now - _WINDOW, now)
-            if applied.scope == "model":
-                where += " AND name=?"
-                params += (model,)
+            if applied.scope != "provider":
+                names = (model, *sorted(applied.sharing))
+                where += f" AND name IN ({','.join('?' * len(names))})"
+                params += names
             if applied.source == "assumed":
                 # Other models with limits of their own do not use up the assumed ones.
                 # The asking model counts: its requests may have waited since before

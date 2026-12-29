@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, fields, replace
 from typing import Literal
 
@@ -51,12 +51,15 @@ class AppliedLimits:
     Attributes:
         limits: The figures.
         source: Where they come from; "none" means nothing is limited or logged.
-        scope: Whose requests count: those of all the provider's models, or the model's own.
+        scope: Whose requests count: those of all the provider's models, those of the
+            model and of others of its family, or the model's own.
+        sharing: With the scope "family", the canonical names of those others.
     """
 
     limits: RateLimits
     source: Literal["config", "learned", "assumed", "none"]
-    scope: Literal["provider", "model"]
+    scope: Literal["provider", "family", "model"]
+    sharing: frozenset[str] = frozenset()
 
 
 def _whole(text: str | None) -> int | None:
@@ -162,6 +165,40 @@ def read_limits(host_id: str, headers: Mapping[str, str]) -> RateLimits | None:
         return None
     limits = parser(headers)
     return None if limits == RateLimits() else limits
+
+
+# Anthropic: "Models in the same row share those limits", as Claude Opus 5.6 and 5.5 do.
+# https://platform.claude.com/docs/en/api/rate-limits, read on 2026-12-28. OpenAI and
+# Mistral state the limits of each model.
+_SHARED_WITHIN_A_FAMILY = frozenset({"anthropic"})
+
+
+def sharing(
+    host_id: str,
+    name: str,
+    family: Collection[str],
+    learned: Mapping[str, RateLimits],
+) -> frozenset[str]:
+    """Return the models that may use up the same limits as a model that has learned its own.
+
+    Responses do not say which models share limits. But those that do have equal
+    ones, so a model that has learned others does not. What is left can be too much,
+    never too little: Claude Opus 5 and 4.8 have equal limits, and do not share them.
+
+    Args:
+        host_id: The model's host.
+        name: The model's canonical name.
+        family: The canonical names of the models of its family at that host.
+        learned: What is learned, by canonical name.
+
+    Returns:
+        The canonical names, without the model's own; none for a host whose models
+        have limits of their own.
+    """
+    if host_id not in _SHARED_WITHIN_A_FAMILY:
+        return frozenset()
+    own = learned[name]
+    return frozenset(other for other in family if learned.get(other, own) == own) - {name}
 
 
 def fill(learned: RateLimits, assumed: RateLimits) -> RateLimits:

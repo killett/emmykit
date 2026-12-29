@@ -2688,3 +2688,244 @@ def test_an_error_that_skips_the_base_class_still_fails_over(tmp_path: Path) -> 
     done = models.complete(PROMPT)
     assert (done.text, done.attempts[0].model) == ("Yes.", MINI)
     assert done.model != MINI
+
+
+# --- a name that is not in the catalogue --------------------------------------
+
+
+@pytest.mark.parametrize(
+    "typed", ["openai/gpt-6-lunna", "gpt6-luna", "OpenAI/GPT-6-Luna", "opnai/gpt-6-luna"]
+)
+def test_a_mistyped_model_is_sent_with_a_hint_of_the_right_name(
+    caplog: pytest.LogCaptureFixture, typed: str
+) -> None:
+    """The warning names the loaded model that is most like it.
+
+    Fails if there is no hint, so that the reason for an answer by another model
+    has to be guessed, or if a bare id, other capitals or a mistake in the host
+    keep the name from being found.
+    """
+    applied(ScriptedTransport()).complete(PROMPT, model=typed)
+
+    assert (
+        f"Model {typed} is not in the catalogue as loaded; sending it as given. "
+        f"Did you mean {LUNA}?"
+    ) in caplog.messages
+
+
+@pytest.mark.parametrize(
+    "name", ["openai/brand-new", "azure/gpt-6-luna", "openrouter/openai/gpt-6-luna"]
+)
+def test_a_name_that_may_be_right_gets_no_hint(caplog: pytest.LogCaptureFixture, name: str) -> None:
+    """A model that LiteLLM knows and emmykit does not is not taken for a mistake.
+
+    Fails if the nearest name is given however far away it is, or if a model that
+    is reached through another provider is taken for the one of OpenAI's own.
+    """
+    applied(ScriptedTransport()).complete(PROMPT, model=name)
+
+    assert (
+        f"Model {name} is not in the catalogue as loaded; sending it as given"
+    ) in caplog.messages
+
+
+def test_strict_mode_refuses_a_mistyped_model_with_a_hint() -> None:
+    """The error names the right model, and nothing is sent.
+
+    Fails if the user is only told that the name is not cleared, which reads as a
+    decision of the policy.
+    """
+    fake = ScriptedTransport()
+    models = applied(fake, only_cleared_models=True)
+
+    with pytest.raises(NotClearedError, match=f"Did you mean {LUNA}\\?$"):
+        models.complete(PROMPT, model="openai/gpt-6-lunna")
+
+    assert fake.requests == []
+
+
+def test_strict_mode_gives_no_hint_for_a_model_that_is_known() -> None:
+    """A model that the policy does not clear is refused for that, not as a slip of the keyboard.
+
+    Fails if every refusal ends with a hint, here of a model with a similar name.
+    """
+    whole = sample_catalogue()
+    known = replace(whole.entries[LUNA], lab="zhipuai", model_id="gpt-6-lunar")
+    models = applied(
+        ScriptedTransport(), catalogue=whole.extended([], [known]), only_cleared_models=True
+    )
+
+    with pytest.raises(NotClearedError) as refused:
+        models.complete(PROMPT, model="openai/gpt-6-lunar")
+
+    assert "is not among the loaded, cleared models" in str(refused.value)
+    assert "Did you mean" not in str(refused.value)
+
+
+def test_a_mistyped_model_filter_is_reported(caplog: pytest.LogCaptureFixture) -> None:
+    """The error that no candidate is left comes after a warning that says why.
+
+    Fails if only the error is given, which counts the candidates and does not
+    name the filter.
+    """
+    with pytest.raises(RuntimeError, match="No candidates available"):
+        applied(ScriptedTransport(), model_filter="openai/gpt-6-lunna")
+
+    assert [line for line in caplog.messages if "model_filter" in line] == [
+        "LLMConfig.model_filter names openai/gpt-6-lunna, which is not in the catalogue, "
+        f"so it is left out. Did you mean {LUNA}?"
+    ]
+
+
+def test_a_known_candidate_without_a_key_is_not_reported_as_unknown(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A model of a host that is not in use is in the catalogue, so nothing is wrong with its name.
+
+    Fails if every candidate that is not loaded gets the warning.
+    """
+    applied(ScriptedTransport(), candidate_models=["anthropic/claude-sonnet-5-6", SOL])
+
+    assert [line for line in caplog.messages if "candidate_models" in line] == []
+
+
+def test_a_mistyped_candidate_is_reported(caplog: pytest.LogCaptureFixture) -> None:
+    """A name in candidate_models that nothing is known of is left out with a warning.
+
+    Fails if it is left out silently, so that the choice is made among fewer
+    models than the program asked for. The name that is right gets no warning.
+    """
+    models = applied(ScriptedTransport(), candidate_models=["openai/gpt-6-lunna", SOL])
+
+    assert models.selected is not None and models.selected.name == SOL
+    assert [line for line in caplog.messages if "candidate_models" in line] == [
+        "LLMConfig.candidate_models names openai/gpt-6-lunna, which is not in the catalogue, "
+        f"so it is left out. Did you mean {LUNA}?"
+    ]
+
+
+# --- models that share a limit --------------------------------------------------
+
+SONNET_55 = "anthropic/claude-sonnet-5-5"
+
+
+def _anthropic_limits(requests: int) -> dict[str, str]:
+    """Return the headers of a Claude model.
+
+    Args:
+        requests: Its limit of requests a minute. Those on tokens are out of reach.
+    """
+    return {
+        "anthropic-ratelimit-requests-limit": str(requests),
+        "anthropic-ratelimit-input-tokens-limit": "2000000",
+        "anthropic-ratelimit-output-tokens-limit": "400000",
+    }
+
+
+def _after_one_request_each(
+    log: Path, first: str, other: str, headers: Sequence[dict[str, str]], **facts: Any
+) -> LLMs:
+    """Send one request to each of two models, so that both have learned their limits.
+
+    Args:
+        log: The rate log.
+        first: The model that is asked first. It is in the sample.
+        other: The model that is asked next: a copy of the first.
+        headers: Those of the two replies.
+        **facts: What the copy has of its own.
+
+    Returns:
+        What sent them. It keeps to the whole of a limit, without headroom.
+    """
+    whole = sample_catalogue()
+    copy = replace(whole.entries[first], model_id=other.partition("/")[2], **facts)
+    models = applied(
+        ScriptedTransport(*(Reply("x", headers=one) for one in headers)),
+        catalogue=whole.extended([], [copy]),
+        hosts=("openai", "anthropic"),
+        rate_throttle=True,
+        rate_headroom=1.0,
+        rate_db_path=log,
+    )
+    models.complete(PROMPT, model=first, max_tokens=10)
+    models.complete(PROMPT, model=other, max_tokens=10)
+    return models
+
+
+def test_claude_models_that_share_a_limit_are_counted_together(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Two requests a minute are used up by one to each of two models that share them.
+
+    Anthropic: Claude Sonnet 5.6 and Claude Sonnet 5.5 "share those limits". Fails
+    if a model's own requests are counted alone: the third request then goes out at
+    once, and is refused.
+    """
+    clock = Clock(monkeypatch)
+    limits = _anthropic_limits(2)
+    models = _after_one_request_each(tmp_path / "rate.db", SONNET, SONNET_55, [limits, limits])
+    assert clock.slept == []
+
+    models.complete(PROMPT, model=SONNET, max_tokens=10)
+
+    assert clock.slept == [pytest.approx(60.0)]
+    [announced] = [text for text in caplog.messages if text.startswith("Waiting")]
+    assert f"learned for {SONNET} and the models that may share them" in announced
+    assert _shown(models, SONNET)["scope"] == "family"
+
+
+@pytest.mark.parametrize(
+    ("first", "other", "headers", "facts"),
+    [
+        (SONNET, SONNET_55, [_anthropic_limits(2), _anthropic_limits(3)], {}),
+        (SONNET, "anthropic/claude-x", [_anthropic_limits(2)] * 2, {"family": "claude-x"}),
+        (SONNET, "anthropic/claude-x", [_anthropic_limits(2)] * 2, {"family": None}),
+        (MINI, "openai/gpt-5-mini-b", [{"x-ratelimit-limit-requests": "2"}] * 2, {}),
+    ],
+    ids=["other limits", "another family", "no family", "a host with limits for each model"],
+)
+def test_models_that_cannot_share_a_limit_are_counted_apart(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    first: str,
+    other: str,
+    headers: Sequence[dict[str, str]],
+    facts: dict[str, Any],
+) -> None:
+    """A model waits for its own requests only.
+
+    Fails if all models of a host or of a family are lumped together, as Claude Opus
+    5 and 5.6 are not: a busy model with high limits would then hold up another.
+    """
+    clock = Clock(monkeypatch)
+    models = _after_one_request_each(tmp_path / "rate.db", first, other, headers, **facts)
+
+    models.complete(PROMPT, model=first, max_tokens=10)
+
+    assert clock.slept == []
+    assert _shown(models, first)["scope"] == "model"
+
+
+def test_your_own_limit_for_a_model_counts_that_model_alone(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """An entry of rate_limits is for the model that it names.
+
+    Fails if the other models of the family use it up.
+    """
+    clock = Clock(monkeypatch)
+    log = tmp_path / "rate.db"
+    limits = _anthropic_limits(2)
+    _after_one_request_each(log, SONNET, SONNET_55, [limits, limits])
+    models = applied(
+        ScriptedTransport(),
+        hosts=("anthropic",),
+        rate_throttle=True,
+        rate_headroom=1.0,
+        rate_db_path=log,
+        rate_limits={SONNET: RateLimits(rpm=2)},
+    )
+
+    models.complete(PROMPT, model=SONNET, max_tokens=10)
+
+    assert clock.slept == []

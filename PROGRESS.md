@@ -86,8 +86,6 @@ request #5) and released as 0.11.0. The changelog lists them. Nothing is open.
   transport whether a host's credentials are present. So a host counts as
   usable when any one of its credential variables is set, which is wrong for a
   host that needs several.
-- `src/emmykit/__main__.py` does not exist, although the owner's global
-  rules ask for a runnable package. Not part of the LLM work.
 
 Deferred by the catalogue and policy plan (stages 0 and 1) and its reviews:
 
@@ -300,8 +298,6 @@ Gaps, none of them urgent:
   in the first place, and a deprecated model that is refused is told to "apply
   the config again", where only the next refusal says what to do. For the next
   edit of `__main__.py` and of `_assert_sendable()`.
-- A model name with a typo is answered by the cheapest model, with warnings. A
-  "did you mean" would help.
 - A `LiteLLMTransport` made with other `addresses` can disagree with `LLMs`: a
   redirected host is then loaded and shown, but every send to it fails.
 - A cooldown learnt while a gateway was in use, such as ten minutes for a
@@ -315,9 +311,6 @@ Gaps, none of them urgent:
 
 Deferred by the limiter plan (stage 4) and its reviews:
 
-- Anthropic's models of one class share a limit, and the headers do not say so.
-  emmykit counts each model's requests alone, so together they can go over it
-  and be refused.
 - A speed includes the time to the first token, which is not measured.
 - Learned limits never expire; the time stored with them is not read.
 - Short replies take up places among a model's 20 recent calls, so a model used
@@ -334,6 +327,18 @@ Deferred by the limiter plan (stage 4) and its reviews:
 - A rate log that another program keeps locked costs a call 6 to 7 s, not 5.
 
 ## Cross-cutting decisions
+
+- **Claude models that may share a limit are counted together (Claude's design,
+  2026-12-28, for the owner's "Do 6,11,12"):** this departs, for Anthropic only,
+  from the stage 4 ruling that a learned limit belongs to one model. Anthropic's
+  page shows which models share limits (Opus 5.6 with 5.5, Fable 5.1 with 5, all
+  Opus 4.x), but no rule in the names gives that, the headers do not say it, and
+  its Rate Limits API needs an admin credential. A list kept by hand would go
+  stale and is an anti-goal. So a model's limit also counts its family's models,
+  except those that have learned other limits: models that share limits have
+  equal ones, so none is missed. The price: models with equal limits that do not
+  share them, such as Opus 5 and 4.8, are counted together too, so emmykit can
+  wait when it need not.
 
 - **Stage 5 of the LLM work is shelved (owner, 2026-12-28):** "Shelve stage 5" —
   the reply to Claude's recommendation. Its parts (design section 5.12) are calling
