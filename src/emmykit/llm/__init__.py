@@ -2690,7 +2690,6 @@ class LLMs:
         Returns:
             The number of words and punctuation marks, at least 1.
         """
-        import math
         import re
         s = text if isinstance(text, str) else str(text)
         # Count word-like + punctuation chunks; ensure at least 1

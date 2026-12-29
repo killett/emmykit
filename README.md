@@ -3041,7 +3041,7 @@ Raises:
     None.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/network.py#L512)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/network.py#L509)
 
 </details>
 

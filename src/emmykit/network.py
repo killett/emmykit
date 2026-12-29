@@ -189,7 +189,6 @@ def _build_http_opener(ignore_proxies: bool) -> urllib.request.OpenerDirector:
         Configured opener with HTTPSHandler(context=...).
     """
     import ssl
-    import urllib.request
     context:  ssl.SSLContext = ssl.create_default_context()
     handlers: list[Any]      = [
         urllib.request.ProxyHandler({} if ignore_proxies else None),  # {} = bypass; None = from env
@@ -214,7 +213,6 @@ def _http_probe(url: str, method: str, timeout: float,
     Raises:
         None.
     """
-    import urllib.request
     import urllib.error
     req = urllib.request.Request(url=url, method=method)
     # Add a small UA header to reduce the chance of odd blocks:
@@ -328,7 +326,6 @@ def _should_use_proc_cap() -> bool:
     Avoids calling into Unix-only modules on Windows.
     """
     try:
-        import os
         import resource  # type: ignore
         return os.name == "posix" and hasattr(resource, "RLIMIT_NPROC")
     except Exception as e:

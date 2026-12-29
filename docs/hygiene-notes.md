@@ -166,10 +166,6 @@ A docstring edit under `src/` also needs the README regenerated.
 
 Source:
 
-- **Dead.** Standard-library imports inside a function that repeat a
-  module-level import: `math` in `LLMs._rough_token_count`, `os` in
-  `network._should_use_proc_cap`, `urllib.request` in
-  `network._build_http_opener` and `network._http_probe`.
 - **Dead.** `except subprocess.CalledProcessError` in
   `system.is_process_running`: `subprocess.run` is called without
   `check=True`, so it cannot fire.
