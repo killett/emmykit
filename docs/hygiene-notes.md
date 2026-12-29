@@ -166,8 +166,6 @@ A docstring edit under `src/` also needs the README regenerated.
 
 Source:
 
-- **Dead.** The "is not a file" check in `text.fix_mojibake`, right after
-  `ensure_file()` has raised for the same condition.
 - **Structural.** `lint._gather_flake8_issues` is a one-hop wrapper around
   `lint._gather_via_cli`, left when `_gather_via_app` was deleted. Merging them
   also touches `tools/_layout.json` and the October note on the bugbear
