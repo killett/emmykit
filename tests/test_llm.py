@@ -2743,6 +2743,15 @@ def test_counting_for_a_local_model_uses_no_library(monkeypatch: pytest.MonkeyPa
     assert len(fake.requests) == 1
 
 
+@pytest.mark.parametrize(("spaces", "tokens"), [(1, 1), (5, 2), (8, 2)])
+def test_a_text_without_words_or_marks_counts_a_token_for_every_four_characters(
+    monkeypatch: pytest.MonkeyPatch, spaces: int, tokens: int
+) -> None:
+    """Fails if blank text counts as nothing, or a started group of four is not counted."""
+    models = _local_only(monkeypatch, ScriptedTransport(), "Meta-Llama-3-8B")
+    assert models.tokenize(" " * spaces, model="local:vllm/Meta-Llama-3-8B") == tokens
+
+
 # --- skills and where they came from ------------------------------------------
 
 THREE_HOSTS = ["openai", "anthropic", "mistral"]
