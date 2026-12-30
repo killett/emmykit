@@ -168,12 +168,12 @@ second time.
 
 #### Safe to fix: low risk and strictly behavior-preserving
 
-Nothing is left. Every entry was fixed on 2026-12-30, on the branch
-`refactor/hygiene-2026-12-29` (not pushed when this was written), with the
-gate green after each commit: 7,041 passed and 2 skipped at the end, 17 more
-than at the audit, all of them characterization tests. Each entry marked
-*unchecked* held when it was checked against the code. One part of an entry
-moved to the list below: the new name of one test.
+Nothing is left. The entries were worked through on 2026-12-29 and 30, on the
+branch `refactor/hygiene-2026-12-29`, with the gate green after each commit:
+7,041 passed and 2 skipped at the end, 17 more than at the audit, all of them
+characterization tests. Each entry marked *unchecked* held when it was checked
+against the code. Two things moved to the list below: the second file check in
+`text.fix_mojibake`, and the new name of one test.
 
 The work left two things that the lists below do not say:
 
@@ -281,6 +281,10 @@ The work left two things that the lists below do not say:
   design. Moved here from "Safe to fix" on 2026-12-30: its docstring is
   fixed, but an entry above, on what the same test duplicates, names it and
   may end in its removal, so the new name waits for that decision.
+- **The "is not a file" check in `text.fix_mojibake`**, right after
+  `ensure_file()` has raised for the same condition. Moved here from "Safe to
+  fix" on 2026-12-30: a file that vanishes between the two still reaches it,
+  so without it the error that is logged is another one.
 
 #### Possible bugs
 

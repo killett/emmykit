@@ -11,7 +11,7 @@ from emmykit.extensions import HTML_EXTENSIONS_SET
 from emmykit.logging_utils import fallback_logging_config
 from emmykit.text_constants import TRANSLATION_TABLE
 from emmykit.file_io import my_atomic_write
-from emmykit.safe_paths import ensure_file
+from emmykit.safe_paths import ensure_file, safe_is_file
 from emmykit.diff_view import my_diff
 
 
@@ -162,6 +162,9 @@ def fix_mojibake(filepath: str | os.PathLike[str], make_backup: bool = True,
     import datetime as dt
     fallback_logging_config()
     filepath = ensure_file(filepath)
+    if not safe_is_file(filepath):
+        logging.error(f"{os.fspath(filepath)} is not a file")
+        return
 
     try:
         with open(filepath, "rb") as f:
