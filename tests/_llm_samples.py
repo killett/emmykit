@@ -242,6 +242,12 @@ def epoch_zip_sample(scores: Mapping[str, float] = EPOCH_SAMPLE) -> bytes:
     return buffer.getvalue()
 
 
+# The metrics of the accepted rule, in the rule's order.
+TB_MAX = MetricId("Terminal-Bench", "4.1", "max effort")
+DEEP_SWE = MetricId("DeepSWE", "1.1")
+METRICS = (TB_MAX, DEEP_SWE)
+
+
 def _item(
     name: str,
     score: float,
@@ -372,10 +378,7 @@ def sample_scores() -> ScoresData:
 def sample_rule() -> ScoreRule:
     """The accepted rule: Terminal-Bench, then DeepSWE, and the one alias."""
     return ScoreRule(
-        code_metrics=(
-            MetricId("Terminal-Bench", "4.1", "max effort"),
-            MetricId("DeepSWE", "1.1"),
-        ),
+        code_metrics=METRICS,
         general_aliases={"Mistral Small 3.1 24B": "Mistral Small 3.1"},
         source="sample",
     )

@@ -37,7 +37,10 @@ from emmykit.llm.scores_data import (
     validate_epoch_index_file,
 )
 from tests._llm_samples import (
+    DEEP_SWE,
     EPOCH_SAMPLE,
+    METRICS,
+    TB_MAX,
     epoch_zip_sample,
     full_models_json_sample,
     models_json_sample,
@@ -47,9 +50,6 @@ NOW = datetime(2026, 12, 25, 12, 0, tzinfo=UTC)
 YOUNG = NOW - timedelta(hours=1)
 OLD = NOW - timedelta(days=2)
 LOGGER = "emmykit.llm.refresh"
-TB_MAX = MetricId("Terminal-Bench", "4.1", "max effort")
-DEEP_SWE = MetricId("DeepSWE", "1.1")
-METRICS = (TB_MAX, DEEP_SWE)
 
 EPOCH = "Epoch index"
 BENCHMARKS = "benchmarks"
