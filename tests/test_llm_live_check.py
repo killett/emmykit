@@ -576,6 +576,25 @@ def test_a_reply_without_a_limit_is_priced_at_the_longest_one() -> None:
     assert live.most_it_can_cost([case]) == pytest.approx(25.5e-6 + 0.128)
 
 
+def test_no_case_is_sent_twice_if_every_model_refuses_a_temperature() -> None:
+    """Fails if the cheapest model, which is then also the first to refuse, is asked twice for one case."""
+    entries = sample_catalogue().entries
+    rows = [replace(entries[name], accepts_temperature=False) for name in (HAIKU, MINI)]
+    cases = live.choose_cases(rows)
+    assert {case.row.name for case in cases} == {MINI}  # $1.25 against $6 per million
+    assert sorted(case.name for case in cases) == [
+        "bad key",
+        "library",
+        "speed",
+        "success",
+        "temperature",
+        "temperature dropped",
+        "timeout",
+        "too many tokens",
+        "unknown model",
+    ]
+
+
 def test_the_cost_of_a_wrong_key_case_is_that_of_the_model_behind() -> None:
     """Fails if the refused model is priced instead of the one that answers.
 

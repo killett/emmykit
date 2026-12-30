@@ -204,8 +204,9 @@ def choose_cases(
         Case("timeout", cheapest, {"timeout": 0.001}),
     ]
     if refusing:
+        if refusing[0] is not cheapest:
+            cases.append(Case("library", refusing[0], None))
         cases += [
-            Case("library", refusing[0], None),
             Case("temperature", refusing[0], {"temperature": 0.0}),
             Case(
                 "temperature dropped",

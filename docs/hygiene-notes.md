@@ -323,8 +323,7 @@ Confirmed by reading:
   without a word.
 - **`run_raw` in `scripts/llm_live_check.py`**: `usage = answer["usage"] or
   {}` is followed by `usage[name]`, so an answer without usage raises
-  `KeyError` after paid requests. `choose_cases` there adds the "library"
-  case twice for a provider whose priced models all refuse a temperature.
+  `KeyError` after paid requests.
 - **`world` in `tests/test_llm_outages.py`** does not clear
   `EMMYKIT_LLM_POLICY` or `LLM_MODEL_SCORES_JSON`, which `environment` in
   `tests/test_llm_complete.py` does. A value in the developer's shell is then
