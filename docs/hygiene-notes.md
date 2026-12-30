@@ -213,10 +213,6 @@ Tools and scripts:
 
 Tests:
 
-- **Typing.** `CONFIG`, `STRICT`, `LENIENT` and `PAID` in `tests/test_llm.py`
-  are inferred as `dict[str, bool]` or `dict[str, object]` and passed as
-  `LLMConfig(**…)` at about 165 sites. Annotating them `dict[str, Any]`
-  clears 2,062 of the 2,132 errors that `mypy .` reported.
 - **Dead.** `raising=False` in three tests of `tests/test_llm_refresh.py`
   (`test_http_fetch_returns_a_chunked_body_whole`,
   `test_http_fetch_stops_a_body_over_the_size_cap`,

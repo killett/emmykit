@@ -61,7 +61,7 @@ _CONNECT = socket.socket.connect  # the real one, which the fixture below replac
 
 # Restrict selection to OpenAI, and skip the availability probe, so a set API
 # key is enough.
-CONFIG = {"provider_filter": "OpenAI", "availability_probe": False}
+CONFIG: dict[str, Any] = {"provider_filter": "OpenAI", "availability_probe": False}
 
 
 @pytest.fixture(autouse=True)
@@ -988,8 +988,8 @@ def test_an_injected_catalogue_is_kept_when_coming_online(monkeypatch: pytest.Mo
 
 # --- strict mode and the cleared policy ----------------------------------------
 
-STRICT  = {"availability_probe": False, "only_cleared_models": True}
-LENIENT = {"availability_probe": False, "only_cleared_models": False}
+STRICT:  dict[str, Any] = {"availability_probe": False, "only_cleared_models": True}
+LENIENT: dict[str, Any] = {"availability_probe": False, "only_cleared_models": False}
 
 
 def test_strict_mode_never_loads_an_uncleared_model(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1395,7 +1395,7 @@ def test_the_free_availability_check_never_loads_litellm(monkeypatch: pytest.Mon
 
 # --- the paid availability probe ------------------------------------------------
 
-PAID = {"availability_probe": True, "availability_probe_allow_costly": True}
+PAID: dict[str, Any] = {"availability_probe": True, "availability_probe_allow_costly": True}
 
 
 def _module(monkeypatch: pytest.MonkeyPatch, **settings: Any) -> types.SimpleNamespace:
