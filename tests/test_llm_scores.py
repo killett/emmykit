@@ -24,8 +24,7 @@ from emmykit.llm.scores import (
     scores_problems,
 )
 from emmykit.llm.scores_data import MetricId, ScoresData
-
-from ._llm_samples import (
+from tests._llm_samples import (
     EPOCH_SAMPLE,
     full_models_json_sample,
     models_json_sample,

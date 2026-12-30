@@ -229,8 +229,6 @@ Tests:
     `tests/test_llm_live_check.py`, and
     `test_the_sample_helper_holds_both_documents` in
     `tests/test_llm_scores_data.py`, describe the change that added them.
-- **Naming.** `tests/test_llm_scores.py` is the only test module that imports
-  a helper relatively (`from ._llm_samples`).
 - **Magic.** `tests/test_llm_cli.py` takes the five skill cells with
   `[-6:-1]` in five places.
 
