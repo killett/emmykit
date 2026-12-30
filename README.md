@@ -1338,7 +1338,7 @@ accepts any bytes.
 Args:
     file_path:       Path to the file to read.
     suppress_errors: If True, suppress error messages by logging them as info instead of as error.
-    rawlog:          If True, use a simple log format without timestamps or levels.
+    rawlog:          If True, use a simple log format without timestamps or levels, and log nothing about a file that is not read.
     numlines:        If specified, read only this many lines from the file and return them as a string.
     verbose:         If True, log messages about the file reading process (default: True).
 

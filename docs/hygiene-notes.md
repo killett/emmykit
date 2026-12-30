@@ -167,11 +167,10 @@ A docstring edit under `src/` also needs the README regenerated.
 Source:
 
 - **Documentation.** Comments and docstrings that contradict the code:
-  - *Unchecked:* `io_subprocess.my_fopen` documents `rawlog` as a log format,
-    though it also silences every message; `safe_paths.ensure_dir` omits its
-    `ValueError` for symlinks; `files.filename_format` lists `.tar.gz` as a
-    known extension; a comment in `logging_utils.configure_logging` says
-    "current working directory" where the default is `./logs`.
+  - *Unchecked:* `safe_paths.ensure_dir` omits its `ValueError` for symlinks;
+    `files.filename_format` lists `.tar.gz` as a known extension; a comment in
+    `logging_utils.configure_logging` says "current working directory" where
+    the default is `./logs`.
 
 Tools and scripts:
 
