@@ -439,7 +439,7 @@ class _CheckResult:
 
 def _check_once(timeout: float, workers: int, include_ipv6: bool, ignore_proxies: bool) -> _CheckResult:
     """
-    Perform one pass of the connectivity checks with a total timeout budget.
+    Perform one pass of the connectivity checks, with a time budget for each step.
 
     Args:
         timeout:        Time budget (seconds) for each step: TCP, DNS and HTTP.
