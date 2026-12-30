@@ -208,8 +208,6 @@ Tools and scripts:
   (`ModuleRenderRule` on a name in both `omit` and `condense.names`; drop
   notes said to be prepended; `_value_preview` on `embedded_scripts`;
   `_inline_comment_for_lineno` on "just after the assignment").
-- **Magic.** `scripts/llm_live_check.py` writes `case.name == "speed"` five
-  times, in `_observed`, `run_library` and `_print_library`.
 - **Documentation.** `main` in `scripts/llm_live_check.py`: the Returns text
   does not say that a speed case without a measured speed also gives 1.
 

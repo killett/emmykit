@@ -59,6 +59,7 @@ DEFAULT_OUT: Final = "llm_live_fixtures.json"
 PROMPT: Final = "ping"
 SPEED_PROMPT: Final = "Write the numbers from one to sixty as words."
 SPEED_MAX_TOKENS: Final = 2000
+_SPEED_CASE: Final = "speed"  # the name of the case that measures how fast a reply comes
 _LIMIT_WORDS: Final = {
     "rpm": "requests",
     "tpm_in": "tokens in",
@@ -195,7 +196,7 @@ def choose_cases(
     longest = cheapest.max_output or cheapest.context or MAX_TOKENS
     cases = [
         Case("library", cheapest, None),
-        Case("speed", cheapest, None, SPEED_MAX_TOKENS),
+        Case(_SPEED_CASE, cheapest, None, SPEED_MAX_TOKENS),
         Case("success", cheapest),
         Case("bad key", cheapest, {"api_key": BAD_KEY}, 0),
         Case("unknown model", cheapest, {"model": "no-such-model-live-check"}, 0),
@@ -336,7 +337,7 @@ def _observed(case: Case, done: Completion | None) -> dict[str, Any]:
     model = case.row.name
     if case.behind is not None:
         return {}
-    if case.name == "speed":
+    if case.name == _SPEED_CASE:
         speed = None
         # The log's figure can come from an earlier reply, so this one has to count.
         if done is not None and (done.tokens_out or 0) >= MIN_SPEED_TOKENS:
@@ -373,12 +374,12 @@ def run_library(
                 retries_per_model=0,
                 rate_retry_max_wait=0,
                 request_timeout=(
-                    SPEED_TIMEOUT_SECONDS if case.name == "speed" else TIMEOUT_SECONDS
+                    SPEED_TIMEOUT_SECONDS if case.name == _SPEED_CASE else TIMEOUT_SECONDS
                 ),
             )
         )
         wrong = llms._hosts[case.row.host].env if case.behind is not None else ()
-        timed = case.name == "speed"
+        timed = case.name == _SPEED_CASE
         prompt, system = (SPEED_PROMPT, "") if timed else (PROMPT, SYSTEM)
         with _wrong_key(wrong):
             done = llms.complete(prompt, system, case.row.name, 0.0, case.max_tokens)
@@ -415,13 +416,13 @@ def _print_library(case: Case, result: Mapping[str, Any]) -> bool:
     A speed case works if a speed was measured, with text in the reply or not.
     """
     expected = (case.behind or case.row).name
-    if case.name == "speed":
+    if case.name == _SPEED_CASE:
         worked = bool(result["speed"])
     else:
         worked = result["outcome"] == "ok"
     good = worked and result.get("model") == expected
     how = ", through LLMs" if case.behind is None else " with a wrong key"
-    if case.name == "speed":
+    if case.name == _SPEED_CASE:
         how = ", timed through LLMs"
     line = f"{'worked' if good else 'FAILED'}  {case.row.name}{how}"
     if "error" in result:
