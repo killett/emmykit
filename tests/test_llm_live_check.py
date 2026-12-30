@@ -643,6 +643,49 @@ def _answering(
     monkeypatch.setattr(sys.modules["litellm"], "completion", completion)
 
 
+def test_an_answer_without_a_choice_does_not_lose_the_results(
+    sent: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Fails if one odd answer ends a run that has been paid for before the file is written.
+
+    LiteLLM passes on the empty list of a server that sends one.
+    """
+
+    def leave_out_the_choice(kwargs: dict[str, Any], answer: Any) -> None:
+        if _raw([kwargs]):
+            answer.choices = []
+
+    _answering(monkeypatch, leave_out_the_choice)
+    assert _run() == 0
+    cases = _cases(tmp_path)
+    succeeding = [c for c in cases if c["case"] == "success"]
+    assert [c["outcome"] for c in succeeding] == ["error", "error"]
+    assert succeeding[0]["error"]["classes"][0] == "builtins.IndexError"
+    # The last cases of a run, sent after every one that is not made through LLMs.
+    assert [c["case"] for c in cases[-2:]] == [WRONG, WRONG]
+
+
+@pytest.mark.parametrize("shape", ["none", "absent"])
+def test_an_answer_without_usage_is_recorded_without_counts(
+    shape: str,
+    sent: list[dict[str, Any]],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Fails if a good answer that states no usage ends the run, or is called an error."""
+
+    def leave_out_the_usage(kwargs: dict[str, Any], answer: Any) -> None:
+        if _raw([kwargs]):
+            answer.usage = None
+            if shape == "absent":
+                del answer.usage
+
+    _answering(monkeypatch, leave_out_the_usage)
+    assert _run() == 0
+    found = [c for c in _cases(tmp_path) if c["case"] == "success"]
+    assert [(c["outcome"], c["usage"]) for c in found] == [("ok", {}), ("ok", {})]
+
+
 def _state_limits(kwargs: dict[str, Any], answer: Any) -> None:
     """Put the made-up limits of the provider on an answer."""
     for prefix, headers in STATED.items():

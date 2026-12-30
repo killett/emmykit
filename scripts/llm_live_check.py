@@ -477,7 +477,11 @@ def _print_observed(result: Mapping[str, Any]) -> None:
 
 
 def run_raw(case: Case, litellm: Any, secrets: Sequence[str]) -> dict[str, Any]:
-    """Send one request with `litellm.completion`, without any retry."""
+    """Send one request with `litellm.completion`, without any retry.
+
+    An answer that cannot be read is a failure too. It must not end the run: what
+    the requests before it showed is only written at the end.
+    """
     prompt = " ".join([PROMPT] * case.words)
     request = Request(
         model=case.row.name,
@@ -495,28 +499,30 @@ def run_raw(case: Case, litellm: Any, secrets: Sequence[str]) -> dict[str, Any]:
     start = time.monotonic()
     try:
         answer = litellm.completion(**arguments)
+        hidden = getattr(answer, "_hidden_params", None) or {}
+        headers = getattr(answer, "_response_headers", None) or hidden.get(
+            "additional_headers"
+        )
+        usage = getattr(answer, "usage", None)
+        counts = {
+            name: getattr(usage, name, None)
+            for name in ("prompt_tokens", "completion_tokens")
+        }
+        return {
+            "outcome": "ok",
+            "seconds": round(time.monotonic() - start, 2),
+            "finish_reason": str(answer["choices"][0]["finish_reason"]),
+            "usage": {
+                name: count for name, count in counts.items() if isinstance(count, int)
+            },
+            "headers": describe_headers(headers),
+        }
     except Exception as error:  # noqa: BLE001 - every failure is a result
         return {
             "outcome": "error",
             "seconds": round(time.monotonic() - start, 2),
             "error": describe_error(error, secrets),
         }
-    hidden = getattr(answer, "_hidden_params", None) or {}
-    headers = getattr(answer, "_response_headers", None) or hidden.get(
-        "additional_headers"
-    )
-    usage = answer["usage"] or {}
-    return {
-        "outcome": "ok",
-        "seconds": round(time.monotonic() - start, 2),
-        "finish_reason": str(answer["choices"][0]["finish_reason"]),
-        "usage": {
-            name: usage[name]
-            for name in ("prompt_tokens", "completion_tokens")
-            if isinstance(usage[name], int)
-        },
-        "headers": describe_headers(headers),
-    }
 
 
 def write_fixtures(out: Path, data: Mapping[str, Any], secrets: Iterable[str]) -> None:

@@ -321,9 +321,6 @@ Confirmed by reading:
   frame" follows each time. The reviewer ran it.
 - **`system.is_process_running`**: a failure of `pgrep` itself returns False
   without a word.
-- **`run_raw` in `scripts/llm_live_check.py`**: `usage = answer["usage"] or
-  {}` is followed by `usage[name]`, so an answer without usage raises
-  `KeyError` after paid requests.
 - **`world` in `tests/test_llm_outages.py`** does not clear
   `EMMYKIT_LLM_POLICY` or `LLM_MODEL_SCORES_JSON`, which `environment` in
   `tests/test_llm_complete.py` does. A value in the developer's shell is then
