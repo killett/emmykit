@@ -336,10 +336,9 @@ def _module_path(module: str) -> Path:
     raise FileNotFoundError(f"no source file for module {module!r} under {SRC_DIR}")
 
 
-def _read_module_source(module: str) -> tuple[str, list[str], ast.Module, dict[str, ast.AST]]:
-    """Return (raw_text, line_list, parsed_ast, top_level_name_to_node)."""
+def _read_module_source(module: str) -> tuple[str, dict[str, ast.AST]]:
+    """Return (raw_text, top_level_name_to_node)."""
     text = _module_path(module).read_text()
-    lines = text.splitlines()
     tree = ast.parse(text)
     name_to_node: dict[str, ast.AST] = {}
     for node in tree.body:
@@ -355,7 +354,7 @@ def _read_module_source(module: str) -> tuple[str, list[str], ast.Module, dict[s
                     for e in t.elts:
                         if isinstance(e, ast.Name):
                             name_to_node[e.id] = node
-    return text, lines, tree, name_to_node
+    return text, name_to_node
 
 
 def _inline_comment_for_lineno(text: str, lineno: int) -> str | None:
@@ -448,7 +447,7 @@ def _truncate_summary(text: str, max_chars: int = 120) -> str:
 
 
 def _gather(module: str, names: list[str], emmykit: Any) -> list[SymbolInfo]:
-    text, lines, tree, name_to_node = _read_module_source(module)
+    text, name_to_node = _read_module_source(module)
     out: list[SymbolInfo] = []
     for name in sorted(names, key=lambda s: s.lower()):
         obj = getattr(emmykit, name)

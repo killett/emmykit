@@ -202,8 +202,6 @@ Source:
 
 Tools and scripts:
 
-- **Dead.** `_read_module_source` in `tools/generate_readme.py` returns
-  `lines` and `tree`, which its one caller, `_gather`, never reads.
 - **Documentation.** The module docstring of `tools/generate_readme.py` names
   `/workspace/emmykit/README.md`; the script writes `README.md` at the repo
   root. *Unchecked:* four more comments there disagree with the code
