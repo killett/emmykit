@@ -166,12 +166,6 @@ A docstring edit under `src/` also needs the README regenerated.
 
 Tools and scripts:
 
-- **Documentation.** The module docstring of `tools/generate_readme.py` names
-  `/workspace/emmykit/README.md`; the script writes `README.md` at the repo
-  root. *Unchecked:* four more comments there disagree with the code
-  (`ModuleRenderRule` on a name in both `omit` and `condense.names`; drop
-  notes said to be prepended; `_value_preview` on `embedded_scripts`;
-  `_inline_comment_for_lineno` on "just after the assignment").
 - **Documentation.** `main` in `scripts/llm_live_check.py`: the Returns text
   does not say that a speed case without a measured speed also gives 1.
 
