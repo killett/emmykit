@@ -391,7 +391,8 @@ def _gather_flake8_issues(options: Options, path: str | os.PathLike[str],
 
     Args:
         options:         Options instance containing various settings. Contains:
-                             - bugbear_choice: Whether to include flake8-bugbear checks (and if so, which ones?)
+                             - bugbear_choice: The flake8-bugbear codes to select, or None. interactive_flake8()
+                               passes what run_flake8() set, not what its caller chose.
         path:            The path to the Python file to check.
         ignore_codes:    A list of Flake8 error/warning codes to ignore.
         max_line_length: The (custom) maximum allowed line length for E501 checks.
@@ -685,7 +686,8 @@ def interactive_flake8(options: Options,
 
     Args:
         options:         The parsed command-line options. Contains:
-                             - bugbear_choice: Whether to include flake8-bugbear checks.
+                             - bugbear_choice: Not read: run_flake8() overwrites it with "B,B9" if
+                               flake8-bugbear is installed, and with None if not.
         path:            Path to the Python file to check.
         diff_choice:     How many context lines to show in the diff (0 = old-style diff,
                          1  = unified diff with 0 context lines,

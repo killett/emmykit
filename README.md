@@ -3287,7 +3287,7 @@ Raises:
     ValueError: If the file is empty.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L467)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L468)
 
 </details>
 
@@ -3324,7 +3324,7 @@ Raises:
     PermissionError: If the file is not accessible due to permission issues.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L534)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L535)
 
 </details>
 
@@ -3371,7 +3371,7 @@ which Flake8 error‐codes autopep8 knows how to fix.
 Returns a set like {"E101","E111", ...}.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L439)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L440)
 
 </details>
 
@@ -3390,7 +3390,8 @@ interactive_flake8(options: 'Options', path: 'str | os.PathLike[str]', ignore_co
 
 Args:
     options:         The parsed command-line options. Contains:
-                         - bugbear_choice: Whether to include flake8-bugbear checks.
+                         - bugbear_choice: Not read: run_flake8() overwrites it with "B,B9" if
+                           flake8-bugbear is installed, and with None if not.
     path:            Path to the Python file to check.
     diff_choice:     How many context lines to show in the diff (0 = old-style diff,
                      1  = unified diff with 0 context lines,
@@ -3405,7 +3406,7 @@ Returns:
     False if the user chose to quit during any replacement prompts, True otherwise.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L673)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L674)
 
 </details>
 
@@ -3439,7 +3440,7 @@ Raises:
     KeyboardInterrupt:  If the user presses Ctrl-C at a prompt (logged, then re-raised).
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L614)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L615)
 
 </details>
 
@@ -3492,7 +3493,7 @@ Returns:
     None.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L730)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L732)
 
 </details>
 

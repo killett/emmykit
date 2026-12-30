@@ -167,10 +167,8 @@ A docstring edit under `src/` also needs the README regenerated.
 Source:
 
 - **Documentation.** Comments and docstrings that contradict the code:
-  - *Unchecked:* `lint.interactive_flake8` and `lint._gather_flake8_issues`
-    present `options.bugbear_choice` as the caller's choice, though
-    `run_flake8` overwrites it; `media.get_video_duration_seconds` lists a
-    `ValueError` that no path raises and omits `subprocess.TimeoutExpired`;
+  - *Unchecked:* `media.get_video_duration_seconds` lists a `ValueError` that
+    no path raises and omits `subprocess.TimeoutExpired`;
     `media.set_system_volume` says `change_mute` mutes "instead of" setting a
     volume, though both paths set it; the step comments of `media.find_ffmpeg`
     are numbered out of order; `network._check_once` speaks of a total time
