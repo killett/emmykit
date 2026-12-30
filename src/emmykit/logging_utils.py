@@ -142,7 +142,7 @@ def configure_logging(basename: str, log_level: int | str = logging.INFO,
     # logger, so a failure leaves the existing configuration in place.
     debug_info_handler: logging.FileHandler | None = None
     try:
-        if not logdir:  # Default to the current working directory if no logdir is provided.
+        if not logdir:  # Default to "logs" in the current working directory if no logdir is provided.
             logdir = Path.cwd().expanduser().resolve(strict=True) / "logs"
         else:
             logdir = ensure_path(logdir)

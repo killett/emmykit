@@ -164,12 +164,6 @@ against the code a second time.
 
 A docstring edit under `src/` also needs the README regenerated.
 
-Source:
-
-- **Documentation.** Comments and docstrings that contradict the code:
-  - *Unchecked:* a comment in `logging_utils.configure_logging` says "current
-    working directory" where the default is `./logs`.
-
 Tools and scripts:
 
 - **Documentation.** The module docstring of `tools/generate_readme.py` names
