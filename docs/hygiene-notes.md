@@ -213,12 +213,6 @@ Tools and scripts:
 
 Tests:
 
-- **Dead.** `raising=False` in three tests of `tests/test_llm_refresh.py`
-  (`test_http_fetch_returns_a_chunked_body_whole`,
-  `test_http_fetch_stops_a_body_over_the_size_cap`,
-  `test_http_fetch_stops_a_trickled_body_at_the_time_limit`). The constants
-  exist, so the flag only hides a rename, after which the tests would run
-  against the real limits. `_MODULE` there is the same leftover.
 - **Dead.** `SONNET` in `tests/test_llm_live_check.py`; the alias `Send` in
   `tests/test_llm_litellm_transport.py`; `world.asked.clear()` in
   `test_a_host_is_put_off_for_one_run_only` and
