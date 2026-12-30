@@ -1022,6 +1022,11 @@ def test_an_unknown_command_exits_2() -> None:
     assert stopped.value.code == 2
 
 
+# Where a row of ``show`` has the general skill, its source, the coding skill, its
+# source and the metric. The one cell after them is the speed.
+SKILL_CELLS = slice(-6, -1)
+
+
 def _row_of(out: str, name: str) -> list[str]:
     """Return the cells of one model's row in the output of ``show``."""
     [row] = [line for line in out.splitlines() if line.startswith(f"{name} ")]
@@ -1039,14 +1044,14 @@ def test_show_prints_skills_and_sources(capsys: pytest.CaptureFixture[str]) -> N
 
     assert code == 0
     out = capsys.readouterr().out
-    assert _row_of(out, "openai/gpt-6-sol")[-6:-1] == [
+    assert _row_of(out, "openai/gpt-6-sol")[SKILL_CELLS] == [
         "0.750",
         "measured",
         "0.875",
         "measured",
         "Terminal-Bench / 4.1 / max effort",
     ]
-    assert _row_of(out, "mistral/mistral-small-2603")[-6:-1] == [
+    assert _row_of(out, "mistral/mistral-small-2603")[SKILL_CELLS] == [
         "0.000",
         "inherited:mistral/mistral-small-3-1",
         "?",
@@ -1120,7 +1125,7 @@ def test_show_without_scores_prints_question_marks(
 
     assert code == 0
     out = capsys.readouterr().out
-    assert _row_of(out, "openai/gpt-6-sol")[-6:-1] == ["?", "none", "?", "none", "-"]
+    assert _row_of(out, "openai/gpt-6-sol")[SKILL_CELLS] == ["?", "none", "?", "none", "-"]
     assert "epoch index: none\nbenchmarks: none\n" in out
 
 
@@ -1254,7 +1259,7 @@ def test_show_and_llms_agree(
 
     lines = capsys.readouterr().out.split("catalogue:")[0].splitlines()[1:]
     shown = {
-        cells[0]: cells[-6:-1]
+        cells[0]: cells[SKILL_CELLS]
         for cells in (re.split(r"\s{2,}", line) for line in lines)
         if not cells[0].endswith(" (deprecated)")
     }
@@ -1610,7 +1615,7 @@ def test_show_lists_the_rows_despite_a_broken_rule_file(
 
     captured = capsys.readouterr()
     assert code == 0
-    assert _row_of(captured.out, "openai/gpt-6-sol")[-6:-1] == [
+    assert _row_of(captured.out, "openai/gpt-6-sol")[SKILL_CELLS] == [
         "?",
         "none",
         "?",
