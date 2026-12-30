@@ -50,6 +50,7 @@ from emmykit.llm.transport import (
     TransientError,
     TransportError,
 )
+from tests._helpers import unconfigured_logging
 from tests._llm_fakes import (
     OPENAI_LIMITS,
     Outcome,
@@ -2050,6 +2051,51 @@ def test_a_rate_log_that_raises_after_a_reply_does_not_lose_it(
         rate_db_path=tmp_path / "rate.db",
     )
     assert models.complete(PROMPT, model=MINI).text == "In the gyre."
+
+
+def _with_trouble(
+    trouble: str, monkeypatch: pytest.MonkeyPatch, log: Path
+) -> tuple[LLMs, str]:
+    """Have the bookkeeping of a reply fail; return the object and how the debug line starts."""
+    answer = Reply("In the gyre.", "stop", 12, 20)
+    message = f"Rate limits not read for {MINI}: "
+    if trouble == "odd headers":
+        answer = replace(answer, headers=None)  # type: ignore[arg-type]
+    else:
+
+        def fail(*args: object, **kwargs: object) -> None:
+            raise RuntimeError("unforeseen")
+
+        monkeypatch.setattr(RateLog, "finish", fail)
+        message = f"Rate log not updated for {MINI}: RuntimeError"
+    fake = ScriptedTransport(answer)
+    return applied(fake, rate_throttle=True, rate_db_path=log), message
+
+
+@pytest.mark.parametrize("trouble", ["odd headers", "a log that raises"])
+def test_trouble_with_the_bookkeeping_does_not_set_up_logging(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, trouble: str
+) -> None:
+    """Fails if a debug line adds a root handler: the program's own basicConfig() then does nothing."""
+    models, _ = _with_trouble(trouble, monkeypatch, tmp_path / "rate.db")
+    with unconfigured_logging() as root:
+        models.complete(PROMPT, model=MINI)
+        assert root.handlers == []
+
+
+@pytest.mark.parametrize("trouble", ["odd headers", "a log that raises"])
+def test_trouble_with_the_bookkeeping_is_logged_for_debugging(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    tmp_path: Path,
+    trouble: str,
+) -> None:
+    """Fails if the reason is lost, or is logged at a level that a user sees."""
+    models, message = _with_trouble(trouble, monkeypatch, tmp_path / "rate.db")
+    caplog.set_level(logging.DEBUG)
+    models.complete(PROMPT, model=MINI)
+    found = [r for r in caplog.records if r.getMessage().startswith(message)]
+    assert [r.levelno for r in found] == [logging.DEBUG]
 
 
 @pytest.mark.parametrize("shorthand", ["setting", "variable"])

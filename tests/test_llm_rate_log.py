@@ -6,6 +6,7 @@ import logging
 import sqlite3
 import threading
 import time
+from collections.abc import Callable
 from contextlib import closing
 from pathlib import Path
 from typing import Any
@@ -15,6 +16,7 @@ import pytest
 from emmykit.llm import LLMConfig, rate_log
 from emmykit.llm.rate_limits import AppliedLimits, RateLimits
 from emmykit.llm.rate_log import Grant, RateLog
+from tests._helpers import unconfigured_logging
 
 # Taken at import, before the autouse fixture in conftest.py replaces it.
 _REAL_DEFAULT_PATH = rate_log.default_rate_db_path
@@ -305,6 +307,70 @@ def test_a_table_that_cannot_be_counted_lets_the_request_through_quietly(
     assert _log(path).reserve("OpenAI", "openai/a", LIMITS, 500, 0) == Grant(0.0, None)
     assert [r for r in caplog.records if r.levelno >= logging.WARNING] == []
     assert _query(path, "SELECT COUNT(*) FROM requests") == [(0,)]
+
+
+def _reserve_in_a_table_that_cannot_be_counted(path: Path) -> None:
+    """Have a reservation fail after the file was opened, which is when it is quiet."""
+    _query(path, "CREATE TABLE requests(provider TEXT, model TEXT, ts REAL)")
+    _log(path).reserve("OpenAI", "openai/a", LIMITS, 500, 0)
+
+
+def _on_garbage(call: Callable[[RateLog], object]) -> Callable[[Path], None]:
+    """Make a call on a file that is not a database."""
+
+    def fail(path: Path) -> None:
+        path.write_text("not a database" * 100)
+        call(_log(path))
+
+    return fail
+
+
+# Each method that swallows an error, made to fail, and how its message starts.
+_quiet_failures = pytest.mark.parametrize(
+    ("fail", "message"),
+    [
+        (
+            _reserve_in_a_table_that_cannot_be_counted,
+            "Rate throttling skipped for OpenAI/openai/a: ",
+        ),
+        (
+            _on_garbage(lambda log: log.finish("openai/a", 1, tokens_out=1)),
+            "Rate log not updated for openai/a: ",
+        ),
+        (
+            _on_garbage(lambda log: log.release(1)),
+            "Rate log reservation not released: ",
+        ),
+        (_on_garbage(lambda log: log.learned()), "Learned rate limits not read: "),
+        (_on_garbage(lambda log: log.speeds()), "Model speeds not read: "),
+    ],
+    ids=["reserve", "finish", "release", "learned", "speeds"],
+)
+
+
+@_quiet_failures
+def test_a_quiet_failure_does_not_set_up_logging(
+    tmp_path: Path, fail: Callable[[Path], None], message: str
+) -> None:
+    """Fails if a debug line adds a root handler: the program's own basicConfig() then does nothing."""
+    with unconfigured_logging() as root:
+        fail(tmp_path / "rate.db")
+        assert root.handlers == []
+
+
+@_quiet_failures
+def test_a_quiet_failure_is_logged_for_debugging(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    fail: Callable[[Path], None],
+    message: str,
+) -> None:
+    """Fails if the reason is lost, or is logged at a level that a user sees."""
+    caplog.set_level(logging.DEBUG)
+    fail(tmp_path / "rate.db")
+    [record] = caplog.records
+    assert record.levelno == logging.DEBUG
+    assert record.getMessage().startswith(message)
 
 
 @pytest.mark.parametrize("field", ["rpm", "tpm_in", "tpm_out", "tpm_sum"])

@@ -308,11 +308,6 @@ Confirmed by running:
 
 Confirmed by reading:
 
-- **Root `logging.debug()` without the `isEnabledFor` guard**: twice in
-  `LLMs._settle`, and once each in `RateLog.reserve`, `finish`, `release`,
-  `learned` and `speeds`. In a program without logging set up, the first one
-  reached installs a stderr handler, which the guards exist to prevent (see
-  the pass of October).
 - **`LLMs._probe_provider_available`**: `availability_probe_ttl_sec=0`
   becomes 60 s through `float(… or 60.0)`. The reviewer adds that 0 means
   "ask every time" where the same setting is used elsewhere (*unchecked*).
