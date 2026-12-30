@@ -2546,6 +2546,9 @@ def test_the_result_types_are_in_the_package() -> None:
     assert names <= set(emmykit.__all__)
 
 
+# ---- which models stand in ----
+
+
 def _by_model(outcomes: dict[str, Outcome], otherwise: Outcome = "ok") -> Outcome:
     """Script what comes of a request by the model that it asks."""
     return lambda request: outcomes.get(request.model, otherwise)

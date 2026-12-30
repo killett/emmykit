@@ -214,8 +214,6 @@ Tools and scripts:
 Tests:
 
 - **Naming and documentation.** Text that describes an earlier design:
-  - The header "what the package offers" in `tests/test_llm_complete.py`,
-    which fits only the first test under it.
   - The row comments of `test_a_quoted_prompt_is_not_about_the_account`
     (`tests/test_llm_litellm_transport.py`), which state the fault that a
     row catches as if it were the behaviour.
