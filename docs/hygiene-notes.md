@@ -167,38 +167,26 @@ A docstring edit under `src/` also needs the README regenerated.
 Source:
 
 - **Documentation.** Comments and docstrings that contradict the code:
-  - `LLMConfig`: the comments on `weight_TTFT` and `weight_speed` say the
-    reverse of what the `multi_objective` strategy computes, and the comment
-    above the weights names `_resolve_config()`, where the defaults are set
-    in `LLMs._hydrated`.
-  - `LLMs._build_model_info`: the comment on `price_unknown` names
-    `_selection_pool()`; unknown prices are handled in `LLMs._pool_of`.
-  - `LLMs._provider_of`: the docstring says requests are logged under this
-    name. They are logged under `LLMs._logged_provider`.
   - `llm.models_dev`: the module docstring repeats `FORMAT_VERSION` as the
     literal 2.
   - `llm.refresh._read_file` parses every file as layer `"stale-cache"`, the
     snapshot included, and its docstring does not say so.
-  - *Unchecked:* the comment on `_SET_BY_LOADING` in `llm` names only
-    `alternative_model()` (`LLMs._find_late_servers` restores them too); the
-    "Hard caps first" comment in the `multi_objective` key sits over code
-    that only warns; `lint.interactive_flake8` and
-    `lint._gather_flake8_issues` present `options.bugbear_choice` as the
-    caller's choice, though `run_flake8` overwrites it;
-    `media.get_video_duration_seconds` lists a `ValueError` that no path
-    raises and omits `subprocess.TimeoutExpired`; `media.set_system_volume`
-    says `change_mute` mutes "instead of" setting a volume, though both paths
-    set it; the step comments of `media.find_ffmpeg` are numbered out of
-    order; `network._check_once` speaks of a total time budget where it is
-    one per step; the comment on `humanize._SI_FULL_MULTIPLES` ("only
-    reachable in `mode="full_si"`") predates `as_unit`;
-    `diff_view.diff_and_confirm` credits `my_fopen()` with a `ValueError` that
-    `ensure_file` raises; `io_subprocess.my_fopen` documents `rawlog` as a
-    log format, though it also silences every message;
+  - *Unchecked:* `lint.interactive_flake8` and `lint._gather_flake8_issues`
+    present `options.bugbear_choice` as the caller's choice, though
+    `run_flake8` overwrites it; `media.get_video_duration_seconds` lists a
+    `ValueError` that no path raises and omits `subprocess.TimeoutExpired`;
+    `media.set_system_volume` says `change_mute` mutes "instead of" setting a
+    volume, though both paths set it; the step comments of `media.find_ffmpeg`
+    are numbered out of order; `network._check_once` speaks of a total time
+    budget where it is one per step; the comment on
+    `humanize._SI_FULL_MULTIPLES` ("only reachable in `mode="full_si"`")
+    predates `as_unit`; `diff_view.diff_and_confirm` credits `my_fopen()` with
+    a `ValueError` that `ensure_file` raises; `io_subprocess.my_fopen`
+    documents `rawlog` as a log format, though it also silences every message;
     `safe_paths.ensure_dir` omits its `ValueError` for symlinks;
-    `files.filename_format` lists `.tar.gz` as a known extension; a comment
-    in `logging_utils.configure_logging` says "current working directory"
-    where the default is `./logs`.
+    `files.filename_format` lists `.tar.gz` as a known extension; a comment in
+    `logging_utils.configure_logging` says "current working directory" where
+    the default is `./logs`.
 
 Tools and scripts:
 
