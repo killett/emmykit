@@ -7,10 +7,12 @@ import builtins
 import logging
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
+from emmykit import lint
 from emmykit.lint import ask_and_autopep8, check_python_formatting, interactive_flake8, multireplace
 from emmykit.options import Options
 
@@ -123,6 +125,48 @@ def test_flake8_that_cannot_run_is_an_error_not_a_clean_bill(
     monkeypatch.setattr(subprocess, "run", no_flake8)
     with pytest.raises(RuntimeError, match="No module named flake8"):
         interactive_flake8(Options(), path)
+
+
+FLAKE8_REPORT = (
+    "3:1: E302 expected 2 blank lines, found 0\n"
+    "9:80: E501 line too long (95 > 88 characters)\n"
+    "12:1: E302 expected 2 blank lines, found 1\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("settings", "bugbear", "flags"),
+    [
+        ({}, None, ["--max-line-length=100", "--ignore="]),
+        ({"ignore_codes": ["W291", "E203"], "max_line_length": 88}, None,
+         ["--max-line-length=88", "--ignore=W291,E203"]),
+        ({"max_line_length": 88}, "B", ["--max-line-length=88", "--ignore=", "--extend-select=B"]),
+        ({"max_line_length": 88}, "B,B950",
+         ["--max-line-length=88", "--ignore=", "--extend-select=B,B950", "--extend-ignore=E501"]),
+    ],
+    ids=["defaults", "the caller's settings", "bugbear", "bugbear's own line length"],
+)
+def test_the_flake8_command_carries_the_settings_and_each_code_keeps_its_first_description(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, settings: dict[str, object], bugbear: str | None, flags: list[str]
+) -> None:
+    """Fails if a setting does not reach flake8 or two swap places, or a later description replaces the first."""
+    path = tmp_path / "some.py"
+    path.write_text(CLEAN)
+    asked: list[list[str]] = []
+
+    def flake8(cmd: list[str], *args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+        asked.append(cmd)
+        return subprocess.CompletedProcess(cmd, 1, FLAKE8_REPORT, "")
+
+    monkeypatch.setattr(subprocess, "run", flake8)
+    options = Options()
+    options.bugbear_choice = bugbear
+
+    codes = lint._gather_flake8_issues(options, path, **settings)  # type: ignore[arg-type]
+
+    report_format = "--format=%(row)d:%(col)d: %(code)s %(text)s"  # what FLAKE8_REPORT is written in
+    assert asked == [[sys.executable, "-m", "flake8", *flags[:2], report_format, *flags[2:], os.fspath(path)]]
+    assert codes == {"E302": "expected 2 blank lines, found 0", "E501": "line too long (95 > 88 characters)"}
 
 
 # --- multireplace raises instead of exiting the process ----------------------
