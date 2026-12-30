@@ -15,11 +15,7 @@ import pytest
 from emmykit import lint
 from emmykit.lint import ask_and_autopep8, check_python_formatting, interactive_flake8, multireplace
 from emmykit.options import Options
-
-
-def _errors(caplog: pytest.LogCaptureFixture) -> list[str]:
-    """Return the messages logged at ERROR level."""
-    return [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
+from tests._helpers import logged_errors
 
 
 def test_function_without_hints_or_docstring_is_reported(
@@ -32,7 +28,7 @@ def test_function_without_hints_or_docstring_is_reported(
 
     assert check_python_formatting(path) is True
 
-    errors = _errors(caplog)
+    errors = logged_errors(caplog)
     assert any('"add": no docstring' in e for e in errors), errors
     assert any('add: missing type hints for param "a", param "b", return' in e for e in errors), errors
 
@@ -47,7 +43,7 @@ def test_conforming_function_is_not_reported(
 
     assert check_python_formatting(path) is True
 
-    assert _errors(caplog) == []
+    assert logged_errors(caplog) == []
 
 
 CLEAN = '"""A module."""\n\n\ndef add(a: int, b: int) -> int:\n    """Add two numbers."""\n    return a + b\n'

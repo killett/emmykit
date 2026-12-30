@@ -11,6 +11,8 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+import pytest
+
 import emmykit
 from emmykit.palette import Palette
 
@@ -47,6 +49,11 @@ def run_python(
         check=False,
         timeout=120,
     )
+
+
+def logged_errors(caplog: pytest.LogCaptureFixture) -> list[str]:
+    """Return the messages logged at ERROR level."""
+    return [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
 
 
 @contextmanager
