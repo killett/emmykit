@@ -521,7 +521,7 @@ def test_a_config_that_rules_a_late_model_out_is_kept(late: Callable[..., Any], 
     """Fails if a local model answers although the caller has limited the choice."""
     models, fake = late("llama-local", outcome="x", **setting)
     if "max_failover_candidates" in setting:  # a model that is not reached takes no place
-        fake._otherwise = RequestRejectedError("no")
+        fake.otherwise = RequestRejectedError("no")
     with pytest.raises(FailoverError):
         models.complete("hi", model="openai/gpt-5-mini")
     assert not any(name.startswith("local:") for name in fake.models)
@@ -571,7 +571,7 @@ def test_a_model_of_a_silent_server_can_be_asked_for_by_name(
     models, fake = late("llama-local")
     serving = models._http_get_json
     monkeypatch.setattr(models, "_http_get_json", lambda *args: None)
-    fake._otherwise = lambda request: "ok"
+    fake.otherwise = lambda request: "ok"
     first = models.complete("hi", model=name)
     assert first.host == "openai"
     assert first.attempts[0].outcome == "temporary failure"

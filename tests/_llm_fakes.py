@@ -44,6 +44,8 @@ class ScriptedTransport:
     Attributes:
         requests: Every request it was to send, in order.
         counted: Every request whose prompt it was to count, in order.
+        otherwise: What comes of every request after the script; a test may
+            change it between requests.
     """
 
     def __init__(
@@ -63,7 +65,7 @@ class ScriptedTransport:
         self.requests: list[Request] = []
         self.counted: list[Request] = []
         self._script = list(script)
-        self._otherwise = otherwise
+        self.otherwise = otherwise
         self._tokens = tokens
 
     @property
@@ -95,7 +97,7 @@ class ScriptedTransport:
             BaseException: The scripted error.
         """
         self.requests.append(request)
-        outcome = self._script.pop(0) if self._script else self._otherwise
+        outcome = self._script.pop(0) if self._script else self.otherwise
         while callable(outcome):
             outcome = outcome(request)
         if isinstance(outcome, BaseException):
