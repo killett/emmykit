@@ -214,8 +214,6 @@ Tools and scripts:
 Tests:
 
 - **Redundant.** Copies with one reason to change:
-  - `root_with_sentinel` in `tests/test_logging_utils.py`, an older copy of
-    `unconfigured_logging` in `tests/_helpers.py`.
   - `test_it_works_without_litellm` (`tests/test_llm_local_transport.py`) and
     `test_signatures_match_baseline_under_another_home`
     (`tests/test_public_api.py`) start a subprocess by hand where

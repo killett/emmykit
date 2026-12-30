@@ -6,7 +6,6 @@ import datetime
 import logging
 import os
 import re
-from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -80,30 +79,14 @@ def test_levels_up_names_a_caller_further_up() -> None:
 
 # --- configure_logging and MaxLevelFilter -------------------------------------
 
-@pytest.fixture
-def root_with_sentinel() -> Iterator[tuple[logging.Logger, logging.Handler]]:
-    """Give the root logger one known handler for the test, restoring it afterwards."""
-    root = logging.getLogger()
-    saved_handlers, saved_level = root.handlers[:], root.level
-    sentinel = logging.NullHandler()
-    root.handlers = [sentinel]
-    yield root, sentinel
-    for handler in root.handlers:
-        if handler not in saved_handlers:
-            handler.close()
-    root.handlers, root.level = saved_handlers, saved_level
-
-
 def test_configure_logging_keeps_existing_handlers_when_log_files_fail(
-    tmp_path: Path, root_with_sentinel: tuple[logging.Logger, logging.Handler],
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """If the second log file can't be opened, nothing changes and the first is closed.
 
     Fails if the root handlers are cleared before the files are opened, which
     leaves the program with no logging at all, or if the first file is leaked.
     """
-    root, sentinel = root_with_sentinel
     opened: list[logging.FileHandler] = []
 
     class SecondFails(logging.FileHandler):
@@ -116,11 +99,12 @@ def test_configure_logging_keeps_existing_handlers_when_log_files_fail(
             opened.append(self)
 
     monkeypatch.setattr(logging, "FileHandler", SecondFails)
-    before = root.handlers[:]  # the sentinel, plus pytest's own capture handlers
-    assert sentinel in before
+    with unconfigured_logging() as root:
+        sentinel = logging.NullHandler()  # the one handler that the program had set up
+        root.addHandler(sentinel)
 
-    assert configure_logging("demo", logdir=tmp_path) is None
-    assert root.handlers == before
+        assert configure_logging("demo", logdir=tmp_path) is None
+        assert root.handlers == [sentinel]
     assert opened[0].stream is None  # closed
 
 
