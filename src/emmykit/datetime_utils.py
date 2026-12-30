@@ -13,6 +13,14 @@ from emmykit.numeric_helpers import is_float, seconds_in_unit
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, Final, TypeAlias
 
+# For the annotations below only. At run time each function imports what it
+# uses, so importing this module still needs neither numpy nor pandas.
+if TYPE_CHECKING:
+    import datetime as dt
+
+    import numpy as np
+    import pandas as pd
+
 def human_timespan(timespan: int | float) -> str:
     """
     Format a time span in seconds into a human-readable string.

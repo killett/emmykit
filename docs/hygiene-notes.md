@@ -166,12 +166,6 @@ A docstring edit under `src/` also needs the README regenerated.
 
 Source:
 
-- **Naming.** Annotations in `datetime_utils` use `dt`, `np` and `pd`, which
-  the module never binds, since the imports are inside functions:
-  `format_date_range`, `parse_timezone`, `decimal_year_to_datetime`,
-  `_parse_iso`, `_finalize_datetime`, `parse_datetime`,
-  `_normalize_to_datetime` and the alias `AnyDateTimeType`. Imports under
-  `TYPE_CHECKING` settle it.
 - **Documentation.** Comments and docstrings that contradict the code:
   - `LLMConfig`: the comments on `weight_TTFT` and `weight_speed` say the
     reverse of what the `multi_objective` strategy computes, and the comment
