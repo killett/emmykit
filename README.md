@@ -3180,7 +3180,7 @@ but this list (actually, ordered tuple) is not exhaustive.
 
 Steps:
   1. Unicode → ASCII
-  2. Recognize & remove common extensions (e.g. .txt, .fits, .tar.gz)
+  2. Recognize & remove common extensions (e.g. .txt, .fits, .gz; of .tar.gz, only .gz)
   3. Treat dots, underscores & whitespace as word separators
   4. Remove any character that isn't A-z, a–z, 0–9, dashes, or the separator
   5. Collapse runs of separators into a single one

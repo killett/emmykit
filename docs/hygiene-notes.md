@@ -167,9 +167,8 @@ A docstring edit under `src/` also needs the README regenerated.
 Source:
 
 - **Documentation.** Comments and docstrings that contradict the code:
-  - *Unchecked:* `files.filename_format` lists `.tar.gz` as a known extension;
-    a comment in `logging_utils.configure_logging` says "current working
-    directory" where the default is `./logs`.
+  - *Unchecked:* a comment in `logging_utils.configure_logging` says "current
+    working directory" where the default is `./logs`.
 
 Tools and scripts:
 
