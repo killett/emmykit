@@ -214,8 +214,6 @@ Tools and scripts:
 Tests:
 
 - **Redundant.** Copies with one reason to change:
-  - The local class `LibraryMissingError`, defined twice in
-    `tests/test_llm_failover.py`.
   - *Unchecked:* `_data` in `tests/test_llm_scores.py` and `_scores` in
     `tests/test_llm_cli.py` repeat `sample_scores()` of
     `tests/_llm_samples.py`; the Google host and row of `_with_google` in
