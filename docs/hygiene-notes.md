@@ -6,7 +6,8 @@ with the reason, so later passes don't argue about them again. Locations are
 
 The pass of 2026-12-29 changed no code, so what it found and left open is
 logged here too, under "Open findings" at the end. Delete an entry there once
-it is fixed or decided.
+it is fixed or decided. Its safe fixes were made the next day and are gone
+from the list.
 
 ## Pass of 2026-10-18/19 (whole repo)
 
@@ -96,6 +97,10 @@ This pass changed no code. It was the first to see the `llm` package of the
 December rewrite. What it kept comes first; what it found and left open is
 under "Open findings" below.
 
+Its safe fixes were made on 2026-12-30, on the branch
+`refactor/hygiene-2026-12-29`. What is left open is the list for the owner's
+decision and the possible bugs: none of those has been fixed or decided.
+
 ### Kept because the copies model different things
 
 - **Two duration parsers, each with its own `_SECONDS` table.**
@@ -156,13 +161,32 @@ under "Open findings" below.
 
 ### Open findings
 
-Audited at commit `778553f`. Nothing below has been fixed or decided. An entry
-marked *unchecked* rests on one reviewer's reading; the others were checked
-against the code a second time.
+Audited at commit `778553f`. The entries that were safe to fix are fixed;
+nothing else below has been fixed or decided. An entry marked *unchecked*
+rests on one reviewer's reading; the others were checked against the code a
+second time.
 
 #### Safe to fix: low risk and strictly behavior-preserving
 
-A docstring edit under `src/` also needs the README regenerated.
+Nothing is left. Every entry was fixed on 2026-12-30, on the branch
+`refactor/hygiene-2026-12-29` (not pushed when this was written), with the
+gate green after each commit: 7,041 passed and 2 skipped at the end, 17 more
+than at the audit, all of them characterization tests. Each entry marked
+*unchecked* held when it was checked against the code. One part of an entry
+moved to the list below: the new name of one test.
+
+The work left two things that the lists below do not say:
+
+- `llm.rate_log` now imports `llm.rate_limits._MOST`, in place of a copy of
+  it. That is a fourth case for the entry "Private names imported across
+  modules".
+- `pixi run -q typecheck` reports 110 errors, where it reported 2,132. Five
+  of them were hidden until the names in the annotations of `datetime_utils`
+  were bound for type checkers: a `tzinfo | str` passed to `astimezone` and
+  to `replace` in `datetime_utils._finalize_datetime`, a `.strip` on a value
+  that may be a date in `datetime_utils.parse_datetime` (reported twice), and
+  an `object` passed to `parse_timezone` in `tests/test_datetime_utils.py`.
+  None was looked into.
 
 #### Needs the owner's decision
 
