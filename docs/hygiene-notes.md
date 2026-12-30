@@ -167,8 +167,6 @@ A docstring edit under `src/` also needs the README regenerated.
 Source:
 
 - **Documentation.** Comments and docstrings that contradict the code:
-  - `llm.models_dev`: the module docstring repeats `FORMAT_VERSION` as the
-    literal 2.
   - `llm.refresh._read_file` parses every file as layer `"stale-cache"`, the
     snapshot included, and its docstring does not say so.
   - *Unchecked:* `lint.interactive_flake8` and `lint._gather_flake8_issues`

@@ -1,10 +1,10 @@
 """Reading models.dev data into the catalogue.
 
 models.dev publishes one JSON document of providers and their models. It is
-reduced here to the catalogue file format (version 2), which the cache and the
-bundled snapshot use, then validated and parsed into a ``Catalogue``. A value
-that is missing or has the wrong type becomes ``None``, so one bad row never
-spoils the rest.
+reduced here to the catalogue file format (version ``FORMAT_VERSION``), which
+the cache and the bundled snapshot use, then validated and parsed into a
+``Catalogue``. A value that is missing or has the wrong type becomes ``None``,
+so one bad row never spoils the rest.
 
 For three fields absence itself says something: no canonical id lets the family
 decide the lab, no type means chat and no status means not deprecated. There a
