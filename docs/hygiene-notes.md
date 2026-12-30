@@ -214,9 +214,6 @@ Tools and scripts:
 Tests:
 
 - **Naming and documentation.** Text that describes an earlier design:
-  - The row comments of `test_a_quoted_prompt_is_not_about_the_account`
-    (`tests/test_llm_litellm_transport.py`), which state the fault that a
-    row catches as if it were the behaviour.
   - *Unchecked:* `test_the_file_states_its_new_format` and a docstring in
     `tests/test_llm_live_check.py`, and
     `test_the_sample_helper_holds_both_documents` in

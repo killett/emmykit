@@ -1535,26 +1535,26 @@ def _asking(prompt: str) -> Request:
 @pytest.mark.parametrize(
     ("prompt", "status", "words", "expected"),
     [
-        # The phrase is looked for in the whole refusal, quoted prompt and all.
+        # Fails if the phrase is looked for in the whole refusal, quoted prompt and all.
         (CREDIT_PROMPT, 400, QUOTED, RequestRejectedError),
-        # A phrase is dropped because the prompt holds it, quoted or not.
+        # Fails if a phrase is dropped because the prompt holds it, quoted or not.
         (CREDIT_PROMPT, 400, OWN_WORDS, AccountError),
-        # A phrase is dropped everywhere once it is quoted anywhere.
+        # Fails if a phrase is dropped everywhere once it is quoted anywhere.
         (CREDIT_PROMPT, 400, f"{OWN_WORDS} {QUOTED}", AccountError),
-        # Only the start of the refusal is checked for a quote.
+        # Fails if only the start of the refusal is checked for a quote.
         (CREDIT_PROMPT, 400, "x " * 300 + QUOTED, RequestRejectedError),
-        # The prompt is compared with regard to case.
+        # Fails if the prompt is compared with regard to case.
         (CREDIT_PROMPT.upper(), 400, QUOTED, RequestRejectedError),
-        # A prompt too short to share 20 characters is not found when quoted.
+        # Fails if a prompt too short to share 20 characters is not found when quoted.
         ("Credit balance?", 400, "Bad input: 'Credit balance?'", RequestRejectedError),
-        # The quota rule for 429 still sees the quoted phrase.
+        # Fails if the quota rule for 429 still sees the quoted phrase.
         (
             "What does 'you exceeded your current quota' mean?",
             429,
             "Slow down: 'What does 'you exceeded your current quota' mean?'",
             RateLimitedError,
         ),
-        # A status that says enough by itself is overruled by the quote.
+        # Fails if a status that says enough by itself is overruled by the quote.
         (CREDIT_PROMPT, 401, QUOTED, AccountError),
     ],
 )
