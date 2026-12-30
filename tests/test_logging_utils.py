@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime
 import logging
 import os
+import re
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -169,6 +170,34 @@ def test_each_level_goes_to_its_files_and_to_one_console_stream(
         ".demo-log-20260102-030405.err": "warning\nbetween\nerror\ncritical\n",
     }
     assert memory.logs == ["error", "critical"]
+
+
+def test_a_fallback_line_carries_the_time_to_the_second_and_the_level(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Fails if a line loses its time or level, or the time gains the milliseconds of the configured format."""
+    with unconfigured_logging():
+        fallback_logging_config()
+        logging.info("hello")
+
+    assert re.fullmatch(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d - INFO - hello\n", capsys.readouterr().err)
+
+
+def test_a_configured_line_carries_the_time_to_the_millisecond_and_the_level(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Fails if a line of the files, the console or the memory loses its time or level, or its milliseconds."""
+    with unconfigured_logging():
+        memory = configure_logging("demo", logdir=tmp_path)
+        assert memory is not None
+        logging.error("hello")
+
+    line = r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3} - ERROR - hello"
+    [in_err_file] = [text for name, text in _log_files(tmp_path).items() if name.endswith(".err")]
+    assert re.fullmatch(line + "\n", in_err_file)
+    assert re.fullmatch(line + "\n", capsys.readouterr().err)
+    assert len(memory.logs) == 1
+    assert re.fullmatch(line, memory.logs[0])
 
 
 def test_print_all_errors_repeats_the_captured_errors_in_order(
