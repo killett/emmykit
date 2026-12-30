@@ -213,11 +213,6 @@ Tools and scripts:
 
 Tests:
 
-- **Dead.** `SONNET` in `tests/test_llm_live_check.py`; the alias `Send` in
-  `tests/test_llm_litellm_transport.py`; `world.asked.clear()` in
-  `test_a_host_is_put_off_for_one_run_only` and
-  `test_a_host_that_hangs_is_put_off_until_its_model_is_back`
-  (`tests/test_llm_failover.py`), where `asked` is not read afterwards.
 - **Redundant.** Copies with one reason to change:
   - `CREDIT_PROMPT`, `QUOTED` and `OWN_WORDS` in both
     `tests/test_llm_local_transport.py` and

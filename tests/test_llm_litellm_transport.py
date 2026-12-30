@@ -91,8 +91,6 @@ EXPECTED = {
     "error 529": TransientError,
 }
 
-Send = Callable[..., TransportError]
-
 
 @pytest.fixture(autouse=True)
 def surroundings(monkeypatch: pytest.MonkeyPatch) -> None:

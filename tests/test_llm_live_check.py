@@ -586,7 +586,6 @@ def test_the_cost_of_a_wrong_key_case_is_that_of_the_model_behind() -> None:
     assert live.most_it_can_cost([case]) == pytest.approx(102e-6 + 5120e-6)
 
 
-SONNET = "anthropic/claude-sonnet-5-6"
 # Made up, and unlike any other number that the script handles.
 STATED = {
     "openai/": {

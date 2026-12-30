@@ -701,7 +701,6 @@ def test_a_host_is_put_off_for_one_run_only() -> None:
     """Fails if the next run ranks the host's other models last."""
     world = World({"one/a": [TransientError("500")], "two/c": ["pong"]})
     world.run(A, B, C, retries=0)
-    world.asked.clear()
     second = World({"one/b": ["pong"]})
     second.cooldowns = world.cooldowns
 
@@ -722,7 +721,6 @@ def test_a_host_that_hangs_is_put_off_until_its_model_is_back() -> None:
     with pytest.raises(FailoverError):
         world.run(A, max_wait=0.0)
     world.took = 1.0
-    world.asked.clear()
 
     assert world.run(A, B, C)[0] == "two/c"
     assert world.run(B, C)[0] == "one/b"
