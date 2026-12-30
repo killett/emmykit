@@ -214,9 +214,6 @@ Tools and scripts:
 Tests:
 
 - **Redundant.** Copies with one reason to change:
-  - Seeding a speed in the rate log: `_measured` in `tests/test_llm.py`,
-    `_floored` in `tests/test_llm_complete.py`, and three tests there that do
-    it inline.
   - `root_with_sentinel` in `tests/test_logging_utils.py`, an older copy of
     `unconfigured_logging` in `tests/_helpers.py`.
   - `test_it_works_without_litellm` (`tests/test_llm_local_transport.py`) and

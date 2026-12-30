@@ -53,7 +53,7 @@ from emmykit.llm.transport import (
     RequestRejectedError,
     TransientError,
 )
-from tests._llm_fakes import ScriptedTransport
+from tests._llm_fakes import ScriptedTransport, measured_speeds
 from tests._llm_samples import FETCHED, sample_catalogue, sample_rule, sample_scores
 from tests._llm_server import reply, serve
 
@@ -3085,9 +3085,7 @@ def _measured(path: Path, **tokens_per_second: int) -> Path:
     The names of the arguments are `mini`, `luna`, `sol` and `local`. Each reply took 2 s.
     """
     names = {"mini": MINI, "luna": LUNA, "sol": SOL, "local": LOCAL}
-    for model, rate in tokens_per_second.items():
-        RateLog(path).finish(names[model], None, tokens_out=2 * rate, seconds=2.0)
-    return path
+    return measured_speeds(path, {names[model]: rate for model, rate in tokens_per_second.items()})
 
 
 def _chosen(path: Path, **config: Any) -> tuple[str, list[str]]:

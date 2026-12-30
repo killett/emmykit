@@ -1,10 +1,12 @@
-"""A transport that answers by script, shared by the LLM tests."""
+"""A transport that answers by script and a rate log with measured speeds, shared by the LLM tests."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
+from pathlib import Path
 
 from emmykit.llm.catalogue import HostInfo
+from emmykit.llm.rate_log import RateLog
 from emmykit.llm.transport import Reply, Request
 
 # The text of a reply, a whole reply, an error to raise, or a function that is
@@ -19,6 +21,21 @@ OPENAI_LIMITS = {
     "x-ratelimit-reset-requests": "100ms",
     "x-ratelimit-limit-tokens": "70000",
 }
+
+
+def measured_speeds(log: Path, speeds: Mapping[str, int]) -> Path:
+    """Write a rate log in which each model has replied once, in 2 s.
+
+    Args:
+        log: Where to write the rate log.
+        speeds: Model -> the tokens a second of its one reply.
+
+    Returns:
+        ``log``.
+    """
+    for model, rate in speeds.items():
+        RateLog(log).finish(model, None, tokens_out=2 * rate, seconds=2.0)
+    return log
 
 
 class ScriptedTransport:

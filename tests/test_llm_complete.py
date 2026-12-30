@@ -50,7 +50,12 @@ from emmykit.llm.transport import (
     TransientError,
     TransportError,
 )
-from tests._llm_fakes import OPENAI_LIMITS, Outcome, ScriptedTransport
+from tests._llm_fakes import (
+    OPENAI_LIMITS,
+    Outcome,
+    ScriptedTransport,
+    measured_speeds,
+)
 from tests._llm_samples import sample_catalogue, sample_scores
 from tests._llm_server import Answer, reply, serve
 
@@ -2558,8 +2563,7 @@ def _floored(log: Path, fake: ScriptedTransport, **tokens_per_second: int) -> LL
         The object.
     """
     names = {"luna": LUNA, "sol": SOL}
-    for model, rate in tokens_per_second.items():
-        RateLog(log).finish(names[model], None, tokens_out=2 * rate, seconds=2.0)
+    measured_speeds(log, {names[model]: rate for model, rate in tokens_per_second.items()})
     return applied(fake, rate_throttle=True, rate_db_path=log, speed_floor=60.0)
 
 
@@ -2602,8 +2606,7 @@ def test_a_slower_local_model_has_the_last_place(
     ``a`` reaches the floor but is left alone after the first call. Of the two
     places of the second call, a remote model has one.
     """
-    log = tmp_path / "rate.db"
-    RateLog(log).finish("local:box/a", None, tokens_out=160, seconds=2.0)
+    log = measured_speeds(tmp_path / "rate.db", {"local:box/a": 80})
     late = TransientError("late", timed_out=True)
     gone = ModelUnavailableError("gone")
     fake = ScriptedTransport(late, "ok", gone, "In the gyre.")
@@ -2628,9 +2631,9 @@ def test_a_slower_local_model_gets_the_place_kept_for_one(
 
     Every other model reaches it too, so ``b`` has no turn before the kept place.
     """
-    log = tmp_path / "rate.db"
-    for name in ("local:box/a", MINI, HAIKU, SMALL):
-        RateLog(log).finish(name, None, tokens_out=160, seconds=2.0)
+    log = measured_speeds(
+        tmp_path / "rate.db", dict.fromkeys(("local:box/a", MINI, HAIKU, SMALL), 80)
+    )
     late = TransientError("late", timed_out=True)
     gone = ModelUnavailableError("gone")
     fake = ScriptedTransport(late, "ok", gone, gone, "In the gyre.")
@@ -2658,9 +2661,7 @@ def test_a_strategy_that_fails_on_the_fast_models_still_ranks_the_others(
     def without_sol(cands: Sequence[ModelInfo], ctx: SelectionContext) -> ModelInfo:
         return next(mi for mi in cands if mi.name != SOL)
 
-    log = tmp_path / "rate.db"
-    for name in (LUNA, SOL):
-        RateLog(log).finish(name, None, tokens_out=160, seconds=2.0)
+    log = measured_speeds(tmp_path / "rate.db", {LUNA: 80, SOL: 80})
     fake = ScriptedTransport(
         otherwise=_by_model({LUNA: ModelUnavailableError("gone")}, "Yes.")
     )
