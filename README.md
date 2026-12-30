@@ -2588,7 +2588,7 @@ Raises:
     None.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/diff_view.py#L36)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/diff_view.py#L37)
 
 </details>
 
@@ -2649,7 +2649,7 @@ Raises:
     None.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/diff_view.py#L82)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/diff_view.py#L83)
 
 </details>
 

@@ -294,10 +294,10 @@ Not hygiene: each needs its own fix, with a test.
 
 Confirmed by running:
 
-- **`diff_view.my_diff`** (default `diff_choice`): the check that skips the
-  `---` and `+++` file headers also drops body lines. A deleted line
-  `-- sql comment` is not shown, and the line after it is numbered one too
-  low. An added line that starts with `++` is caught by the same check.
+- **`diff_view.my_diff`** prints nothing if the texts differ only in the
+  newline at the end of the file. `diff_and_confirm` then asks "Apply these
+  changes?" below an empty diff. Found on 2026-12-30. How to show it is a
+  choice; `diff` writes "\ No newline at end of file".
 - **`datetime_utils.parse_datetime`**: the error for a string that cannot be
   parsed runs two sentences together ("…timezone (UTC).Failed to parse…").
 - **`datetime_utils.parse_datetime`** raises `TypeError` ("unknown format")

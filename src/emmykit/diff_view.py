@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import logging
 import os
 import re
@@ -203,7 +204,8 @@ def my_diff(orig_text:     str, changed_text: str,
             n=ctx, lineterm=""
         )
         header_re:   re.Pattern = re.compile(r"@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@")
-        for line in diff:
+        # Skip the two file header lines by their place: a deleted line that starts with "--" looks like one.
+        for line in itertools.islice(diff, 2, None):
             if line.startswith("@@"):  # hunk header?
                 # flush any leftover from the prior hunk
                 process_hunk()
@@ -213,8 +215,6 @@ def my_diff(orig_text:     str, changed_text: str,
                     continue
                 orig_lineno = int(m.group(1))
                 new_lineno  = int(m.group(2))
-                continue
-            if line.startswith(("---", "+++")):  # skip file header lines
                 continue
             tag, body = line[0], line[1:].rstrip("\n")
             if tag == " ":  # context line: flush and emit
