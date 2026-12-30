@@ -1,8 +1,10 @@
-"""`LLMs` model selection, run entirely offline.
+"""`LLMs` model selection, run without the network.
 
 The catalogue is a small sample handed to each `LLMs`. Only an OpenAI key is
 set, the internet check reports success, and every real socket connection
-fails, so a test that reached the network would notice.
+fails, so a test that reached the network would notice. The tests that use
+`this_machine_only` are the exception: they may connect to 127.0.0.1, and to
+nothing else.
 """
 
 from __future__ import annotations

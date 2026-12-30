@@ -214,9 +214,6 @@ Tools and scripts:
 Tests:
 
 - **Naming and documentation.** Text that describes an earlier design:
-  - The module docstring of `tests/test_llm.py` ("run entirely offline …
-    every real socket connection fails"): the tests that use
-    `this_machine_only` connect to 127.0.0.1.
   - `test_model_info_keeps_the_old_shape` (`tests/test_llm.py`) and
     `test_build_model_info_keeps_a_missing_table_skill_unknown`
     (`tests/test_llm_selection.py`).
