@@ -48,7 +48,8 @@ _SI_SUBMULTIPLES: tuple[tuple[int, str, str], ...] = (
     (-21, "z", "zepto"), (-24, "y", "yocto"), (-27, "r", "ronto"),
     (-30, "q", "quecto"),
 )
-# Only reachable in mode="full_si": these break the powers-of-1000 cadence.
+# Chosen automatically only in mode="full_si", though `as_unit` can name them in
+# any mode: these break the powers-of-1000 cadence.
 _SI_FULL_MULTIPLES: tuple[tuple[int, str, str], ...] = (
     (2, "h", "hecto"), (1, "da", "deka"),
 )

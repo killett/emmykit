@@ -1699,7 +1699,7 @@ Example:
     ('c', 0.01)
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/humanize.py#L310)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/humanize.py#L311)
 
 </details>
 
@@ -1762,7 +1762,7 @@ Raises:
     ValueError: If a negative precision (a total width) leaves too little room for the value.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/humanize.py#L610)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/humanize.py#L611)
 
 </details>
 
@@ -1838,7 +1838,7 @@ Example:
     '2.0 cm'
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/humanize.py#L520)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/humanize.py#L521)
 
 </details>
 
@@ -1891,7 +1891,7 @@ Returns:
     float: The rounded number, or the original number if it is smaller than 10^(-max_digits).
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/humanize.py#L675)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/humanize.py#L676)
 
 </details>
 
@@ -1908,7 +1908,7 @@ Return floor(log10(|x|)), clamped to -max_digits for very small |x|.
 For x == 0, returns -max_digits.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/humanize.py#L662)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/humanize.py#L663)
 
 </details>
 
