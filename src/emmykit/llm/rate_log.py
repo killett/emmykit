@@ -154,9 +154,10 @@ class RateLog:
                 provider, model, capped, applied, int(tokens_in), int(tokens_out)
             )
         except Exception as error:  # noqa: BLE001 - fail open
-            logging.debug(  # noqa: LOG015 - as in llm/__init__
-                "Rate throttling skipped for %s/%s: %s", provider, model, error
-            )
+            if logging.getLogger().isEnabledFor(logging.DEBUG):
+                logging.debug(  # noqa: LOG015 - as in llm/__init__
+                    "Rate throttling skipped for %s/%s: %s", provider, model, error
+                )
             return Grant()
 
     def finish(
@@ -234,9 +235,10 @@ class RateLog:
                         (model, *figures, now),
                     )
         except Exception as error:  # noqa: BLE001 - fail open
-            logging.debug(  # noqa: LOG015 - as in llm/__init__
-                "Rate log not updated for %s: %s", model, error
-            )
+            if logging.getLogger().isEnabledFor(logging.DEBUG):
+                logging.debug(  # noqa: LOG015 - as in llm/__init__
+                    "Rate log not updated for %s: %s", model, error
+                )
 
     def release(self, row: int | None) -> None:
         """Remove the reservation of a request that was never sent.
@@ -255,9 +257,10 @@ class RateLog:
             with self._writing() as conn:
                 conn.execute("DELETE FROM requests WHERE rowid=?", (row,))
         except Exception as error:  # noqa: BLE001 - fail open
-            logging.debug(  # noqa: LOG015 - as in llm/__init__
-                "Rate log reservation not released: %s", error
-            )
+            if logging.getLogger().isEnabledFor(logging.DEBUG):
+                logging.debug(  # noqa: LOG015 - as in llm/__init__
+                    "Rate log reservation not released: %s", error
+                )
 
     def learned(self) -> dict[str, RateLimits]:
         """Return the limits that responses have stated.
@@ -269,9 +272,10 @@ class RateLog:
             rows = self._read("SELECT model, rpm, tpm_in, tpm_out, tpm_sum FROM limits")
             return {model: RateLimits(*figures) for model, *figures in rows}
         except Exception as error:  # noqa: BLE001 - fail open
-            logging.debug(  # noqa: LOG015 - as in llm/__init__
-                "Learned rate limits not read: %s", error
-            )
+            if logging.getLogger().isEnabledFor(logging.DEBUG):
+                logging.debug(  # noqa: LOG015 - as in llm/__init__
+                    "Learned rate limits not read: %s", error
+                )
             return {}
 
     def speeds(self) -> dict[str, float]:
@@ -295,9 +299,10 @@ class RateLog:
                 rates.setdefault(model, []).append(tokens / seconds)
             return {model: statistics.median(found) for model, found in rates.items()}
         except Exception as error:  # noqa: BLE001 - fail open
-            logging.debug(  # noqa: LOG015 - as in llm/__init__
-                "Model speeds not read: %s", error
-            )
+            if logging.getLogger().isEnabledFor(logging.DEBUG):
+                logging.debug(  # noqa: LOG015 - as in llm/__init__
+                    "Model speeds not read: %s", error
+                )
             return {}
 
     def _connect(self, wait: float) -> sqlite3.Connection:

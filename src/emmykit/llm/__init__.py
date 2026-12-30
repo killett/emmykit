@@ -2522,7 +2522,7 @@ class LLMs:
                 if row is not None:
                     learned = read_limits(row.host, result.headers)
             except Exception as error:
-                logging.debug("Rate limits not read for %s: %s", model, type(error).__name__)
+                if logging.getLogger().isEnabledFor(logging.DEBUG): logging.debug("Rate limits not read for %s: %s", model, type(error).__name__)
             if isinstance(result, Reply):
                 log.finish(model, reservation, tokens_in=result.tokens_in, tokens_out=result.tokens_out, seconds=seconds,
                            learned=learned)
@@ -2531,7 +2531,7 @@ class LLMs:
             else:
                 log.finish(model, reservation, tokens_out=0, learned=learned)
         except Exception as error:
-            logging.debug("Rate log not updated for %s: %s", model, type(error).__name__)
+            if logging.getLogger().isEnabledFor(logging.DEBUG): logging.debug("Rate log not updated for %s: %s", model, type(error).__name__)
 
     # --- END: rate throttling helpers ---
 

@@ -13,6 +13,10 @@ All notable changes to `emmykit` are documented here. Format follows
   numbered the lines after them too low. Only `diff_choice=0` was right. The
   fixers of `lint` ask "Apply these changes?" below this diff, so they could ask
   about a change without showing all of it.
+- The debug messages about the rate log, and about rate-limit headers that cannot
+  be read, no longer set up logging in a program that has not done so itself. They
+  added a handler to the root logger, and a later `logging.basicConfig()` of the
+  program then did nothing. Warnings still do this, as they are meant to be seen.
 
 ## [0.12.0] - 2026-12-28
 
