@@ -2178,16 +2178,22 @@ def test_before_any_config_the_default_strictness_applies(monkeypatch: pytest.Mo
 ELSEWHERE = "http://user:hunter2@elsewhere:9/v1"
 
 
+def _google_catalogue(**fields: Any) -> Catalogue:
+    """Return the sample with the host Google and its model `gemini-x`, which has a price and these fields."""
+    host = HostInfo(id="google", name="Google", env=("GEMINI_API_KEY",))
+    row = CatalogueEntry(host="google", model_id="gemini-x", display_name="Gemini X",
+                         price_input=1e-6, price_output=1e-6, **fields)
+    return sample_catalogue().extended([host], [row])
+
+
 def _with_google(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> tuple[Catalogue, Path]:
     """Set a Google key; return the sample with a Google model, and a policy file that clears it.
 
     Google's own address is not among those that strict mode knows.
     """
     monkeypatch.setenv("GEMINI_API_KEY", "k")
-    host = HostInfo(id="google", name="Google", env=("GEMINI_API_KEY",))
-    row = CatalogueEntry(host="google", model_id="gemini-x", display_name="Gemini X", lab="google",
-                         context=100_000, price_input=1e-6, price_output=1e-6)
-    return sample_catalogue().extended([host], [row]), _policy_file(tmp_path, '"google/gemini-x" = true')
+    catalogue = _google_catalogue(lab="google", context=100_000)
+    return catalogue, _policy_file(tmp_path, '"google/gemini-x" = true')
 
 
 def test_strict_mode_leaves_out_a_host_that_a_variable_redirects(
@@ -2294,10 +2300,7 @@ def test_a_mapped_host_is_redirected_by_its_litellm_name(
     """Fails if only GOOGLE_... is looked at, when LiteLLM reads GEMINI_... for the host."""
     monkeypatch.setenv("GEMINI_API_KEY", "k")
     monkeypatch.setenv("GEMINI_API_BASE", ELSEWHERE)
-    host = HostInfo(id="google", name="Google", env=("GEMINI_API_KEY",))
-    row = CatalogueEntry(host="google", model_id="gemini-x", display_name="Gemini X",
-                         context=100_000, price_input=1e-6, price_output=1e-6)
-    models = LLMs(catalogue=sample_catalogue().extended([host], [row]))
+    models = LLMs(catalogue=_google_catalogue(context=100_000))
     models.apply_config(LLMConfig(**LENIENT, hosts="google"))
     assert "GEMINI_API_BASE" in caplog.text
 
@@ -2712,10 +2715,7 @@ def test_token_counting_uses_the_litellm_model_string(monkeypatch: pytest.Monkey
         return 7 + sum(len(message["content"]) for message in messages)
 
     _module(monkeypatch, token_counter=count)
-    host = HostInfo(id="google", name="Google", env=("GEMINI_API_KEY",))
-    row = CatalogueEntry(host="google", model_id="gemini-x", display_name="Gemini X",
-                         price_input=1e-6, price_output=1e-6)
-    models = LLMs(catalogue=sample_catalogue().extended([host], [row]))
+    models = LLMs(catalogue=_google_catalogue())
     models.apply_config(LLMConfig(**LENIENT, hosts="google"))
 
     assert models._count_chat_tokens([{"role": "user", "content": "hi"}], name) == 9

@@ -213,9 +213,6 @@ Tools and scripts:
 
 Tests:
 
-- **Redundant.** Copies with one reason to change:
-  - *Unchecked:* the Google host and row of `_with_google` in
-    `tests/test_llm.py` are built again inline in two tests.
 - **Naming and documentation.** Text that describes an earlier design:
   - The module docstring of `tests/test_llm.py` ("run entirely offline …
     every real socket connection fails"): the tests that use
