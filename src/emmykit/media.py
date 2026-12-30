@@ -71,7 +71,7 @@ def find_ffmpeg() -> str | None:
             path_p = ensure_file(p)
             return os.fspath(path_p)
 
-    # 3) Typical Conda/Miniconda/Mambaforge locations
+    # Collected here and checked last, as step 4: typical Conda/Miniconda/Mambaforge locations
     sp = Path(sys.prefix)  # current Python env prefix
     candidates = [
         sp / "bin"     / "ffmpeg",              # Unix-like
@@ -79,7 +79,7 @@ def find_ffmpeg() -> str | None:
         sp / "Scripts" / "ffmpeg.exe",          # Windows (alt)
     ]
 
-    # 4) Common Windows installs (adjust or extend as you like)
+    # ... and common Windows installs (adjust or extend as you like)
     candidates += [
         Path(r"C:\Program Files\ffmpeg\bin\ffmpeg.exe"),
         Path(r"C:\Program Files (x86)\ffmpeg\bin\ffmpeg.exe"),
@@ -88,7 +88,7 @@ def find_ffmpeg() -> str | None:
         Path(r"C:\msys64\usr\bin\ffmpeg.exe"),
     ]
 
-    # 5) Optional: imageio-ffmpeg packaged binary if user has it
+    # 3) Optional: imageio-ffmpeg packaged binary if user has it
     try:
         import imageio_ffmpeg  # type: ignore
         p_str: str | None = imageio_ffmpeg.get_ffmpeg_exe()
@@ -105,6 +105,7 @@ def find_ffmpeg() -> str | None:
             "Failed to find imageio-ffmpeg: %s", e
         )
 
+    # 4) The first of the locations collected above that exists
     for c in candidates:
         if safe_exists(c):
             return os.fspath(c)
@@ -123,8 +124,8 @@ def set_system_volume(percent: int, tolerance: int = 1,
     Args:
         percent:     Desired volume level (0–100).
         tolerance:   Allowed percent difference when verifying (default: 1%).
-        change_mute: If set to "mute", the function will mute the audio instead of
-                     setting a specific volume. If set to "unmute", it will unmute
+        change_mute: If set to "mute", the function will also mute the audio, after
+                     setting the volume. If set to "unmute", it will unmute
                      the audio. If None, it will not change the mute state.
         force_pactl: If True, always use pactl even if pulsectl is available (default: False).
 
@@ -333,9 +334,9 @@ def get_video_duration_seconds(path: str | os.PathLike[str],
         The duration of the video in seconds as a float.
 
     Raises:
-        FileNotFoundError: If the given path does not exist or is not a file.
-        RuntimeError:      If duration could not be determined by any available method.
-        ValueError:        If a probe returns an invalid or non-positive duration.
+        FileNotFoundError:         If the given path does not exist or is not a file.
+        RuntimeError:              If duration could not be determined by any available method.
+        subprocess.TimeoutExpired: If `ffprobe` or `mediainfo` runs for longer than `timeout`.
     """
     import json
     import shutil

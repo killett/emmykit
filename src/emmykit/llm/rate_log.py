@@ -19,7 +19,7 @@ from dataclasses import astuple, dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from emmykit.llm.rate_limits import AppliedLimits, RateLimits
+from emmykit.llm.rate_limits import _MOST, AppliedLimits, RateLimits
 
 if TYPE_CHECKING:
     import sqlite3
@@ -31,7 +31,6 @@ MIN_SPEED_TOKENS = 50  # a shorter reply says little about speed
 
 _WINDOW = 60.0  # seconds
 _DAY = 86_400.0  # seconds
-_MOST = 2**63 - 1  # the largest whole number that SQLite holds
 _KEPT = _DAY  # requests older than this are deleted
 # The longest waits for a lock, in seconds: before a request, and for everything else.
 _SEND_WAIT = 5.0

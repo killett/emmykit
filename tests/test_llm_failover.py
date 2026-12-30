@@ -701,7 +701,6 @@ def test_a_host_is_put_off_for_one_run_only() -> None:
     """Fails if the next run ranks the host's other models last."""
     world = World({"one/a": [TransientError("500")], "two/c": ["pong"]})
     world.run(A, B, C, retries=0)
-    world.asked.clear()
     second = World({"one/b": ["pong"]})
     second.cooldowns = world.cooldowns
 
@@ -722,7 +721,6 @@ def test_a_host_that_hangs_is_put_off_until_its_model_is_back() -> None:
     with pytest.raises(FailoverError):
         world.run(A, max_wait=0.0)
     world.took = 1.0
-    world.asked.clear()
 
     assert world.run(A, B, C)[0] == "two/c"
     assert world.run(B, C)[0] == "one/b"
@@ -1270,12 +1268,14 @@ def test_any_other_failure_shows_that_there_is_a_connection(
     assert world.asked == asked
 
 
+class LibraryMissingError(TransientError):
+    """A failure with a kind of its own: a model's library is not installed, so nothing was tried."""
+
+    kind = "library missing"
+
+
 def test_a_request_that_was_never_tried_says_nothing_of_the_connection() -> None:
     """Fails if a kind of its own, such as a missing library, passes for a lost host."""
-
-    class LibraryMissingError(TransientError):
-        kind = "library missing"
-
     missing = LibraryMissingError("no library", connection=True, timed_out=True)
     world = World({"one/a": [LOST] * 2, "two/c": [missing], "three/d": [LOST, "pong"]})
 
@@ -1511,10 +1511,6 @@ def test_a_request_that_was_never_sent_does_not_count_as_one(waited: float) -> N
 
     With a single place, the second phase ends after it has looked at one model.
     """
-
-    class LibraryMissingError(TransientError):
-        kind = "library missing"
-
     missing = LibraryMissingError("no library", connection=True, timed_out=True)
     world = World({"one/a": ["pong"], "two/c": [missing]})
     _rest(world, "one/a", 160.0, "temporary failure")

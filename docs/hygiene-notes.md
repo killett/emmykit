@@ -4,6 +4,11 @@ A running log of smells that hygiene passes looked at and **deliberately kept**,
 with the reason, so later passes don't argue about them again. Locations are
 `module.function`, not line numbers, which drift.
 
+The pass of 2026-12-29 changed no code, so what it found and left open is
+logged here too, under "Open findings" at the end. Delete an entry there once
+it is fixed or decided. Its safe fixes were made the next day and are gone
+from the list.
+
 ## Pass of 2026-10-18/19 (whole repo)
 
 ### Kept because the design asks for it
@@ -69,15 +74,285 @@ with the reason, so later passes don't argue about them again. Locations are
   through the tuple and set branches' post-processing, which reads worse than
   the explicit copies.
 - **The bugbear options built twice**: as command-line flags in
-  `lint._gather_via_cli` and as keyword arguments in `run_flake8`. They feed
-  two different flake8 interfaces, so one helper would need both shapes.
+  `lint._gather_flake8_issues` and as keyword arguments in `run_flake8`. They
+  feed two different flake8 interfaces, so one helper would need both shapes.
 - **`safe_paths`' suppressed-errno debug log, written four times.** A helper
   must keep `return_method_name()` pointing at the right frame, and `safe_paths`
   is a third covered by tests.
-- **`llm`'s `getattr(cfg, …, default)` calls, the `"multi_objective"` literal
-  and the `9e9` unknown-price placeholder.** The placeholder is an open bug
-  (it flips the cheapest-model choice), and the rest is best cleaned up with
-  `llm`'s other open bugs.
+- **`llm`'s `getattr(cfg, …, default)` calls and the `"multi_objective"`
+  literal.** Best cleaned up with `llm`'s other open bugs. (Corrected
+  2026-12-29: this note also listed a `9e9` unknown-price placeholder as an
+  open bug. The December rewrite removed it: an unknown price is now marked
+  `meta["price_unknown"]` in `LLMs._build_model_info` and handled in
+  `LLMs._pool_of`. One `getattr(cfg, …, default)` is left, in
+  `LLMs._probe_provider_available`. The `9E99` of `_DEFAULT_MODEL_PARAMETERS`
+  is another sentinel, which PROGRESS.md lists.)
 - **Private entries in `tools/_layout.json`.** Only public names are read now;
   the private ones served the deleted `tools/extract_symbols.py`. Deriving the
   whole map from the module ASTs would retire the file.
+
+## Pass of 2026-12-29 (whole repo, audit only)
+
+This pass changed no code. It was the first to see the `llm` package of the
+December rewrite. What it kept comes first; what it found and left open is
+under "Open findings" below.
+
+Its safe fixes were made on 2026-12-30, on the branch
+`refactor/hygiene-2026-12-29`. What is left open is the list for the owner's
+decision and the possible bugs: none of those has been fixed or decided.
+
+### Kept because the copies model different things
+
+- **Two duration parsers, each with its own `_SECONDS` table.**
+  `llm.rate_limits._duration` reads a reset header such as `100ms` or `7m12s`;
+  `llm.litellm_transport._named_delay` reads a delay out of the words of a
+  refusal. Different grammars.
+- **Two mappings from an HTTP status to a kind of error**:
+  `llm.litellm_transport.classify` and `llm.local_transport._refusal`. They
+  differ on purpose: a 403 is a model that is not available from a provider and
+  an account refusal from a local server, and each has a test
+  (`tests/test_llm_litellm_transport.py`, `tests/test_llm_local_transport.py`).
+- **`llm.transport.whole_number` and `llm.rate_log._count`**: the second adds
+  the bound of what SQLite holds.
+- **`_message` in both `llm.litellm_transport` and `llm.local_transport`**:
+  different inputs.
+
+### Kept because a test or the public surface pins them
+
+- **`llm.transport._delta_text`**, which reads a streamed fragment although
+  neither transport asks for a stream (`llm.local_transport` sends
+  `"stream": False`). It is one of the shapes the public `reply_text` accepts,
+  and `tests/test_llm_transport.py` has cases for it.
+- **The debug line "refresh skipped: it failed less than an hour ago" in
+  `llm.refresh._refresh_if_due`**, which says `REFRESH_RETRY_AFTER` in words.
+  It is log text, so changing it is not behavior-preserving.
+- **`SPEED_PROMPT` written out again in `tests/test_llm_live_check.py`**: it
+  pins the prompt that `scripts/llm_live_check.py` sends, like the tag literals
+  of `tests/test_json_registry.py`.
+
+### Left for now: not clearly an improvement
+
+- **`llm.__main__._stale` repeating the test of `llm.refresh._age`** (no time,
+  or a time without a zone, is unknown). Three lines; the limit is shared
+  (`STALE_WARNING_AGE`) and the two report differently.
+- **`LLMs._build_model_info` and `LLMs._hydrated` reading the public
+  `model_info` back**, and the names `_old_shape` / `_old_shapes`. Consistent
+  as long as that view is built one-to-one from the catalogue rows.
+- **The same decisions tested at two levels**: through `LLMs.apply_config` in
+  `tests/test_llm.py` and through `load_rows` in `tests/test_llm_loading.py`.
+  `load_rows` also serves the command line, and the `LLMs` tests check the
+  warnings and `model_info` too.
+- **`NOW`, `OLD`, `LOGGER` and `_warnings` written out in both
+  `tests/test_llm_refresh.py` and `tests/test_llm_scores_refresh.py`.** The
+  two files test the two halves of `llm/refresh.py`, whose split PROGRESS.md
+  defers; the copies would then part.
+- **Test constants that arrived after the tests that could use them**: `MINI`,
+  `LUNA`, `SOL`, `LOCAL`, `PAID` and `ELSEWHERE` in `tests/test_llm.py`, `D`
+  and `BOX` in `tests/test_llm_failover.py`. Older tests still spell the
+  values out; replacing them all is churn.
+- **The second assertion of
+  `tests/test_hosts.test_computer_name_constant_matches_a_fresh_lookup`**,
+  which repeats the expression that defines `hosts.IS_NASA_COMPUTER`.
+- **The `if logger.isEnabledFor(logging.DEBUG): logger.debug(...)` guards in
+  `io_subprocess.my_popen` and `my_fopen`.** Since 0.11.0 these call a
+  `Logger` object, which installs no handler, so the reason given above for
+  guarding `logging.debug()` does not apply to them. They are harmless and
+  match the rest of the file.
+
+### Open findings
+
+Audited at commit `778553f`. The entries that were safe to fix are fixed;
+nothing else below has been fixed or decided. An entry marked *unchecked*
+rests on one reviewer's reading; the others were checked against the code a
+second time.
+
+#### Safe to fix: low risk and strictly behavior-preserving
+
+Nothing is left. The entries were worked through on 2026-12-29 and 30, on the
+branch `refactor/hygiene-2026-12-29`, with the gate green after each commit:
+7,041 passed and 2 skipped at the end, 17 more than at the audit, all of them
+characterization tests. Each entry marked *unchecked* held when it was checked
+against the code. Two things moved to the list below: the second file check in
+`text.fix_mojibake`, and the new name of one test.
+
+The work left two things that the lists below do not say:
+
+- `llm.rate_log` now imports `llm.rate_limits._MOST`, in place of a copy of
+  it. That is a fourth case for the entry "Private names imported across
+  modules".
+- `pixi run -q typecheck` reports 110 errors, where it reported 2,132. Five
+  of them were hidden until the names in the annotations of `datetime_utils`
+  were bound for type checkers: a `tzinfo | str` passed to `astimezone` and
+  to `replace` in `datetime_utils._finalize_datetime`, a `.strip` on a value
+  that may be a date in `datetime_utils.parse_datetime` (reported twice), and
+  an `object` passed to `parse_timezone` in `tests/test_datetime_utils.py`.
+  The `.strip` is a possible bug, confirmed by running: `parse_datetime` of a
+  `datetime` or a `datetime64` with `format_str="JD"` raises `AttributeError`.
+  The others were not looked into.
+
+#### Needs the owner's decision
+
+- **An unknown `selection_strategy`.** `LLMs.apply_config` silently uses
+  cheapest and still stores the unknown name, which `describe_selection()`
+  then reports. `LLMs.alternative_model` raises `ValueError` for the same
+  name. Making them agree changes behavior.
+- **Fields that are written and never read**: `HostInfo.openai_compatible`,
+  `CatalogueEntry.open_weights` and `Catalogue.family_labs` in
+  `llm.catalogue`. All three are public, and the first two are keys of
+  catalogue file format 2.
+- **`PolicyError` is imported into `emmykit.llm` and not used there.** The
+  package has no `__all__`, so nothing says whether it is a re-export.
+- **Loading the scores for a catalogue is coded twice**, in
+  `LLMs._load_models` and in `main` of `llm.__main__`, and the `refresh`
+  argument has drifted: `LLMs` passes `"never"` unless the catalogue came from
+  the cache, and the command line always passes its mode.
+- **`_mapping`, `_text` and `_parse_time` are identical in `llm.models_dev`
+  and `llm.scores_data`.** One home for them needs a new private module, which
+  touches the layout pins.
+- **"Is this an OpenAI model" is decided two ways** in the fallback token
+  count: by the host's display name in `LLMs._count_chat_tokens`, and by host,
+  lab or name prefix in `LLMs._count_text`. Making them agree changes
+  estimates.
+- **About 100 lines of docstring-style checking in `lint` cannot run.**
+  `_FormatChecker` is only ever built with the default `doc_style="None"`, so
+  `_check_docstring_style` returns at once. A note-to-self `logging.warning`
+  sits in the dead part.
+- **`introspection.if_filepath_then_read`.** Its `except` clauses for
+  `FileNotFoundError`, `PermissionError` and `UnicodeDecodeError` are
+  unreachable, since `my_fopen` returns `None` for all three, and the
+  docstring promises a re-raise.
+- **`media.extract_and_concatenate_segments(subtitle_file)`.** The required
+  argument is only printed; ffmpeg never gets it. Public signature.
+- **A commented-out ipinfo block in `system.detect_country`**, which names a
+  variable that exists nowhere (`ipinfo_timeout_seconds`).
+- **Private names imported across modules**: `file_io._replace_atomically` by
+  `llm.refresh`; `llm.policy._unknown_hosts_error` by `llm` and
+  `llm.__main__`; `llm.local._without_secrets` by `llm`.
+- **`llm.failover._MAX_DETAIL` and `llm.transport.MAX_MESSAGE`** are both
+  300, the length an error text is cut to.
+- **The fixture that refuses sockets, clears the environment and fakes keys
+  is written out per file**: `offline_with_openai_key` and
+  `this_machine_only` in `tests/test_llm.py`, `environment` in
+  `tests/test_llm_complete.py`, `world` in `tests/test_llm_outages.py`, and
+  inline in `tests/test_llm_cli.py` and `tests/test_llm_snapshot.py`. The
+  lists of variables have drifted (see the possible bugs), and fake clocks
+  are rebuilt per file too. One shared fixture is a medium-risk change.
+- **Tests that check less than they say.**
+  `test_llm_section_carries_the_module_docstring`
+  (`tests/test_readme_generator.py`) takes a slice that now also spans the
+  `llm.failover` section. `test_shifting_stops_as_soon_as_the_threshold_is_met`
+  (`tests/test_palette.py`) would pass for a result of `#FFFFFF`.
+- **`OPENAI` in `tests/test_llm_rate_limits.py`** equals `OPENAI_LIMITS` of
+  `tests/_llm_fakes.py`, beside `ANTHROPIC` and `MISTRAL` samples that exist
+  only there. Import the shared one, or move all three.
+- *Unchecked:*
+  - `llm.failover._is_unsent` and `_Run._sent` use "sent" in another sense
+    than `TransportError.sent`.
+  - A broad `except Exception` without an intent comment in
+    `lint.multireplace` (silent when `verbose=False`) and twice in
+    `json_io.from_jsonable`.
+  - `_every_chat_row` in `llm.__main__` repeats a filter of `llm.loading`
+    ("an override of a row that exists but was left out is not misspelt").
+  - `io_subprocess.my_fopen` repeats the pair "log an error, or an info if
+    errors are suppressed" eleven times.
+  - Two `__file__` leftovers of the single-file days: `files.verify_script`
+    logs that the script is "in" `files.py`, and
+    `treeview.treeview_new_files` hides only its own module.
+  - `test_build_model_info_keeps_a_missing_table_skill_unknown` patches three
+    private methods to assert what tests through `list_candidates()` cover.
+  - `test_check_knows_the_litellm_name_of_a_host` and
+    `test_refresh_reports_success` (`tests/test_llm_cli.py`) each assert a
+    subset of what another test of the same call asserts.
+  - `test_the_first_metric_wins_over_a_better_later_one`,
+    `test_a_parent_must_be_strictly_earlier` and
+    `test_a_skill_of_zero_is_known` (`tests/test_llm_scores.py`) each assert
+    one row of a table that another test checks in full.
+  - `scripts/llm_live_check.py` reads the private `LLMs._hosts` and
+    `LLMs._entries`.
+  - The comment on `LAYER_ORDER` in `tools/generate_readme.py` says that
+    sections come out top-down, but two entries sit out of order.
+  - `tests/test_llm.py` uses names hundreds of lines before it defines them,
+    and its strict-mode tests are in two places.
+  - `RateLog._open`: PROGRESS.md says that the condition
+    `new or wait >= _SEND_WAIT` is no longer needed. The reviewer agrees and
+    adds that the comment above it is stale, but that dropping it is not
+    neutral: `finish()` and `release()` would then also try to switch a file
+    to WAL.
+- **The name of `test_build_model_info_keeps_a_missing_table_skill_unknown`**
+  (`tests/test_llm_selection.py`) still speaks of the table of the earlier
+  design. Moved here from "Safe to fix" on 2026-12-30: its docstring is
+  fixed, but an entry above, on what the same test duplicates, names it and
+  may end in its removal, so the new name waits for that decision.
+- **The "is not a file" check in `text.fix_mojibake`**, right after
+  `ensure_file()` has raised for the same condition. Moved here from "Safe to
+  fix" on 2026-12-30: a file that vanishes between the two still reaches it,
+  so without it the error that is logged is another one.
+
+#### Possible bugs
+
+Not hygiene: each needs its own fix, with a test.
+
+Confirmed by running:
+
+- **`diff_view.my_diff`** (default `diff_choice`): the check that skips the
+  `---` and `+++` file headers also drops body lines. A deleted line
+  `-- sql comment` is not shown, and the line after it is numbered one too
+  low. An added line that starts with `++` is caught by the same check.
+- **`datetime_utils.parse_datetime`**: the error for a string that cannot be
+  parsed runs two sentences together ("…timezone (UTC).Failed to parse…").
+- **`datetime_utils.parse_datetime`** raises `TypeError` ("unknown format")
+  for an instance of a subclass of `datetime.datetime`. Possibly intended.
+- **`_inline_comment_for_lineno` in `tools/generate_readme.py`** catches
+  `tokenize.TokenizeError`, which does not exist; the name is `TokenError`.
+  Unreachable in practice, as the text has just passed `ast.parse`.
+
+Confirmed by reading:
+
+- **Root `logging.debug()` without the `isEnabledFor` guard**: twice in
+  `LLMs._settle`, and once each in `RateLog.reserve`, `finish`, `release`,
+  `learned` and `speeds`. In a program without logging set up, the first one
+  reached installs a stderr handler, which the guards exist to prevent (see
+  the pass of October).
+- **`LLMs._probe_provider_available`**: `availability_probe_ttl_sec=0`
+  becomes 60 s through `float(… or 60.0)`. The reviewer adds that 0 means
+  "ask every time" where the same setting is used elsewhere (*unchecked*).
+- **`LLMs._count_text`**: when no transport can count, a `gpt-6` name gets
+  `cl100k_base`, because the list of newer families stops at `gpt-5`. It
+  affects an estimate only.
+- **`introspection.if_filepath_then_read`**: an existing empty file logs
+  "Could not read file" at ERROR and returns `""`.
+- **`logging_utils.return_method_name`** calls `frame.clear()` on a frame
+  that is still running, which always raises; a DEBUG line "Failed to clear
+  frame" follows each time. The reviewer ran it.
+- **`system.is_process_running`**: a failure of `pgrep` itself returns False
+  without a word.
+- **`run_raw` in `scripts/llm_live_check.py`**: `usage = answer["usage"] or
+  {}` is followed by `usage[name]`, so an answer without usage raises
+  `KeyError` after paid requests. `choose_cases` there adds the "library"
+  case twice for a provider whose priced models all refuse a temperature.
+- **`world` in `tests/test_llm_outages.py`** does not clear
+  `EMMYKIT_LLM_POLICY` or `LLM_MODEL_SCORES_JSON`, which `environment` in
+  `tests/test_llm_complete.py` does. A value in the developer's shell is then
+  read by the tests of that file.
+- **`environment` in `tests/test_llm_complete.py`** does not clear `*_PROXY`,
+  which the three other fixtures that drive the real LiteLLM do.
+
+Unchecked:
+
+- **Logging before `fallback_logging_config()`**: `lint.run_flake8` logs
+  before it calls it, and `lint.run_mypy`, `safe_paths.ensure_file`,
+  `files.verify_script` and `system.detect_country` log without calling it.
+  As the first emmykit call of a program without logging, they leave the root
+  logger at WARNING and later INFO lines are lost: the failure that 0.11.0
+  fixed for `my_fopen` and `my_popen`.
+- **`files.filename_format("abc def ghi", max_length=7)`** gives `abc`, and
+  `max_length=8` gives `abc_def_`; a comment there describes a check that the
+  code does not make.
+- **`llm.litellm_transport.classify`**: a connection that the provider resets
+  after the request went out is classed as "could not connect"
+  (`_is_no_connection`), with `sent=False`. The host then rests as
+  unreachable and the rate-log reservation is released. The stage 3 plan and
+  a test ask for this mapping, so it may be intended.
+- **`safe_paths.safe_exists`** may answer differently on Python 3.14, if
+  `Path.exists()` there returns False for any `OSError`. Not run: it is from a
+  reviewer's memory of the documentation.

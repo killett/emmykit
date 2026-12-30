@@ -6,7 +6,7 @@ import csv
 import io
 import json
 import zipfile
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from datetime import UTC, datetime
 from typing import Any
 
@@ -242,6 +242,12 @@ def epoch_zip_sample(scores: Mapping[str, float] = EPOCH_SAMPLE) -> bytes:
     return buffer.getvalue()
 
 
+# The metrics of the accepted rule, in the rule's order.
+TB_MAX = MetricId("Terminal-Bench", "4.1", "max effort")
+DEEP_SWE = MetricId("DeepSWE", "1.1")
+METRICS = (TB_MAX, DEEP_SWE)
+
+
 def _item(
     name: str,
     score: float,
@@ -352,17 +358,34 @@ def full_models_json_sample() -> dict[str, Any]:
     return {**models_json_sample(), **fillers}
 
 
-def sample_scores() -> ScoresData:
-    """Both scores documents, reduced and parsed, as an in-memory copy."""
+def sample_scores(
+    document: Mapping[str, Any] | None = None,
+    epoch: Mapping[str, float] = EPOCH_SAMPLE,
+    metrics: Collection[MetricId] | None = None,
+    fetched_at: datetime = FETCHED,
+) -> ScoresData:
+    """Both scores documents, reduced and parsed, as an in-memory copy.
+
+    Args:
+        document: A ``models.json`` to reduce in place of the full sample.
+        epoch: Epoch's scores to reduce in place of the sample's.
+        metrics: The rule metrics to reduce for; ``None`` means the sample rule's.
+        fetched_at: When both documents were fetched.
+    """
+    if document is None:
+        document = full_models_json_sample()
+    if metrics is None:
+        metrics = METRICS
     return ScoresData(
         epoch=parse_epoch_index_file(
-            reduce_epoch_index(epoch_zip_sample(), fetched_at=FETCHED), layer="memory"
+            reduce_epoch_index(epoch_zip_sample(epoch), fetched_at=fetched_at),
+            layer="memory",
         ),
         benchmarks=parse_benchmarks_file(
             reduce_benchmarks(
-                json.dumps(full_models_json_sample()).encode(),
-                code_metrics=sample_rule().code_metrics,
-                fetched_at=FETCHED,
+                json.dumps(document).encode(),
+                code_metrics=metrics,
+                fetched_at=fetched_at,
             ),
             layer="memory",
         ),
@@ -372,10 +395,7 @@ def sample_scores() -> ScoresData:
 def sample_rule() -> ScoreRule:
     """The accepted rule: Terminal-Bench, then DeepSWE, and the one alias."""
     return ScoreRule(
-        code_metrics=(
-            MetricId("Terminal-Bench", "4.1", "max effort"),
-            MetricId("DeepSWE", "1.1"),
-        ),
+        code_metrics=METRICS,
         general_aliases={"Mistral Small 3.1 24B": "Mistral Small 3.1"},
         source="sample",
     )

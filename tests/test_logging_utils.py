@@ -5,7 +5,7 @@ from __future__ import annotations
 import datetime
 import logging
 import os
-from collections.abc import Iterator
+import re
 from pathlib import Path
 
 import pytest
@@ -79,30 +79,14 @@ def test_levels_up_names_a_caller_further_up() -> None:
 
 # --- configure_logging and MaxLevelFilter -------------------------------------
 
-@pytest.fixture
-def root_with_sentinel() -> Iterator[tuple[logging.Logger, logging.Handler]]:
-    """Give the root logger one known handler for the test, restoring it afterwards."""
-    root = logging.getLogger()
-    saved_handlers, saved_level = root.handlers[:], root.level
-    sentinel = logging.NullHandler()
-    root.handlers = [sentinel]
-    yield root, sentinel
-    for handler in root.handlers:
-        if handler not in saved_handlers:
-            handler.close()
-    root.handlers, root.level = saved_handlers, saved_level
-
-
 def test_configure_logging_keeps_existing_handlers_when_log_files_fail(
-    tmp_path: Path, root_with_sentinel: tuple[logging.Logger, logging.Handler],
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """If the second log file can't be opened, nothing changes and the first is closed.
 
     Fails if the root handlers are cleared before the files are opened, which
     leaves the program with no logging at all, or if the first file is leaked.
     """
-    root, sentinel = root_with_sentinel
     opened: list[logging.FileHandler] = []
 
     class SecondFails(logging.FileHandler):
@@ -115,11 +99,12 @@ def test_configure_logging_keeps_existing_handlers_when_log_files_fail(
             opened.append(self)
 
     monkeypatch.setattr(logging, "FileHandler", SecondFails)
-    before = root.handlers[:]  # the sentinel, plus pytest's own capture handlers
-    assert sentinel in before
+    with unconfigured_logging() as root:
+        sentinel = logging.NullHandler()  # the one handler that the program had set up
+        root.addHandler(sentinel)
 
-    assert configure_logging("demo", logdir=tmp_path) is None
-    assert root.handlers == before
+        assert configure_logging("demo", logdir=tmp_path) is None
+        assert root.handlers == [sentinel]
     assert opened[0].stream is None  # closed
 
 
@@ -169,6 +154,34 @@ def test_each_level_goes_to_its_files_and_to_one_console_stream(
         ".demo-log-20260102-030405.err": "warning\nbetween\nerror\ncritical\n",
     }
     assert memory.logs == ["error", "critical"]
+
+
+def test_a_fallback_line_carries_the_time_to_the_second_and_the_level(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Fails if a line loses its time or level, or the time gains the milliseconds of the configured format."""
+    with unconfigured_logging():
+        fallback_logging_config()
+        logging.info("hello")
+
+    assert re.fullmatch(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d - INFO - hello\n", capsys.readouterr().err)
+
+
+def test_a_configured_line_carries_the_time_to_the_millisecond_and_the_level(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Fails if a line of the files, the console or the memory loses its time or level, or its milliseconds."""
+    with unconfigured_logging():
+        memory = configure_logging("demo", logdir=tmp_path)
+        assert memory is not None
+        logging.error("hello")
+
+    line = r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3} - ERROR - hello"
+    [in_err_file] = [text for name, text in _log_files(tmp_path).items() if name.endswith(".err")]
+    assert re.fullmatch(line + "\n", in_err_file)
+    assert re.fullmatch(line + "\n", capsys.readouterr().err)
+    assert len(memory.logs) == 1
+    assert re.fullmatch(line, memory.logs[0])
 
 
 def test_print_all_errors_repeats_the_captured_errors_in_order(

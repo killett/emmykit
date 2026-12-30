@@ -5,14 +5,12 @@ from __future__ import annotations
 import importlib
 import inspect
 import json
-import os
 import pkgutil
 import re
-import subprocess
-import sys
 from pathlib import Path
 
 import emmykit
+from tests._helpers import run_python
 
 BASELINE = json.loads(
     (Path(__file__).parent / "_baseline_signatures.json").read_text()
@@ -99,17 +97,13 @@ def test_signatures_match_baseline_under_another_home(tmp_path: Path) -> None:
     elsewhere.
     """
     names = [n for n, entry in BASELINE.items() if entry.get("signature") is not None]
-    script = (
-        "import inspect, json, sys, emmykit\n"
-        "names = json.loads(sys.stdin.read())\n"
-        "print(json.dumps({n: str(inspect.signature(getattr(emmykit, n))) for n in names}))\n"
+    result = run_python(
+        "import inspect, json, emmykit\n"
+        f"names = {names!r}\n"
+        "print(json.dumps({n: str(inspect.signature(getattr(emmykit, n))) for n in names}))\n",
+        {"HOME": str(tmp_path)},
     )
-    src = Path(emmykit.__file__).parent.parent
-    result = subprocess.run(
-        [sys.executable, "-c", script],
-        input=json.dumps(names), capture_output=True, text=True, check=True,
-        env={**os.environ, "HOME": str(tmp_path), "PYTHONPATH": str(src)},
-    )
+    assert result.returncode == 0, result.stderr
     actual = json.loads(result.stdout)
     drift = {
         n: actual[n] for n in names

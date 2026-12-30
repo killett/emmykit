@@ -420,12 +420,12 @@ class LLMConfig:
 
     # --- weights for the composite score (lower = better) ---
     # If a weight remains 0 but a corresponding prefer_* flag is True,
-    # defaults are injected in _resolve_config() so you don't have to tune.
+    # defaults are injected in LLMs._hydrated() so you don't have to tune.
     weight_price:                  float = 1.0    # always keep some price pressure
     weight_code_skill:             float = 0.0
     weight_general_skill:          float = 0.0
-    weight_TTFT:                   float = 0.0    # lower penalty when higher TTFT
-    weight_speed:                  float = 0.0    # lower penalty when lower speed
+    weight_TTFT:                   float = 0.0    # higher penalty when higher TTFT
+    weight_speed:                  float = 0.0    # higher penalty when lower speed
     weight_nonlocal_penalty:       float = 0.0    # penalty if prefer_local=True and model is not local
 
 _DEFAULT_MODEL_PARAMETERS: float =   9E99  # default number of parameters for models without specific parameter count
@@ -564,6 +564,10 @@ def _time_limit(setting: float | None, max_tokens: int, *, local: bool) -> float
         return setting
     return _LONGEST_ANSWER if local else min(60.0 + 0.1 * max_tokens, _LONGEST_ANSWER)
 
+def _vllm_address(config: LLMConfig) -> str | None:
+    """Return the address of the vLLM shorthand: LLMConfig.vllm_base_url, or $VLLM_BASE_URL if that is None."""
+    return os.environ.get("VLLM_BASE_URL") if config.vllm_base_url is None else config.vllm_base_url
+
 def _check_rate_limits(config: LLMConfig) -> None:
     """
     Refuse a config whose rate limits cannot be used.
@@ -644,7 +648,8 @@ def _old_shapes(entries: Mapping[str, CatalogueEntry], hosts: Mapping[str, HostI
                              speeds.get(name))
             for name, row in entries.items()}
 
-# The attributes of LLMs that loading a config's models replaces. alternative_model() puts them back.
+# The attributes of LLMs that loading a config's models replaces. alternative_model() puts them back, and so does
+# _find_late_servers() when what a server offers cannot be loaded.
 _SET_BY_LOADING = ("_catalogue", "_scores", "_refresh_held_back", "_policy", "_policy_cache", "_entries", "_hosts",
                    "_verdicts", "_endpoints", "_silent", "_left_out", "_found_late", "_speeds", "_model_info")
 
@@ -912,7 +917,7 @@ class LLMs:
 
             def key(m: ModelInfo) -> float:
                 """Key function for multi-objective optimization."""
-                # Hard caps first: if user set max cost, filter; if all filtered, caller will fallback
+                # No cap is applied here: _pool_of() leaves out what costs more than max_estimated_cost. This only warns.
                 est_cost = m.estimate_cost(cfg.assumed_prompt_tokens, cfg.assumed_output_tokens)
                 if cfg.max_estimated_cost is not None and est_cost > cfg.max_estimated_cost:
                     logging.warning("multi_objective: candidate %s excluded by max_estimated_cost=%.6g despite the fact that _selection_pool() should have filtered it out. est_cost=%.6g", m.name, cfg.max_estimated_cost, est_cost)
@@ -1749,7 +1754,7 @@ class LLMs:
                                 self._did_you_mean(name))
 
     def _provider_of(self, name: str) -> str:
-        """Return the display name of a model's host, under which its requests are logged; "Unknown" if it is not known."""
+        """Return the display name of a model's host; "Unknown" if it is not known. Requests are logged under _logged_provider()."""
         row = self._row_of(name)
         return self._hosts[row.host].name if row is not None else "Unknown"
 
@@ -1949,7 +1954,7 @@ class LLMs:
         """
         # Not self._endpoints: with allow_local_models=False it is empty, and the servers are declared all the same.
         servers = {endpoint.host_id for endpoint in cfg.local_endpoints}
-        if os.environ.get("VLLM_BASE_URL") if cfg.vllm_base_url is None else cfg.vllm_base_url:
+        if _vllm_address(cfg):
             servers.add("local:vllm")
         silent  = servers - {row.host for row in self._entries.values()}  # nobody can say which models these have
         known   = servers.union(self._entries)
@@ -2134,7 +2139,7 @@ class LLMs:
     def _configured_endpoints(self, cfg: LLMConfig) -> dict[str, LocalEndpoint]:
         """Return the config's local endpoints by host id; the vLLM shorthand yields to one named "vllm"."""
         configured = list(cfg.local_endpoints)
-        vllm_url   = os.environ.get("VLLM_BASE_URL") if cfg.vllm_base_url is None else cfg.vllm_base_url
+        vllm_url   = _vllm_address(cfg)
         if vllm_url and all(endpoint.name != "vllm" for endpoint in configured):
             configured.append(LocalEndpoint(name="vllm", base_url=vllm_url))
         endpoints: dict[str, LocalEndpoint] = {}
@@ -2375,7 +2380,7 @@ class LLMs:
             meta["source"]     = row.host if row.is_local else "models.dev"
             meta["lab_source"] = row.lab_source
         if row is None or not row.price_known:
-            meta["price_unknown"] = True  # the prices below are placeholders; see _selection_pool()
+            meta["price_unknown"] = True  # the prices below are placeholders; see _pool_of()
 
         return ModelInfo(
             name=model,
@@ -2686,7 +2691,6 @@ class LLMs:
         Returns:
             The number of words and punctuation marks, at least 1.
         """
-        import math
         import re
         s = text if isinstance(text, str) else str(text)
         # Count word-like + punctuation chunks; ensure at least 1

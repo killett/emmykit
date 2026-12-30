@@ -1,8 +1,10 @@
-"""`LLMs` model selection, run entirely offline.
+"""`LLMs` model selection, run without the network.
 
 The catalogue is a small sample handed to each `LLMs`. Only an OpenAI key is
 set, the internet check reports success, and every real socket connection
-fails, so a test that reached the network would notice.
+fails, so a test that reached the network would notice. The tests that use
+`this_machine_only` are the exception: they may connect to 127.0.0.1, and to
+nothing else.
 """
 
 from __future__ import annotations
@@ -53,7 +55,7 @@ from emmykit.llm.transport import (
     RequestRejectedError,
     TransientError,
 )
-from tests._llm_fakes import ScriptedTransport
+from tests._llm_fakes import ScriptedTransport, measured_speeds
 from tests._llm_samples import FETCHED, sample_catalogue, sample_rule, sample_scores
 from tests._llm_server import reply, serve
 
@@ -61,7 +63,7 @@ _CONNECT = socket.socket.connect  # the real one, which the fixture below replac
 
 # Restrict selection to OpenAI, and skip the availability probe, so a set API
 # key is enough.
-CONFIG = {"provider_filter": "OpenAI", "availability_probe": False}
+CONFIG: dict[str, Any] = {"provider_filter": "OpenAI", "availability_probe": False}
 
 
 @pytest.fixture(autouse=True)
@@ -521,7 +523,7 @@ def test_a_config_that_rules_a_late_model_out_is_kept(late: Callable[..., Any], 
     """Fails if a local model answers although the caller has limited the choice."""
     models, fake = late("llama-local", outcome="x", **setting)
     if "max_failover_candidates" in setting:  # a model that is not reached takes no place
-        fake._otherwise = RequestRejectedError("no")
+        fake.otherwise = RequestRejectedError("no")
     with pytest.raises(FailoverError):
         models.complete("hi", model="openai/gpt-5-mini")
     assert not any(name.startswith("local:") for name in fake.models)
@@ -571,7 +573,7 @@ def test_a_model_of_a_silent_server_can_be_asked_for_by_name(
     models, fake = late("llama-local")
     serving = models._http_get_json
     monkeypatch.setattr(models, "_http_get_json", lambda *args: None)
-    fake._otherwise = lambda request: "ok"
+    fake.otherwise = lambda request: "ok"
     first = models.complete("hi", model=name)
     assert first.host == "openai"
     assert first.attempts[0].outcome == "temporary failure"
@@ -847,7 +849,7 @@ def test_model_info_is_read_only() -> None:
         info["openai/gpt-5-mini"]["cleared"] = False
 
 
-def test_model_info_keeps_the_old_shape() -> None:
+def test_a_model_info_entry_has_every_key_and_no_number_for_an_unknown_skill() -> None:
     """Fails if a key is lost, or an unknown skill is given a number."""
     models = _llms()
     assert dict(models.model_info) == {}
@@ -988,8 +990,8 @@ def test_an_injected_catalogue_is_kept_when_coming_online(monkeypatch: pytest.Mo
 
 # --- strict mode and the cleared policy ----------------------------------------
 
-STRICT  = {"availability_probe": False, "only_cleared_models": True}
-LENIENT = {"availability_probe": False, "only_cleared_models": False}
+STRICT:  dict[str, Any] = {"availability_probe": False, "only_cleared_models": True}
+LENIENT: dict[str, Any] = {"availability_probe": False, "only_cleared_models": False}
 
 
 def test_strict_mode_never_loads_an_uncleared_model(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1395,7 +1397,7 @@ def test_the_free_availability_check_never_loads_litellm(monkeypatch: pytest.Mon
 
 # --- the paid availability probe ------------------------------------------------
 
-PAID = {"availability_probe": True, "availability_probe_allow_costly": True}
+PAID: dict[str, Any] = {"availability_probe": True, "availability_probe_allow_costly": True}
 
 
 def _module(monkeypatch: pytest.MonkeyPatch, **settings: Any) -> types.SimpleNamespace:
@@ -2178,16 +2180,22 @@ def test_before_any_config_the_default_strictness_applies(monkeypatch: pytest.Mo
 ELSEWHERE = "http://user:hunter2@elsewhere:9/v1"
 
 
+def _google_catalogue(**fields: Any) -> Catalogue:
+    """Return the sample with the host Google and its model `gemini-x`, which has a price and these fields."""
+    host = HostInfo(id="google", name="Google", env=("GEMINI_API_KEY",))
+    row = CatalogueEntry(host="google", model_id="gemini-x", display_name="Gemini X",
+                         price_input=1e-6, price_output=1e-6, **fields)
+    return sample_catalogue().extended([host], [row])
+
+
 def _with_google(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> tuple[Catalogue, Path]:
     """Set a Google key; return the sample with a Google model, and a policy file that clears it.
 
     Google's own address is not among those that strict mode knows.
     """
     monkeypatch.setenv("GEMINI_API_KEY", "k")
-    host = HostInfo(id="google", name="Google", env=("GEMINI_API_KEY",))
-    row = CatalogueEntry(host="google", model_id="gemini-x", display_name="Gemini X", lab="google",
-                         context=100_000, price_input=1e-6, price_output=1e-6)
-    return sample_catalogue().extended([host], [row]), _policy_file(tmp_path, '"google/gemini-x" = true')
+    catalogue = _google_catalogue(lab="google", context=100_000)
+    return catalogue, _policy_file(tmp_path, '"google/gemini-x" = true')
 
 
 def test_strict_mode_leaves_out_a_host_that_a_variable_redirects(
@@ -2294,10 +2302,7 @@ def test_a_mapped_host_is_redirected_by_its_litellm_name(
     """Fails if only GOOGLE_... is looked at, when LiteLLM reads GEMINI_... for the host."""
     monkeypatch.setenv("GEMINI_API_KEY", "k")
     monkeypatch.setenv("GEMINI_API_BASE", ELSEWHERE)
-    host = HostInfo(id="google", name="Google", env=("GEMINI_API_KEY",))
-    row = CatalogueEntry(host="google", model_id="gemini-x", display_name="Gemini X",
-                         context=100_000, price_input=1e-6, price_output=1e-6)
-    models = LLMs(catalogue=sample_catalogue().extended([host], [row]))
+    models = LLMs(catalogue=_google_catalogue(context=100_000))
     models.apply_config(LLMConfig(**LENIENT, hosts="google"))
     assert "GEMINI_API_BASE" in caplog.text
 
@@ -2712,10 +2717,7 @@ def test_token_counting_uses_the_litellm_model_string(monkeypatch: pytest.Monkey
         return 7 + sum(len(message["content"]) for message in messages)
 
     _module(monkeypatch, token_counter=count)
-    host = HostInfo(id="google", name="Google", env=("GEMINI_API_KEY",))
-    row = CatalogueEntry(host="google", model_id="gemini-x", display_name="Gemini X",
-                         price_input=1e-6, price_output=1e-6)
-    models = LLMs(catalogue=sample_catalogue().extended([host], [row]))
+    models = LLMs(catalogue=_google_catalogue())
     models.apply_config(LLMConfig(**LENIENT, hosts="google"))
 
     assert models._count_chat_tokens([{"role": "user", "content": "hi"}], name) == 9
@@ -2741,6 +2743,15 @@ def test_counting_for_a_local_model_uses_no_library(monkeypatch: pytest.MonkeyPa
     models.send_prompt("Hello, world!", "Be brief.", model="Meta-Llama-3-8B", temperature=0.0)
     assert counted == [7]
     assert len(fake.requests) == 1
+
+
+@pytest.mark.parametrize(("spaces", "tokens"), [(1, 1), (5, 2), (8, 2)])
+def test_a_text_without_words_or_marks_counts_a_token_for_every_four_characters(
+    monkeypatch: pytest.MonkeyPatch, spaces: int, tokens: int
+) -> None:
+    """Fails if blank text counts as nothing, or a started group of four is not counted."""
+    models = _local_only(monkeypatch, ScriptedTransport(), "Meta-Llama-3-8B")
+    assert models.tokenize(" " * spaces, model="local:vllm/Meta-Llama-3-8B") == tokens
 
 
 # --- skills and where they came from ------------------------------------------
@@ -3076,9 +3087,7 @@ def _measured(path: Path, **tokens_per_second: int) -> Path:
     The names of the arguments are `mini`, `luna`, `sol` and `local`. Each reply took 2 s.
     """
     names = {"mini": MINI, "luna": LUNA, "sol": SOL, "local": LOCAL}
-    for model, rate in tokens_per_second.items():
-        RateLog(path).finish(names[model], None, tokens_out=2 * rate, seconds=2.0)
-    return path
+    return measured_speeds(path, {names[model]: rate for model, rate in tokens_per_second.items()})
 
 
 def _chosen(path: Path, **config: Any) -> tuple[str, list[str]]:

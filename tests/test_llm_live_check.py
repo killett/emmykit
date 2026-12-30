@@ -396,10 +396,10 @@ def test_a_library_case_prints_the_model_the_cost_and_the_time(
     assert re.search(rf"worked  {HAIKU}, through LLMs: \$0\.000023, \d+\.\d\d s\n", out)
 
 
-def test_the_file_states_its_new_format(
+def test_the_file_states_its_format(
     sent: list[dict[str, Any]], tmp_path: Path
 ) -> None:
-    """Fails if files of the old and the new shape carry the same number."""
+    """Fails if the file does not carry the number of its format, which is 3."""
     _run()
     data = json.loads((tmp_path / live.DEFAULT_OUT).read_text(encoding="utf-8"))
     assert data["format"] == 3
@@ -586,7 +586,6 @@ def test_the_cost_of_a_wrong_key_case_is_that_of_the_model_behind() -> None:
     assert live.most_it_can_cost([case]) == pytest.approx(102e-6 + 5120e-6)
 
 
-SONNET = "anthropic/claude-sonnet-5-6"
 # Made up, and unlike any other number that the script handles.
 STATED = {
     "openai/": {
@@ -680,7 +679,7 @@ def test_a_provider_that_states_no_limit_has_nothing_learned(
 def test_only_library_cases_without_a_wrong_key_say_what_was_learned(
     sent: list[dict[str, Any]], tmp_path: Path
 ) -> None:
-    """Fails if the new fields go to other kinds of case."""
+    """Fails if what was learned, or what was counted as used, goes to other kinds of case."""
     _run()
     having = {c["case"] for c in _cases(tmp_path) if "limits_learned" in c}
     assert having == {"library"}

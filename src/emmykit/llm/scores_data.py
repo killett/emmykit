@@ -439,8 +439,7 @@ def reduce_benchmarks(
             "family": _text(fields.get("family")),
             "release_date": _text(fields.get("release_date")),
         }
-        items = fields.get("benchmarks")
-        for item in map(_mapping, items if isinstance(items, list) else ()):
+        for item in _mappings(fields.get("benchmarks")):
             benchmark = _text(item.get("name"))
             if benchmark is None or benchmark not in names:
                 continue

@@ -28,17 +28,17 @@ from emmykit.llm.scores_data import (
     validate_epoch_index_file,
 )
 from tests._llm_samples import (
+    DEEP_SWE,
     EPOCH_SAMPLE,
     FETCHED,
+    METRICS,
+    TB_MAX,
     epoch_zip_sample,
     models_json_sample,
     sample_scores,
 )
 
-TB_MAX = MetricId("Terminal-Bench", "4.1", "max effort")
 TB_XHIGH = MetricId("Terminal-Bench", "4.1", "xhigh effort")
-DEEP_SWE = MetricId("DeepSWE", "1.1")
-METRICS = (TB_MAX, DEEP_SWE)
 
 
 def _zip(text: str | bytes, member: str = EPOCH_MEMBER) -> bytes:
@@ -244,7 +244,7 @@ def test_the_benchmarks_sample_keeps_only_the_scores_the_rule_reads() -> None:
 
 
 def test_the_sample_helper_holds_both_documents() -> None:
-    """Fails if the helper later tasks share drops or swaps a document."""
+    """Fails if the helper that the test modules share drops or swaps a document."""
     scores = sample_scores()
     assert scores.epoch is not None
     assert scores.benchmarks is not None

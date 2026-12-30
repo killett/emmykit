@@ -7,7 +7,6 @@ import json
 import os
 import re
 import socket
-from collections.abc import Collection
 from dataclasses import replace
 from datetime import datetime, timedelta
 from functools import partial
@@ -37,16 +36,7 @@ from emmykit.llm.refresh import (
     write_scores_snapshots,
 )
 from emmykit.llm.scores import load_rule
-from emmykit.llm.scores_data import (
-    BENCHMARKS_URL,
-    EPOCH_URL,
-    MetricId,
-    ScoresData,
-    parse_benchmarks_file,
-    parse_epoch_index_file,
-    reduce_benchmarks,
-    reduce_epoch_index,
-)
+from emmykit.llm.scores_data import BENCHMARKS_URL, EPOCH_URL, ScoresData
 from tests._llm_samples import (
     FETCHED,
     epoch_zip_sample,
@@ -1032,6 +1022,11 @@ def test_an_unknown_command_exits_2() -> None:
     assert stopped.value.code == 2
 
 
+# Where a row of ``show`` has the general skill, its source, the coding skill, its
+# source and the metric. The one cell after them is the speed.
+SKILL_CELLS = slice(-6, -1)
+
+
 def _row_of(out: str, name: str) -> list[str]:
     """Return the cells of one model's row in the output of ``show``."""
     [row] = [line for line in out.splitlines() if line.startswith(f"{name} ")]
@@ -1049,14 +1044,14 @@ def test_show_prints_skills_and_sources(capsys: pytest.CaptureFixture[str]) -> N
 
     assert code == 0
     out = capsys.readouterr().out
-    assert _row_of(out, "openai/gpt-6-sol")[-6:-1] == [
+    assert _row_of(out, "openai/gpt-6-sol")[SKILL_CELLS] == [
         "0.750",
         "measured",
         "0.875",
         "measured",
         "Terminal-Bench / 4.1 / max effort",
     ]
-    assert _row_of(out, "mistral/mistral-small-2603")[-6:-1] == [
+    assert _row_of(out, "mistral/mistral-small-2603")[SKILL_CELLS] == [
         "0.000",
         "inherited:mistral/mistral-small-3-1",
         "?",
@@ -1130,7 +1125,7 @@ def test_show_without_scores_prints_question_marks(
 
     assert code == 0
     out = capsys.readouterr().out
-    assert _row_of(out, "openai/gpt-6-sol")[-6:-1] == ["?", "none", "?", "none", "-"]
+    assert _row_of(out, "openai/gpt-6-sol")[SKILL_CELLS] == ["?", "none", "?", "none", "-"]
     assert "epoch index: none\nbenchmarks: none\n" in out
 
 
@@ -1264,7 +1259,7 @@ def test_show_and_llms_agree(
 
     lines = capsys.readouterr().out.split("catalogue:")[0].splitlines()[1:]
     shown = {
-        cells[0]: cells[-6:-1]
+        cells[0]: cells[SKILL_CELLS]
         for cells in (re.split(r"\s{2,}", line) for line in lines)
         if not cells[0].endswith(" (deprecated)")
     }
@@ -1342,30 +1337,12 @@ def test_check_does_not_count_a_deprecated_model_as_measured(
     ]
 
 
-def _scores(*, metrics: Collection[MetricId], fetched_at: datetime) -> ScoresData:
-    """The sample scores, reduced with other metrics or at another time."""
-    return ScoresData(
-        epoch=parse_epoch_index_file(
-            reduce_epoch_index(epoch_zip_sample(), fetched_at=fetched_at),
-            layer="memory",
-        ),
-        benchmarks=parse_benchmarks_file(
-            reduce_benchmarks(
-                json.dumps(full_models_json_sample()).encode(),
-                code_metrics=metrics,
-                fetched_at=fetched_at,
-            ),
-            layer="memory",
-        ),
-    )
-
-
 def test_check_reports_rule_problems(capsys: pytest.CaptureFixture[str]) -> None:
     """Fails if a rule metric missing from the data passes the check."""
     code = main(
         ["check"],
         catalogue=sample_catalogue(),
-        scores=_scores(metrics=sample_rule().code_metrics[:1], fetched_at=FETCHED),
+        scores=sample_scores(metrics=sample_rule().code_metrics[:1], fetched_at=FETCHED),
         environ=OPENAI_ONLY,
         now=NOW,
     )
@@ -1424,7 +1401,7 @@ def test_check_reports_stale_scores(
     main(
         ["check"],
         catalogue=replace(sample_catalogue(), fetched_at=now),
-        scores=_scores(
+        scores=sample_scores(
             metrics=sample_rule().code_metrics,
             fetched_at=now - timedelta(days=days),
         ),
@@ -1638,7 +1615,7 @@ def test_show_lists_the_rows_despite_a_broken_rule_file(
 
     captured = capsys.readouterr()
     assert code == 0
-    assert _row_of(captured.out, "openai/gpt-6-sol")[-6:-1] == [
+    assert _row_of(captured.out, "openai/gpt-6-sol")[SKILL_CELLS] == [
         "?",
         "none",
         "?",

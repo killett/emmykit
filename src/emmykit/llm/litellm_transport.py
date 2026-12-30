@@ -212,9 +212,10 @@ class LiteLLMTransport:
                 "is allowed; nothing was sent",
                 sent=False,
             )
-        if not can_pin(host, os.environ, self._addresses):
+        in_the_way = obstacles(host, os.environ, self._addresses)
+        if in_the_way:
             # Names only: an address can hold a password.
-            found = ", ".join(obstacles(host, os.environ, self._addresses))
+            found = ", ".join(in_the_way)
             raise RequestRejectedError(
                 f"Requests for {host.id} cannot be kept at its own address "
                 f"with its own key because of {found}; nothing was sent",

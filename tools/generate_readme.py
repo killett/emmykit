@@ -1,4 +1,4 @@
-"""Regenerate /workspace/emmykit/README.md from the live emmykit package.
+"""Regenerate README.md at the repository root from the live emmykit package.
 
 Idempotent. Stdlib-only. Re-run after any public-surface change.
 
@@ -199,8 +199,8 @@ class CondenseGroup:
 class ModuleRenderRule:
     """Per-module render directives consumed by build_readme.
 
-    Names listed in both `omit` and a `condense.names` list are treated as an
-    authoring error — keep them in only one place.
+    A name listed in both `omit` and a `condense.names` list is an authoring
+    error that nothing checks: its group still shows it. Keep it in only one place.
     """
 
     omit: list[str] = dataclasses.field(default_factory=list)
@@ -270,7 +270,7 @@ RENDER_RULES: dict[str, ModuleRenderRule] = {
 }
 
 
-# When a module is `drop_section=True`, prepend its substance to the named
+# When a module is `drop_section=True`, append its substance to the named
 # downstream module's section intro.
 SECTION_DROP_NOTES: dict[str, tuple[str, str]] = {
     "net_targets": (
@@ -336,10 +336,9 @@ def _module_path(module: str) -> Path:
     raise FileNotFoundError(f"no source file for module {module!r} under {SRC_DIR}")
 
 
-def _read_module_source(module: str) -> tuple[str, list[str], ast.Module, dict[str, ast.AST]]:
-    """Return (raw_text, line_list, parsed_ast, top_level_name_to_node)."""
+def _read_module_source(module: str) -> tuple[str, dict[str, ast.AST]]:
+    """Return (raw_text, top_level_name_to_node)."""
     text = _module_path(module).read_text()
-    lines = text.splitlines()
     tree = ast.parse(text)
     name_to_node: dict[str, ast.AST] = {}
     for node in tree.body:
@@ -355,11 +354,11 @@ def _read_module_source(module: str) -> tuple[str, list[str], ast.Module, dict[s
                     for e in t.elts:
                         if isinstance(e, ast.Name):
                             name_to_node[e.id] = node
-    return text, lines, tree, name_to_node
+    return text, name_to_node
 
 
 def _inline_comment_for_lineno(text: str, lineno: int) -> str | None:
-    """Return the inline `#` comment that appears on or just after the assignment at lineno.
+    """Return the inline `#` comment on line lineno, where an assignment starts.
 
     For single-line assignments the comment is on the same line. For multi-line annotated
     assignments (e.g. a list literal spanning many lines) the leading inline comment, if any,
@@ -378,9 +377,10 @@ def _inline_comment_for_lineno(text: str, lineno: int) -> str | None:
 def _value_preview(obj: Any, *, max_chars: int = 200, name: str = "") -> str:
     """Repr the object, truncated; multi-line containers get pprint.
 
-    Embedded-script strings (anything in the embedded_scripts module) are summarized
-    by length rather than content — their bodies contain historical `univ_defs`
-    references that distract from the README's purpose.
+    Embedded-script strings (any string of more than 200 characters whose name ends
+    in `_SCRIPT`, whatever its module) are summarized by length rather than content —
+    their bodies contain historical `univ_defs` references that distract from the
+    README's purpose.
     """
     if isinstance(obj, str) and name.endswith("_SCRIPT") and len(obj) > 200:
         n_lines = obj.count("\n") + 1
@@ -448,7 +448,7 @@ def _truncate_summary(text: str, max_chars: int = 120) -> str:
 
 
 def _gather(module: str, names: list[str], emmykit: Any) -> list[SymbolInfo]:
-    text, lines, tree, name_to_node = _read_module_source(module)
+    text, name_to_node = _read_module_source(module)
     out: list[SymbolInfo] = []
     for name in sorted(names, key=lambda s: s.lower()):
         obj = getattr(emmykit, name)

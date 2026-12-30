@@ -298,7 +298,9 @@ def _read_file[T: (Catalogue, EpochIndex, Benchmarks)](
         path: The file.
 
     Returns:
-        The decoded file and its parsed form.
+        The decoded file and its parsed form. The layer of the parsed form is
+        always ``"stale-cache"``, for a snapshot too: the caller sets the one
+        that holds.
 
     Raises:
         Exception: Whatever makes the file unreadable or unfit for use.

@@ -310,7 +310,8 @@ def diff_and_confirm(orig_text: str, changed_text: str,
 
     Raises:
         FileNotFoundError: If the specified file does not exist.
-        ValueError: If the specified path is not a file. The function which raises this exception is my_fopen().
+        IsADirectoryError: If the specified path is a directory.
+        ValueError: If the specified path is not a regular file. The function which raises these exceptions is ensure_file().
     """
     fallback_logging_config()
     if logging.getLogger().isEnabledFor(logging.DEBUG): logging.debug("At the top of the function %s(), diff_choice=%s", return_method_name(), diff_choice)

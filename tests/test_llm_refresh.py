@@ -6,7 +6,6 @@ import email.message
 import json
 import logging
 import os
-import sys
 import time
 import urllib.error
 import urllib.request
@@ -17,6 +16,7 @@ from typing import Any, Self
 
 import pytest
 
+from emmykit.llm import refresh as refresh_module
 from emmykit.llm.catalogue import Catalogue
 from emmykit.llm.models_dev import CatalogueDataError, reduce_models_dev
 from emmykit.llm.refresh import (
@@ -42,7 +42,6 @@ NOW = datetime(2026, 12, 25, 12, 0, tzinfo=UTC)
 DAY = timedelta(hours=24)
 OLD = NOW - timedelta(days=2)
 LOGGER = "emmykit.llm.refresh"
-_MODULE = sys.modules[http_fetch.__module__]
 
 
 class _Fetch:
@@ -871,7 +870,7 @@ def test_http_fetch_returns_a_chunked_body_whole(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Fails if chunks are lost or reordered, or a body at the cap is refused."""
-    monkeypatch.setattr(_MODULE, "FETCH_MAX_BYTES", 6, raising=False)
+    monkeypatch.setattr(refresh_module, "FETCH_MAX_BYTES", 6)
     _stub_urlopen(monkeypatch, lambda: _Response((b"ab", b"cd", b"ef")))
     result = http_fetch("https://example.invalid", None, 1.0)
     assert result.body == b"abcdef"
@@ -881,7 +880,7 @@ def test_http_fetch_stops_a_body_over_the_size_cap(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Fails if an endless body is collected in memory without limit."""
-    monkeypatch.setattr(_MODULE, "FETCH_MAX_BYTES", 5, raising=False)
+    monkeypatch.setattr(refresh_module, "FETCH_MAX_BYTES", 5)
     response = _Response((b"ab",) * 10)
     _stub_urlopen(monkeypatch, lambda: response)
     with pytest.raises(OSError, match="size limit of 5 bytes"):
@@ -895,7 +894,7 @@ def test_http_fetch_stops_a_trickled_body_at_the_time_limit(
     """Fails if a slow server can hold a caller for as long as it likes."""
     clock = _Clock()
     monkeypatch.setattr(time, "monotonic", clock)
-    monkeypatch.setattr(_MODULE, "FETCH_TOTAL_SECONDS", 10, raising=False)
+    monkeypatch.setattr(refresh_module, "FETCH_TOTAL_SECONDS", 10)
     response = _Response((b"a",) * 10, clock, seconds_per_chunk=4.0)
     _stub_urlopen(monkeypatch, lambda: response)
     with pytest.raises(OSError, match="time limit of 10 seconds"):

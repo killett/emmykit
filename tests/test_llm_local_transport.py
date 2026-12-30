@@ -4,16 +4,12 @@ from __future__ import annotations
 
 import dataclasses
 import json
-import os
 import socket
-import subprocess
-import sys
 import threading
 import time
 import traceback
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -32,7 +28,16 @@ from emmykit.llm.transport import (
     TransientError,
     TransportError,
 )
-from tests._llm_server import Answer, Server, serve, unreachable
+from tests._helpers import run_python
+from tests._llm_server import (
+    CREDIT_PROMPT,
+    OWN_WORDS,
+    QUOTED,
+    Answer,
+    Server,
+    serve,
+    unreachable,
+)
 
 PROMPT = "Summarise the salinity record of the northern mooring."
 KEY = "sk-local-secret-123456"
@@ -563,23 +568,15 @@ def test_which_hosts_it_handles() -> None:
 
 def test_it_works_without_litellm(server_without_litellm: Server) -> None:
     """Fails if the module or a request needs LiteLLM."""
-    code = (
+    address = f"{server_without_litellm.url}/v1"
+    done = run_python(
         "import sys; sys.modules['litellm'] = None\n"
         "from emmykit.llm.catalogue import HostInfo\n"
         "from emmykit.llm.local_transport import LocalTransport\n"
         "from emmykit.llm.transport import Request\n"
-        "host = HostInfo('local:box', 'box', api=sys.argv[1], is_local=True)\n"
+        f"host = HostInfo('local:box', 'box', api={address!r}, is_local=True)\n"
         "request = Request('m', (), 1, None, 5.0, host=host)\n"
         "print(LocalTransport().send(request).text)\n"
-    )
-    source = Path(__file__).resolve().parents[1] / "src"
-    done = subprocess.run(
-        [sys.executable, "-c", code, f"{server_without_litellm.url}/v1"],
-        capture_output=True,
-        text=True,
-        env={**os.environ, "PYTHONPATH": str(source)},
-        timeout=60,
-        check=False,
     )
 
     assert done.stdout == "pong\n", done.stderr
@@ -594,11 +591,6 @@ def server_without_litellm() -> Iterator[Server]:
     """
     with serve(Answer(body=COMPLETION)) as server:
         yield server
-
-
-CREDIT_PROMPT = "Explain what a negative credit balance on a card statement means."
-QUOTED = f"Invalid input: '{CREDIT_PROMPT}'"
-OWN_WORDS = "Your credit balance is too low to access the API."
 
 
 @pytest.mark.parametrize(

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import re
 from collections.abc import Collection, Mapping
 from dataclasses import replace
@@ -24,19 +23,9 @@ from emmykit.llm.scores import (
     score_rows,
     scores_problems,
 )
-from emmykit.llm.scores_data import (
-    MetricId,
-    ScoresData,
-    parse_benchmarks_file,
-    parse_epoch_index_file,
-    reduce_benchmarks,
-    reduce_epoch_index,
-)
-
-from ._llm_samples import (
+from emmykit.llm.scores_data import MetricId, ScoresData
+from tests._llm_samples import (
     EPOCH_SAMPLE,
-    FETCHED,
-    epoch_zip_sample,
     full_models_json_sample,
     models_json_sample,
     sample_catalogue,
@@ -66,32 +55,6 @@ EXPECTED: dict[str, tuple[tuple[float | None, str], tuple[float | None, str]]] =
     "mirror/gpt-5-mini-turbo": (NONE, NONE),
     "mirror/mystery-1": (NONE, NONE),
 }
-
-
-def _data(
-    document: Mapping[str, Any] | None = None,
-    epoch: Mapping[str, float] = EPOCH_SAMPLE,
-    metrics: Collection[MetricId] | None = None,
-) -> ScoresData:
-    """Both documents, reduced and parsed from variations of the samples."""
-    if document is None:
-        document = full_models_json_sample()
-    if metrics is None:
-        metrics = sample_rule().code_metrics
-    return ScoresData(
-        epoch=parse_epoch_index_file(
-            reduce_epoch_index(epoch_zip_sample(epoch), fetched_at=FETCHED),
-            layer="memory",
-        ),
-        benchmarks=parse_benchmarks_file(
-            reduce_benchmarks(
-                json.dumps(document).encode(),
-                code_metrics=metrics,
-                fetched_at=FETCHED,
-            ),
-            layer="memory",
-        ),
-    )
 
 
 def _entry(
@@ -168,7 +131,7 @@ def _zed(
 
 def _zed_data() -> ScoresData:
     """``lab/zed-1`` scores 4/6 in both skills; ``lab/zed-2`` scores 0.0 in both."""
-    return _data(
+    return sample_scores(
         _with_entries(
             {
                 "lab/zed-1": _entry("Zed 1", tb=50.0),
@@ -238,7 +201,7 @@ def test_another_variant_is_another_metric() -> None:
     entry = document["mistral/mistral-large-4"]
     entry["benchmarks"] = [b for b in entry["benchmarks"] if b["name"] != "DeepSWE"]
 
-    found = _score(_data(document))
+    found = _score(sample_scores(document))
 
     assert found["mistral/mistral-large-4"].code == UNKNOWN
 
@@ -248,7 +211,7 @@ def test_another_version_is_another_metric() -> None:
     entry = _entry("x", family="gpt-mini", tb=99.0, version="4.0")
     document = _with_entries({"openai/gpt-5-mini": entry})
 
-    found = _score(_data(document))
+    found = _score(sample_scores(document))
 
     assert found["openai/gpt-5-mini"].code == UNKNOWN
     before = _score(sample_scores())
@@ -283,7 +246,7 @@ def test_the_most_recent_scored_parent_is_chosen(
     document = models_json_sample()
     document[key] = _entry("Other Luna", released=released, tb=90.0)
 
-    found = _score(_data(document))
+    found = _score(sample_scores(document))
 
     assert found["openai/gpt-free"].code.source == f"inherited:{parent}"
 
@@ -295,7 +258,7 @@ def test_between_equal_parents_of_one_day_the_last_key_is_named() -> None:
         for key in ("openai/gpt-5.1-luna", "openai/a-luna")
     }
 
-    found = _score(_data(_with_entries(entries)))["openai/gpt-free"].code
+    found = _score(sample_scores(_with_entries(entries)))["openai/gpt-free"].code
 
     assert found.source == "inherited:openai/gpt-5.1-luna"
 
@@ -304,7 +267,7 @@ def test_between_equal_parents_of_one_day_the_last_key_is_named() -> None:
 def test_a_parent_without_a_full_date_is_no_parent(released: str) -> None:
     """Fails if a month is read as earlier than the days in it."""
     entry = _entry("Other Luna", released=released, tb=90.0)
-    data = _data(_with_entries({"openai/gpt-5.1-luna": entry}))
+    data = sample_scores(_with_entries({"openai/gpt-5.1-luna": entry}))
 
     assert _score(data)["openai/gpt-free"].code.source == "inherited:openai/gpt-5-luna"
 
@@ -321,7 +284,7 @@ def test_a_row_without_a_full_date_inherits_nothing(released: str) -> None:
 
 def test_each_skill_inherits_on_its_own() -> None:
     """Fails if a row with one measured skill cannot inherit the other."""
-    data = _data(
+    data = sample_scores(
         _with_entries(
             {
                 "mistral/mistral-large-3": _entry(
@@ -435,7 +398,7 @@ def test_a_deprecated_row_has_no_twins() -> None:
 
 def test_two_epoch_names_that_normalize_alike_match_nothing() -> None:
     """Fails if one of two indistinguishable Epoch names is picked."""
-    data = _data(epoch={**EPOCH_SAMPLE, "GPT 6 Sol": 90.0})
+    data = sample_scores(epoch={**EPOCH_SAMPLE, "GPT 6 Sol": 90.0})
 
     assert _score(data)["openai/gpt-6-sol"].general == UNKNOWN
     assert scores_problems(data, sample_rule()) == [
@@ -450,7 +413,7 @@ def test_an_alias_chooses_between_epoch_names_that_normalize_alike(
     target: str, general: float
 ) -> None:
     """Fails if the target's exact spelling is ignored, or the collision still counts."""
-    data = _data(epoch={**EPOCH_SAMPLE, "GPT 6 Sol": 90.0})
+    data = sample_scores(epoch={**EPOCH_SAMPLE, "GPT 6 Sol": 90.0})
     aliases = {**sample_rule().general_aliases, "GPT-6 Sol": target}
     rule = replace(sample_rule(), general_aliases=aliases)
 
@@ -469,7 +432,7 @@ def test_an_alias_that_does_not_settle_a_collision_leaves_it_reported(
     alias: dict[str, str],
 ) -> None:
     """Fails if any alias near the collision silences it, or one name is guessed."""
-    data = _data(epoch={**EPOCH_SAMPLE, "GPT 6 Sol": 90.0})
+    data = sample_scores(epoch={**EPOCH_SAMPLE, "GPT 6 Sol": 90.0})
     rule = replace(sample_rule(), general_aliases=alias)
 
     assert _score(data, rule=rule)["openai/gpt-6-sol"].general == UNKNOWN
@@ -601,7 +564,7 @@ def _newer(
             document[f"lab/{model}{number}"] = _entry(
                 "x", tb=1.0, version=version.strip("v").replace("_", ".")
             )
-    return _data(document, metrics=metrics)
+    return sample_scores(document, metrics=metrics)
 
 
 def test_the_sample_has_no_problems() -> None:
@@ -669,7 +632,7 @@ def test_a_metric_with_hardly_any_scores_is_reported(version: str) -> None:
     metric = MetricId("Terminal-Bench", version, "max effort")
     rule = replace(sample_rule(), code_metrics=(metric,))
 
-    assert scores_problems(_data(document, metrics=[metric]), rule) == [
+    assert scores_problems(sample_scores(document, metrics=[metric]), rule) == [
         f"metric has fewer than 8 scores: Terminal-Bench / {version} / max effort"
     ]
 
@@ -682,7 +645,7 @@ def test_a_metric_needs_eight_scores(models: int, reported: bool) -> None:
     rule = replace(sample_rule(), code_metrics=(metric,))
 
     assert (
-        scores_problems(_data(document, metrics=[metric]), rule)
+        scores_problems(sample_scores(document, metrics=[metric]), rule)
         == ["metric has fewer than 8 scores: Terminal-Bench / 4.1 / max effort"]
         * reported
     )
@@ -716,7 +679,7 @@ def test_a_newer_version_of_another_variant_is_not_reported() -> None:
     for key in ("lab/a", "lab/b"):
         document[key] = _entry("x", tb=1.0, version="4.2", variant="high effort")
 
-    assert scores_problems(_data(document), sample_rule(), min_models=2) == []
+    assert scores_problems(sample_scores(document), sample_rule(), min_models=2) == []
 
 
 def test_a_rule_metric_without_a_version_has_no_newer_one() -> None:
@@ -741,7 +704,7 @@ def test_a_name_that_normalizes_to_nothing_matches_nothing(
     aliases: dict[str, str],
 ) -> None:
     """Fails if unrelated non-Latin names all match through the empty string."""
-    data = _data(
+    data = sample_scores(
         _with_entries({"lab/x": _entry("混元")}),
         {**EPOCH_SAMPLE, "模型": 90.0},
     )
@@ -762,7 +725,7 @@ def test_a_name_that_normalizes_to_nothing_matches_nothing(
 
 def test_names_that_normalize_to_nothing_are_not_called_ambiguous() -> None:
     """Fails if two unrelated non-Latin Epoch names are reported as a collision."""
-    data = _data(epoch={**EPOCH_SAMPLE, "模型": 90.0, "工具": 80.0})
+    data = sample_scores(epoch={**EPOCH_SAMPLE, "模型": 90.0, "工具": 80.0})
 
     assert scores_problems(data, sample_rule()) == []
 

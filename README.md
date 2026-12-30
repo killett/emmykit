@@ -833,7 +833,7 @@ Raises:
     ValueError: If log_level is a name that no level has. Nothing is changed in that case.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/logging_utils.py#L95)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/logging_utils.py#L98)
 
 </details>
 
@@ -854,7 +854,7 @@ Args:
     rawlog:    If True, use a simple log format without timestamps or levels.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/logging_utils.py#L62)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/logging_utils.py#L65)
 
 </details>
 
@@ -872,7 +872,7 @@ A logging handler that flushes the stream after emitting each log so the logs ar
 
 **Public methods:** `acquire`, `addFilter`, `close`, `createLock`, `emit`, `filter`, `flush`, `format`, `get_name`, `handle`, `handleError`, `release`, `removeFilter`, `setFormatter`, `setLevel`, `setStream`, `set_name`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/logging_utils.py#L28)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/logging_utils.py#L31)
 
 </details>
 
@@ -890,7 +890,7 @@ A logging filter that only allows logs up to a certain level to pass through, so
 
 **Public methods:** `filter`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/logging_utils.py#L38)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/logging_utils.py#L41)
 
 </details>
 
@@ -908,7 +908,7 @@ A logging handler that stores logs in memory so the errors can be printed at the
 
 **Public methods:** `acquire`, `addFilter`, `close`, `createLock`, `emit`, `filter`, `flush`, `format`, `get_name`, `handle`, `handleError`, `release`, `removeFilter`, `setFormatter`, `setLevel`, `set_name`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/logging_utils.py#L12)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/logging_utils.py#L15)
 
 </details>
 
@@ -924,7 +924,7 @@ print_all_errors(memory_handler: 'MemoryHandler | None', rawlog: 'bool' = False)
 Print all the captured error messages. Prints nothing for None, which configure_logging returns if it couldn't create its files.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/logging_utils.py#L205)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/logging_utils.py#L208)
 
 </details>
 
@@ -956,7 +956,7 @@ Raises:
           if sys._getframe or inspect fails.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/logging_utils.py#L215)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/logging_utils.py#L218)
 
 </details>
 
@@ -1022,6 +1022,7 @@ Returns:
 Raises:
     FileNotFoundError:  If the directory does not exist.
     NotADirectoryError: If the path exists but is not a directory.
+    ValueError:         If allow_symlink is False and the path is a symlink.
 ```
 
 [source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L63)
@@ -1086,7 +1087,7 @@ Returns:
     The ctime of the file in seconds or nanoseconds, or None if an error occurred.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L297)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L298)
 
 </details>
 
@@ -1111,7 +1112,7 @@ Returns:
     returns True to avoid misclassifying the path as missing. A symlink loop counts as missing.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L122)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L123)
 
 </details>
 
@@ -1139,7 +1140,7 @@ Raises:
     some OSError variations. But not all.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L195)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L196)
 
 </details>
 
@@ -1167,7 +1168,7 @@ Raises:
     some OSError variations. But not all.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L163)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L164)
 
 </details>
 
@@ -1192,7 +1193,7 @@ Returns:
     The mtime of the file in seconds or nanoseconds, or None if an error occurred.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L277)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L278)
 
 </details>
 
@@ -1216,7 +1217,7 @@ Returns:
     The size of the file in bytes or None if an error occurred.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L261)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L262)
 
 </details>
 
@@ -1244,7 +1245,7 @@ Raises:
     some OSError variations. But not all.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L227)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L228)
 
 </details>
 
@@ -1338,7 +1339,7 @@ accepts any bytes.
 Args:
     file_path:       Path to the file to read.
     suppress_errors: If True, suppress error messages by logging them as info instead of as error.
-    rawlog:          If True, use a simple log format without timestamps or levels.
+    rawlog:          If True, use a simple log format without timestamps or levels, and log nothing about a file that is not read.
     numlines:        If specified, read only this many lines from the file and return them as a string.
     verbose:         If True, log messages about the file reading process (default: True).
 
@@ -1699,7 +1700,7 @@ Example:
     ('c', 0.01)
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/humanize.py#L310)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/humanize.py#L311)
 
 </details>
 
@@ -1762,7 +1763,7 @@ Raises:
     ValueError: If a negative precision (a total width) leaves too little room for the value.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/humanize.py#L610)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/humanize.py#L611)
 
 </details>
 
@@ -1838,7 +1839,7 @@ Example:
     '2.0 cm'
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/humanize.py#L520)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/humanize.py#L521)
 
 </details>
 
@@ -1891,7 +1892,7 @@ Returns:
     float: The rounded number, or the original number if it is smaller than 10^(-max_digits).
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/humanize.py#L675)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/humanize.py#L676)
 
 </details>
 
@@ -1908,7 +1909,7 @@ Return floor(log10(|x|)), clamped to -max_digits for very small |x|.
 For x == 0, returns -max_digits.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/humanize.py#L662)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/humanize.py#L663)
 
 </details>
 
@@ -2038,7 +2039,7 @@ Returns:
     for NaT/NaN values.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/datetime_utils.py#L622)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/datetime_utils.py#L630)
 
 </details>
 
@@ -2088,7 +2089,7 @@ Example:
 
 **Public methods:** `format_ticks`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/datetime_utils.py#L733)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/datetime_utils.py#L741)
 
 </details>
 
@@ -2100,7 +2101,7 @@ Example:
 AnyDateTimeType: TypeAlias = 'str | float | int | np.datetime64 | pd.Timestamp | dt.datetime'
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/datetime_utils.py#L308)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/datetime_utils.py#L316)
 
 </details>
 
@@ -2118,7 +2119,7 @@ If use_astropy is True, astropy.time is used for sub-second and leap-second–aw
 Usage: new_datetime_datetime_object = decimal_year_to_datetime(2002.291)
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/datetime_utils.py#L273)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/datetime_utils.py#L281)
 
 </details>
 
@@ -2134,7 +2135,7 @@ extract_timestamp(the_string: 'str') -> 'str | None'
 Extract the timestamp (YYYYMMDD-HHMMSS) from a name ending in "YYYYMMDD-HHMMSS.pkl", or None if it doesn't.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/datetime_utils.py#L124)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/datetime_utils.py#L132)
 
 </details>
 
@@ -2163,7 +2164,7 @@ Raises:
     ValueError: If either date1 or date2 is not a datetime.datetime object.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/datetime_utils.py#L66)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/datetime_utils.py#L74)
 
 </details>
 
@@ -2192,7 +2193,7 @@ Raises:
     OverflowError: If timespan is infinite.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/datetime_utils.py#L16)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/datetime_utils.py#L24)
 
 </details>
 
@@ -2257,7 +2258,7 @@ Raises:
     TypeError:   If the given_date is not a string, float, int, numpy.datetime64, pandas.Timestamp, or datetime.datetime object.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/datetime_utils.py#L347)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/datetime_utils.py#L355)
 
 </details>
 
@@ -2292,7 +2293,7 @@ Raises:
     ValueError if the string cannot be converted to a valid timezone.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/datetime_utils.py#L182)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/datetime_utils.py#L190)
 
 </details>
 
@@ -2310,7 +2311,7 @@ Integer constants representing date-formatting precision levels.
 Levels are ordered from coarsest (YEAR=0) to finest (SECOND=4).
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/datetime_utils.py#L572)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/datetime_utils.py#L580)
 
 </details>
 
@@ -2550,7 +2551,8 @@ Returns:
 
 Raises:
     FileNotFoundError: If the specified file does not exist.
-    ValueError: If the specified path is not a file. The function which raises this exception is my_fopen().
+    IsADirectoryError: If the specified path is a directory.
+    ValueError: If the specified path is not a regular file. The function which raises these exceptions is ensure_file().
 ```
 
 [source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/diff_view.py#L282)
@@ -3041,7 +3043,7 @@ Raises:
     None.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/network.py#L512)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/network.py#L509)
 
 </details>
 
@@ -3178,7 +3180,7 @@ but this list (actually, ordered tuple) is not exhaustive.
 
 Steps:
   1. Unicode → ASCII
-  2. Recognize & remove common extensions (e.g. .txt, .fits, .tar.gz)
+  2. Recognize & remove common extensions (e.g. .txt, .fits, .gz; of .tar.gz, only .gz)
   3. Treat dots, underscores & whitespace as word separators
   4. Remove any character that isn't A-z, a–z, 0–9, dashes, or the separator
   5. Collapse runs of separators into a single one
@@ -3287,7 +3289,7 @@ Raises:
     ValueError: If the file is empty.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L472)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L468)
 
 </details>
 
@@ -3324,7 +3326,7 @@ Raises:
     PermissionError: If the file is not accessible due to permission issues.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L539)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L535)
 
 </details>
 
@@ -3371,7 +3373,7 @@ which Flake8 error‐codes autopep8 knows how to fix.
 Returns a set like {"E101","E111", ...}.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L444)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L440)
 
 </details>
 
@@ -3390,7 +3392,8 @@ interactive_flake8(options: 'Options', path: 'str | os.PathLike[str]', ignore_co
 
 Args:
     options:         The parsed command-line options. Contains:
-                         - bugbear_choice: Whether to include flake8-bugbear checks.
+                         - bugbear_choice: Not read: run_flake8() overwrites it with "B,B9" if
+                           flake8-bugbear is installed, and with None if not.
     path:            Path to the Python file to check.
     diff_choice:     How many context lines to show in the diff (0 = old-style diff,
                      1  = unified diff with 0 context lines,
@@ -3405,7 +3408,7 @@ Returns:
     False if the user chose to quit during any replacement prompts, True otherwise.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L678)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L674)
 
 </details>
 
@@ -3439,7 +3442,7 @@ Raises:
     KeyboardInterrupt:  If the user presses Ctrl-C at a prompt (logged, then re-raised).
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L619)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L615)
 
 </details>
 
@@ -3492,7 +3495,7 @@ Returns:
     None.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L735)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L732)
 
 </details>
 
@@ -3697,7 +3700,7 @@ Raises:
     None.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/system.py#L179)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/system.py#L175)
 
 </details>
 
@@ -3762,7 +3765,7 @@ Open the file manager with the specified directories.
 Note: Most file managers don't support multiple tabs via command line, so open separate windows.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/system.py#L151)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/system.py#L147)
 
 </details>
 
@@ -3796,7 +3799,7 @@ start_only_one_instance(process_name: 'str') -> 'None'
 Start a process, but only if it's not already running.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/system.py#L138)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/system.py#L134)
 
 </details>
 
@@ -3835,7 +3838,7 @@ extract_and_concatenate_segments(input_file: 'str | os.PathLike[str]', timestamp
 Extracts segments from a video file and concatenates them into a new file.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/media.py#L479)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/media.py#L480)
 
 </details>
 
@@ -3890,12 +3893,12 @@ Returns:
     The duration of the video in seconds as a float.
 
 Raises:
-    FileNotFoundError: If the given path does not exist or is not a file.
-    RuntimeError:      If duration could not be determined by any available method.
-    ValueError:        If a probe returns an invalid or non-positive duration.
+    FileNotFoundError:         If the given path does not exist or is not a file.
+    RuntimeError:              If duration could not be determined by any available method.
+    subprocess.TimeoutExpired: If `ffprobe` or `mediainfo` runs for longer than `timeout`.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/media.py#L319)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/media.py#L320)
 
 </details>
 
@@ -3911,7 +3914,7 @@ open_dir_in_VLC(the_dir: 'str | os.PathLike[str]', sort_choice: 'str' = 'sort_by
 Create a playlist of the files in the specified directory, then play that playlist in VLC. By default, don't search the directory recursively and sort the files by name. Optional arguments allow recursive loading or sorting by modification time. If no_start is True, don't start playback in VLC.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/media.py#L249)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/media.py#L250)
 
 </details>
 
@@ -3938,7 +3941,7 @@ Raises:
     FileNotFoundError: If the specified path does not exist.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/media.py#L296)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/media.py#L297)
 
 </details>
 
@@ -3954,7 +3957,7 @@ open_playlist_in_VLC(playlist: 'str | os.PathLike[str]', no_start: 'bool' = Fals
 Open a playlist in VLC. If no_start is True, don't start playback in VLC.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/media.py#L241)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/media.py#L242)
 
 </details>
 
@@ -3975,8 +3978,8 @@ verify it, and if that fails, fall back to pactl.
 Args:
     percent:     Desired volume level (0–100).
     tolerance:   Allowed percent difference when verifying (default: 1%).
-    change_mute: If set to "mute", the function will mute the audio instead of
-                 setting a specific volume. If set to "unmute", it will unmute
+    change_mute: If set to "mute", the function will also mute the audio, after
+                 setting the volume. If set to "unmute", it will unmute
                  the audio. If None, it will not change the mute state.
     force_pactl: If True, always use pactl even if pulsectl is available (default: False).
 
@@ -3987,7 +3990,7 @@ Raises:
     RuntimeError: If the volume could not be set or verified.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/media.py#L114)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/media.py#L115)
 
 </details>
 
@@ -4450,7 +4453,7 @@ Choose an LLM by cost, skill and availability, and send it prompts.
 
 **Public methods:** `alternative_model`, `apply_config`, `complete`, `describe_selection`, `get_config`, `list_candidates`, `refresh_selection`, `register_strategy`, `send_prompt`, `tokenize`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L651)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L656)
 
 </details>
 

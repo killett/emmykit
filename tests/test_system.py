@@ -1,5 +1,5 @@
 """`emmykit.system`: `kill_process` (with `pgrep`, `os.kill` and `time.sleep` replaced),
-`detect_country` and `check_if_command_exists`.
+`is_process_running`, `detect_country` and `check_if_command_exists`.
 
 `pgrep` exits 0 with matching PIDs, 1 when nothing matches, and 2 or 3 when it
 fails; the fake below follows that.
@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from emmykit.system import kill_process
+from emmykit.system import is_process_running, kill_process
 
 
 def _fake_pgrep(monkeypatch: pytest.MonkeyPatch, results: list[str | int]) -> None:
@@ -91,6 +91,23 @@ def test_pgrep_failure_raises_value_error(
     with pytest.raises(ValueError, match="Failed to find process with name myproc"):
         kill_process("myproc")
     assert kills == []
+
+
+@pytest.mark.parametrize(("exit_status", "running"), [(0, True), (1, False)], ids=["a match", "no match"])
+def test_is_process_running_goes_by_what_pgrep_finds(
+    monkeypatch: pytest.MonkeyPatch, exit_status: int, running: bool
+) -> None:
+    """Fails if the answer is the wrong way round, or pgrep is not asked for this name in whole command lines."""
+    asked: list[list[str]] = []
+
+    def run(cmd: list[str], *args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+        asked.append(cmd)
+        return subprocess.CompletedProcess(cmd, exit_status, stdout="123\n" if exit_status == 0 else "", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", run)
+
+    assert is_process_running("myproc") is running
+    assert asked == [["pgrep", "-f", "myproc"]]
 
 
 # --- detect_country and check_if_command_exists ------------------------------

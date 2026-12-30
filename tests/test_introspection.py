@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import errno
 import inspect
-import logging
 import os
 from pathlib import Path
 
 import pytest
 
 from emmykit.introspection import compile_code, load_ast_var, show_function_source
+from tests._helpers import logged_errors
 
 
 def sample(x: int) -> int:
@@ -61,11 +61,6 @@ def test_load_ast_var_returns_none_for_an_empty_module(tmp_path: Path) -> None:
 
 # --- compile_code: source or path --------------------------------------------
 
-def _errors(caplog: pytest.LogCaptureFixture) -> list[str]:
-    """Return the messages logged at ERROR level."""
-    return [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
-
-
 @pytest.mark.parametrize("given", ["missing.py", os.path.join("sub", "missing"), Path("missing.py")],
                          ids=["ends-in-py", "has-separator", "pathlike"])
 def test_missing_path_raises_file_not_found(
@@ -114,7 +109,7 @@ def test_existing_file_is_read_and_compiled(
 
     assert compile_code(os.fspath(good) if as_str else good) is True
     assert compile_code(os.fspath(bad) if as_str else bad) is False
-    assert any(f"Syntax error in {os.fspath(bad)!r}, line 1" in e for e in _errors(caplog)), _errors(caplog)
+    assert any(f"Syntax error in {os.fspath(bad)!r}, line 1" in e for e in logged_errors(caplog)), logged_errors(caplog)
 
 
 def test_existing_file_without_py_or_separator_is_still_read(
@@ -133,7 +128,7 @@ def test_empty_file_compiles_without_an_error(tmp_path: Path, caplog: pytest.Log
     path.touch()
 
     assert compile_code(path) is True
-    assert _errors(caplog) == []
+    assert logged_errors(caplog) == []
 
 
 @pytest.mark.skipif(hasattr(os, "geteuid") and os.geteuid() == 0, reason="root can read any file")
@@ -146,7 +141,7 @@ def test_unreadable_file_is_false_with_an_error(tmp_path: Path, caplog: pytest.L
         assert compile_code(path) is False
     finally:
         path.chmod(0o600)
-    assert any(os.fspath(path) in e for e in _errors(caplog)), _errors(caplog)
+    assert any(os.fspath(path) in e for e in logged_errors(caplog)), logged_errors(caplog)
 
 
 def test_file_python_cannot_decode_is_false_unless_it_declares_its_encoding(
@@ -159,7 +154,7 @@ def test_file_python_cannot_decode_is_false_unless_it_declares_its_encoding(
     declared.write_bytes(b"# -*- coding: cp1252 -*-\n" + body)
 
     assert compile_code(plain) is False
-    assert any(os.fspath(plain) in e for e in _errors(caplog)), _errors(caplog)
+    assert any(os.fspath(plain) in e for e in logged_errors(caplog)), logged_errors(caplog)
     assert compile_code(declared) is True
 
 

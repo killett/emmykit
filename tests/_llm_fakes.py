@@ -1,10 +1,12 @@
-"""A transport that answers by script, shared by the LLM tests."""
+"""A transport that answers by script and a rate log with measured speeds, shared by the LLM tests."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
+from pathlib import Path
 
 from emmykit.llm.catalogue import HostInfo
+from emmykit.llm.rate_log import RateLog
 from emmykit.llm.transport import Reply, Request
 
 # The text of a reply, a whole reply, an error to raise, or a function that is
@@ -21,12 +23,29 @@ OPENAI_LIMITS = {
 }
 
 
+def measured_speeds(log: Path, speeds: Mapping[str, int]) -> Path:
+    """Write a rate log in which each model has replied once, in 2 s.
+
+    Args:
+        log: Where to write the rate log.
+        speeds: Model -> the tokens a second of its one reply.
+
+    Returns:
+        ``log``.
+    """
+    for model, rate in speeds.items():
+        RateLog(log).finish(model, None, tokens_out=2 * rate, seconds=2.0)
+    return log
+
+
 class ScriptedTransport:
     """Answers or fails by script, and sends nothing.
 
     Attributes:
         requests: Every request it was to send, in order.
         counted: Every request whose prompt it was to count, in order.
+        otherwise: What comes of every request after the script; a test may
+            change it between requests.
     """
 
     def __init__(
@@ -46,7 +65,7 @@ class ScriptedTransport:
         self.requests: list[Request] = []
         self.counted: list[Request] = []
         self._script = list(script)
-        self._otherwise = otherwise
+        self.otherwise = otherwise
         self._tokens = tokens
 
     @property
@@ -78,7 +97,7 @@ class ScriptedTransport:
             BaseException: The scripted error.
         """
         self.requests.append(request)
-        outcome = self._script.pop(0) if self._script else self._otherwise
+        outcome = self._script.pop(0) if self._script else self.otherwise
         while callable(outcome):
             outcome = outcome(request)
         if isinstance(outcome, BaseException):

@@ -472,3 +472,10 @@ GOOGLE_MINUTE_LIMIT: Final = _google(
     "limit: 15\nPlease retry in 31.5s.",
     "RESOURCE_EXHAUSTED",
 )
+
+# A prompt about money, a refusal that quotes it, and what a provider says in its
+# own words when an account has run out: the tests of both transports tell a
+# quoted prompt from the provider's words with them.
+CREDIT_PROMPT: Final = "Explain what a negative credit balance on a card statement means."
+QUOTED: Final = f"Invalid input: '{CREDIT_PROMPT}'"
+OWN_WORDS: Final = "Your credit balance is too low to access the API."
