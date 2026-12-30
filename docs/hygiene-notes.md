@@ -211,14 +211,6 @@ Tools and scripts:
 - **Documentation.** `main` in `scripts/llm_live_check.py`: the Returns text
   does not say that a speed case without a measured speed also gives 1.
 
-Tests:
-
-- **Naming and documentation.** Text that describes an earlier design:
-  - *Unchecked:* `test_the_file_states_its_new_format` and a docstring in
-    `tests/test_llm_live_check.py`, and
-    `test_the_sample_helper_holds_both_documents` in
-    `tests/test_llm_scores_data.py`, describe the change that added them.
-
 #### Needs the owner's decision
 
 - **An unknown `selection_strategy`.** `LLMs.apply_config` silently uses

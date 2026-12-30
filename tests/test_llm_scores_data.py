@@ -244,7 +244,7 @@ def test_the_benchmarks_sample_keeps_only_the_scores_the_rule_reads() -> None:
 
 
 def test_the_sample_helper_holds_both_documents() -> None:
-    """Fails if the helper later tasks share drops or swaps a document."""
+    """Fails if the helper that the test modules share drops or swaps a document."""
     scores = sample_scores()
     assert scores.epoch is not None
     assert scores.benchmarks is not None
