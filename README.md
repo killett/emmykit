@@ -2550,7 +2550,8 @@ Returns:
 
 Raises:
     FileNotFoundError: If the specified file does not exist.
-    ValueError: If the specified path is not a file. The function which raises this exception is my_fopen().
+    IsADirectoryError: If the specified path is a directory.
+    ValueError: If the specified path is not a regular file. The function which raises these exceptions is ensure_file().
 ```
 
 [source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/diff_view.py#L282)
