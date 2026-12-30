@@ -214,9 +214,7 @@ Tools and scripts:
 Tests:
 
 - **Redundant.** Copies with one reason to change:
-  - *Unchecked:* `_data` in `tests/test_llm_scores.py` and `_scores` in
-    `tests/test_llm_cli.py` repeat `sample_scores()` of
-    `tests/_llm_samples.py`; the Google host and row of `_with_google` in
+  - *Unchecked:* the Google host and row of `_with_google` in
     `tests/test_llm.py` are built again inline in two tests.
 - **Naming and documentation.** Text that describes an earlier design:
   - The module docstring of `tests/test_llm.py` ("run entirely offline …

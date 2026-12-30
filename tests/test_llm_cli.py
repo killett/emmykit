@@ -7,7 +7,6 @@ import json
 import os
 import re
 import socket
-from collections.abc import Collection
 from dataclasses import replace
 from datetime import datetime, timedelta
 from functools import partial
@@ -37,16 +36,7 @@ from emmykit.llm.refresh import (
     write_scores_snapshots,
 )
 from emmykit.llm.scores import load_rule
-from emmykit.llm.scores_data import (
-    BENCHMARKS_URL,
-    EPOCH_URL,
-    MetricId,
-    ScoresData,
-    parse_benchmarks_file,
-    parse_epoch_index_file,
-    reduce_benchmarks,
-    reduce_epoch_index,
-)
+from emmykit.llm.scores_data import BENCHMARKS_URL, EPOCH_URL, ScoresData
 from tests._llm_samples import (
     FETCHED,
     epoch_zip_sample,
@@ -1342,30 +1332,12 @@ def test_check_does_not_count_a_deprecated_model_as_measured(
     ]
 
 
-def _scores(*, metrics: Collection[MetricId], fetched_at: datetime) -> ScoresData:
-    """The sample scores, reduced with other metrics or at another time."""
-    return ScoresData(
-        epoch=parse_epoch_index_file(
-            reduce_epoch_index(epoch_zip_sample(), fetched_at=fetched_at),
-            layer="memory",
-        ),
-        benchmarks=parse_benchmarks_file(
-            reduce_benchmarks(
-                json.dumps(full_models_json_sample()).encode(),
-                code_metrics=metrics,
-                fetched_at=fetched_at,
-            ),
-            layer="memory",
-        ),
-    )
-
-
 def test_check_reports_rule_problems(capsys: pytest.CaptureFixture[str]) -> None:
     """Fails if a rule metric missing from the data passes the check."""
     code = main(
         ["check"],
         catalogue=sample_catalogue(),
-        scores=_scores(metrics=sample_rule().code_metrics[:1], fetched_at=FETCHED),
+        scores=sample_scores(metrics=sample_rule().code_metrics[:1], fetched_at=FETCHED),
         environ=OPENAI_ONLY,
         now=NOW,
     )
@@ -1424,7 +1396,7 @@ def test_check_reports_stale_scores(
     main(
         ["check"],
         catalogue=replace(sample_catalogue(), fetched_at=now),
-        scores=_scores(
+        scores=sample_scores(
             metrics=sample_rule().code_metrics,
             fetched_at=now - timedelta(days=days),
         ),
