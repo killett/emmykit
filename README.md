@@ -3836,7 +3836,7 @@ extract_and_concatenate_segments(input_file: 'str | os.PathLike[str]', timestamp
 Extracts segments from a video file and concatenates them into a new file.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/media.py#L479)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/media.py#L480)
 
 </details>
 
@@ -3891,12 +3891,12 @@ Returns:
     The duration of the video in seconds as a float.
 
 Raises:
-    FileNotFoundError: If the given path does not exist or is not a file.
-    RuntimeError:      If duration could not be determined by any available method.
-    ValueError:        If a probe returns an invalid or non-positive duration.
+    FileNotFoundError:         If the given path does not exist or is not a file.
+    RuntimeError:              If duration could not be determined by any available method.
+    subprocess.TimeoutExpired: If `ffprobe` or `mediainfo` runs for longer than `timeout`.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/media.py#L319)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/media.py#L320)
 
 </details>
 
@@ -3912,7 +3912,7 @@ open_dir_in_VLC(the_dir: 'str | os.PathLike[str]', sort_choice: 'str' = 'sort_by
 Create a playlist of the files in the specified directory, then play that playlist in VLC. By default, don't search the directory recursively and sort the files by name. Optional arguments allow recursive loading or sorting by modification time. If no_start is True, don't start playback in VLC.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/media.py#L249)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/media.py#L250)
 
 </details>
 
@@ -3939,7 +3939,7 @@ Raises:
     FileNotFoundError: If the specified path does not exist.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/media.py#L296)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/media.py#L297)
 
 </details>
 
@@ -3955,7 +3955,7 @@ open_playlist_in_VLC(playlist: 'str | os.PathLike[str]', no_start: 'bool' = Fals
 Open a playlist in VLC. If no_start is True, don't start playback in VLC.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/media.py#L241)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/media.py#L242)
 
 </details>
 
@@ -3976,8 +3976,8 @@ verify it, and if that fails, fall back to pactl.
 Args:
     percent:     Desired volume level (0–100).
     tolerance:   Allowed percent difference when verifying (default: 1%).
-    change_mute: If set to "mute", the function will mute the audio instead of
-                 setting a specific volume. If set to "unmute", it will unmute
+    change_mute: If set to "mute", the function will also mute the audio, after
+                 setting the volume. If set to "unmute", it will unmute
                  the audio. If None, it will not change the mute state.
     force_pactl: If True, always use pactl even if pulsectl is available (default: False).
 
@@ -3988,7 +3988,7 @@ Raises:
     RuntimeError: If the volume could not be set or verified.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/media.py#L114)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/media.py#L115)
 
 </details>
 
