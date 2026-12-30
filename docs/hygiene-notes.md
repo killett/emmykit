@@ -186,7 +186,9 @@ The work left two things that the lists below do not say:
   to `replace` in `datetime_utils._finalize_datetime`, a `.strip` on a value
   that may be a date in `datetime_utils.parse_datetime` (reported twice), and
   an `object` passed to `parse_timezone` in `tests/test_datetime_utils.py`.
-  None was looked into.
+  The `.strip` is a possible bug, confirmed by running: `parse_datetime` of a
+  `datetime` or a `datetime64` with `format_str="JD"` raises `AttributeError`.
+  The others were not looked into.
 
 #### Needs the owner's decision
 
