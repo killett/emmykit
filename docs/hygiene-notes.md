@@ -73,8 +73,8 @@ it is fixed or decided.
   through the tuple and set branches' post-processing, which reads worse than
   the explicit copies.
 - **The bugbear options built twice**: as command-line flags in
-  `lint._gather_via_cli` and as keyword arguments in `run_flake8`. They feed
-  two different flake8 interfaces, so one helper would need both shapes.
+  `lint._gather_flake8_issues` and as keyword arguments in `run_flake8`. They
+  feed two different flake8 interfaces, so one helper would need both shapes.
 - **`safe_paths`' suppressed-errno debug log, written four times.** A helper
   must keep `return_method_name()` pointing at the right frame, and `safe_paths`
   is a third covered by tests.
@@ -166,10 +166,6 @@ A docstring edit under `src/` also needs the README regenerated.
 
 Source:
 
-- **Structural.** `lint._gather_flake8_issues` is a one-hop wrapper around
-  `lint._gather_via_cli`, left when `_gather_via_app` was deleted. Merging them
-  also touches `tools/_layout.json` and the October note on the bugbear
-  options.
 - **Magic.** The format `"%(asctime)s - %(levelname)s - %(message)s"` is
   written in both `logging_utils.fallback_logging_config` and
   `logging_utils.configure_logging`. Share the string only: one sets a

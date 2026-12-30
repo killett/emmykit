@@ -403,19 +403,14 @@ def _gather_flake8_issues(options: Options, path: str | os.PathLike[str],
         FileNotFoundError: If the specified file does not exist.
         RuntimeError:      If flake8 itself fails to run.
     """
-    ignores = list(ignore_codes) if ignore_codes else []
-    return _gather_via_cli(options, path, max_line_length, ignores)
-
-def _gather_via_cli(options: Options, path: str | os.PathLike[str],
-                    max_line_length: int, ignore_codes: list[str]) -> dict[str, str]:
-    """Use the flake8 CLI to gather codes and descriptions."""
     import subprocess
+    ignores = list(ignore_codes) if ignore_codes else []
     path = ensure_file(path)
     fmt = "%(row)d:%(col)d: %(code)s %(text)s"
     args = [  # sys.executable ensures we use the same Python interpreter (probably in a venv)
         sys.executable, "-m", "flake8",
         f"--max-line-length={max_line_length}",
-        f"--ignore={','.join(ignore_codes)}",
+        f"--ignore={','.join(ignores)}",
         f"--format={fmt}",
         os.fspath(path),
     ]

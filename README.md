@@ -3287,7 +3287,7 @@ Raises:
     ValueError: If the file is empty.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L472)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L467)
 
 </details>
 
@@ -3324,7 +3324,7 @@ Raises:
     PermissionError: If the file is not accessible due to permission issues.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L539)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L534)
 
 </details>
 
@@ -3371,7 +3371,7 @@ which Flake8 error‐codes autopep8 knows how to fix.
 Returns a set like {"E101","E111", ...}.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L444)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L439)
 
 </details>
 
@@ -3405,7 +3405,7 @@ Returns:
     False if the user chose to quit during any replacement prompts, True otherwise.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L678)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L673)
 
 </details>
 
@@ -3439,7 +3439,7 @@ Raises:
     KeyboardInterrupt:  If the user presses Ctrl-C at a prompt (logged, then re-raised).
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L619)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L614)
 
 </details>
 
@@ -3492,7 +3492,7 @@ Returns:
     None.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L735)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L730)
 
 </details>
 
