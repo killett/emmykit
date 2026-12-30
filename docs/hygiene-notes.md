@@ -214,10 +214,6 @@ Tools and scripts:
 Tests:
 
 - **Redundant.** Copies with one reason to change:
-  - `test_it_works_without_litellm` (`tests/test_llm_local_transport.py`) and
-    `test_signatures_match_baseline_under_another_home`
-    (`tests/test_public_api.py`) start a subprocess by hand where
-    `run_python` of `tests/_helpers.py` exists.
   - The local class `LibraryMissingError`, defined twice in
     `tests/test_llm_failover.py`.
   - *Unchecked:* `_data` in `tests/test_llm_scores.py` and `_scores` in
