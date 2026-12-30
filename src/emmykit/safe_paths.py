@@ -80,6 +80,7 @@ def ensure_dir(path: str | os.PathLike[str],
     Raises:
         FileNotFoundError:  If the directory does not exist.
         NotADirectoryError: If the path exists but is not a directory.
+        ValueError:         If allow_symlink is False and the path is a symlink.
     """
     p      = ensure_path(path)  # expanded + absolute, no symlink resolution
     exists = safe_exists(p, follow_symlinks=follow_symlinks)

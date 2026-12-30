@@ -1022,6 +1022,7 @@ Returns:
 Raises:
     FileNotFoundError:  If the directory does not exist.
     NotADirectoryError: If the path exists but is not a directory.
+    ValueError:         If allow_symlink is False and the path is a symlink.
 ```
 
 [source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L63)
@@ -1086,7 +1087,7 @@ Returns:
     The ctime of the file in seconds or nanoseconds, or None if an error occurred.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L297)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L298)
 
 </details>
 
@@ -1111,7 +1112,7 @@ Returns:
     returns True to avoid misclassifying the path as missing. A symlink loop counts as missing.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L122)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L123)
 
 </details>
 
@@ -1139,7 +1140,7 @@ Raises:
     some OSError variations. But not all.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L195)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L196)
 
 </details>
 
@@ -1167,7 +1168,7 @@ Raises:
     some OSError variations. But not all.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L163)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L164)
 
 </details>
 
@@ -1192,7 +1193,7 @@ Returns:
     The mtime of the file in seconds or nanoseconds, or None if an error occurred.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L277)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L278)
 
 </details>
 
@@ -1216,7 +1217,7 @@ Returns:
     The size of the file in bytes or None if an error occurred.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L261)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L262)
 
 </details>
 
@@ -1244,7 +1245,7 @@ Raises:
     some OSError variations. But not all.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L227)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L228)
 
 </details>
 
