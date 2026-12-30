@@ -214,9 +214,6 @@ Tools and scripts:
 Tests:
 
 - **Naming and documentation.** Text that describes an earlier design:
-  - `test_model_info_keeps_the_old_shape` (`tests/test_llm.py`) and
-    `test_build_model_info_keeps_a_missing_table_skill_unknown`
-    (`tests/test_llm_selection.py`).
   - The header "what the package offers" in `tests/test_llm_complete.py`,
     which fits only the first test under it.
   - The row comments of `test_a_quoted_prompt_is_not_about_the_account`
@@ -315,6 +312,11 @@ Tests:
     adds that the comment above it is stale, but that dropping it is not
     neutral: `finish()` and `release()` would then also try to switch a file
     to WAL.
+- **The name of `test_build_model_info_keeps_a_missing_table_skill_unknown`**
+  (`tests/test_llm_selection.py`) still speaks of the table of the earlier
+  design. Moved here from "Safe to fix" on 2026-12-30: its docstring is
+  fixed, but an entry above, on what the same test duplicates, names it and
+  may end in its removal, so the new name waits for that decision.
 
 #### Possible bugs
 

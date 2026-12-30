@@ -103,10 +103,10 @@ def test_model_info_leaves_new_and_skill_fields_unknown_by_default() -> None:
 def test_build_model_info_keeps_a_missing_table_skill_unknown(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A skill the table lacks stays `None`; an override or table value is used.
+    """A skill that `model_info` lacks stays `None`; an override or its value is used.
 
     Fails if a missing skill becomes 0.5, `float(None)` raises, or the override
-    or table value is dropped.
+    or the value of `model_info` is dropped.
     """
     models = LLMs()
     monkeypatch.setattr(models, "_is_provider_available", lambda *args: True)

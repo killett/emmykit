@@ -849,7 +849,7 @@ def test_model_info_is_read_only() -> None:
         info["openai/gpt-5-mini"]["cleared"] = False
 
 
-def test_model_info_keeps_the_old_shape() -> None:
+def test_a_model_info_entry_has_every_key_and_no_number_for_an_unknown_skill() -> None:
     """Fails if a key is lost, or an unknown skill is given a number."""
     models = _llms()
     assert dict(models.model_info) == {}
