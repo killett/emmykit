@@ -166,10 +166,6 @@ A docstring edit under `src/` also needs the README regenerated.
 
 Source:
 
-- **Magic.** The format `"%(asctime)s - %(levelname)s - %(message)s"` is
-  written in both `logging_utils.fallback_logging_config` and
-  `logging_utils.configure_logging`. Share the string only: one sets a
-  `datefmt` and the other does not.
 - **Naming.** Annotations in `datetime_utils` use `dt`, `np` and `pd`, which
   the module never binds, since the imports are inside functions:
   `format_date_range`, `parse_timezone`, `decimal_year_to_datetime`,

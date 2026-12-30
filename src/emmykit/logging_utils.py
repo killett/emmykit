@@ -9,6 +9,9 @@ from pathlib import Path
 
 from emmykit.paths_ensure import ensure_path
 
+# A full log line. fallback_logging_config() gives it a date format without milliseconds; configure_logging() does not.
+_LOG_FORMAT = "%(asctime)s - %(levelname)s - %(message)s"
+
 class MemoryHandler(logging.Handler):
     """A logging handler that stores logs in memory so the errors can be printed at the end."""
 
@@ -72,7 +75,7 @@ def fallback_logging_config(log_level: int | str = logging.INFO, rawlog: bool = 
         log_level = _level_number(log_level)
         if not rawlog:  # Use a full logging format with timestamps and levels.
             logging.basicConfig(level=log_level,
-                                format="%(asctime)s - %(levelname)s - %(message)s",
+                                format=_LOG_FORMAT,
                                 datefmt="%Y-%m-%d %H:%M:%S")
         else:  # rawlog is True, so use a simple format without timestamps or levels.
             logging.basicConfig(level=log_level, format="%(message)s")
@@ -184,7 +187,7 @@ def configure_logging(basename: str, log_level: int | str = logging.INFO,
     if rawlog:
         log_format = logging.Formatter("%(message)s")
     else:
-        log_format = logging.Formatter("%(asctime)s - %(levelname)s - %(message)s")
+        log_format = logging.Formatter(_LOG_FORMAT)
 
     debug_info_handler.setFormatter(    log_format)
     warning_error_handler.setFormatter( log_format)
