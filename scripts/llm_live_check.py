@@ -582,8 +582,8 @@ def main(
 
     Returns:
         0 if every request through `LLMs` was answered by the model that it was
-        meant for, those with a wrong key included, and the results were written;
-        else 1.
+        meant for, those with a wrong key included, every speed case measured a
+        speed, and the results were written; else 1.
     """
     args = _parse(argv)
     names = ", ".join(f"{host.upper()}_API_KEY" for host in args.hosts)

@@ -164,11 +164,6 @@ against the code a second time.
 
 A docstring edit under `src/` also needs the README regenerated.
 
-Tools and scripts:
-
-- **Documentation.** `main` in `scripts/llm_live_check.py`: the Returns text
-  does not say that a speed case without a measured speed also gives 1.
-
 #### Needs the owner's decision
 
 - **An unknown `selection_strategy`.** `LLMs.apply_config` silently uses
