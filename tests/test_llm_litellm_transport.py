@@ -44,8 +44,11 @@ from emmykit.llm.transport import (
     TransportError,
 )
 from tests._llm_server import (
+    CREDIT_PROMPT,
     GOOGLE_MINUTE_LIMIT,
+    OWN_WORDS,
     PROVIDERS,
+    QUOTED,
     REFUSALS,
     Answer,
     Server,
@@ -1523,11 +1526,6 @@ def test_a_useless_count_is_none(
 
 
 # ---- a quoted prompt is not the refusal's own words ----
-
-CREDIT_PROMPT = "Explain what a negative credit balance on a card statement means."
-QUOTED = f"Invalid input: '{CREDIT_PROMPT}'"
-OWN_WORDS = "Your credit balance is too low to access the API."
-
 
 def _asking(prompt: str) -> Request:
     """Build an OpenAI request with a prompt."""

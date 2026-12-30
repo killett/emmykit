@@ -214,9 +214,6 @@ Tools and scripts:
 Tests:
 
 - **Redundant.** Copies with one reason to change:
-  - `CREDIT_PROMPT`, `QUOTED` and `OWN_WORDS` in both
-    `tests/test_llm_local_transport.py` and
-    `tests/test_llm_litellm_transport.py`.
   - `TB_MAX`, `DEEP_SWE` and `METRICS` in both
     `tests/test_llm_scores_refresh.py` and `tests/test_llm_scores_data.py`;
     they equal `sample_rule().code_metrics` of `tests/_llm_samples.py`.

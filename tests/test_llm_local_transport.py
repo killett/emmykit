@@ -32,7 +32,15 @@ from emmykit.llm.transport import (
     TransientError,
     TransportError,
 )
-from tests._llm_server import Answer, Server, serve, unreachable
+from tests._llm_server import (
+    CREDIT_PROMPT,
+    OWN_WORDS,
+    QUOTED,
+    Answer,
+    Server,
+    serve,
+    unreachable,
+)
 
 PROMPT = "Summarise the salinity record of the northern mooring."
 KEY = "sk-local-secret-123456"
@@ -594,11 +602,6 @@ def server_without_litellm() -> Iterator[Server]:
     """
     with serve(Answer(body=COMPLETION)) as server:
         yield server
-
-
-CREDIT_PROMPT = "Explain what a negative credit balance on a card statement means."
-QUOTED = f"Invalid input: '{CREDIT_PROMPT}'"
-OWN_WORDS = "Your credit balance is too low to access the API."
 
 
 @pytest.mark.parametrize(
