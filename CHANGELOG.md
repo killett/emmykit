@@ -6,6 +6,14 @@ All notable changes to `emmykit` are documented here. Format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- `my_diff` no longer leaves out a deleted line that starts with `--`, such as an
+  SQL comment or a `---` rule, or an added line that starts with `++`. It also
+  numbered the lines after them too low. Only `diff_choice=0` was right. The
+  fixers of `lint` ask "Apply these changes?" below this diff, so they could ask
+  about a change without showing all of it.
+
 ## [0.12.0] - 2026-12-28
 
 ### Added
