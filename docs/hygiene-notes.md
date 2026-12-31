@@ -234,9 +234,11 @@ The work left two things that the lists below do not say:
   is written out per file**: `offline_with_openai_key` and
   `this_machine_only` in `tests/test_llm.py`, `environment` in
   `tests/test_llm_complete.py`, `world` in `tests/test_llm_outages.py`, and
-  inline in `tests/test_llm_cli.py` and `tests/test_llm_snapshot.py`. The
-  lists of variables have drifted (see the possible bugs), and fake clocks
-  are rebuilt per file too. One shared fixture is a medium-risk change.
+  inline in `tests/test_llm_cli.py` and `tests/test_llm_snapshot.py`. Fake
+  clocks are rebuilt per file too. One shared fixture is a medium-risk change.
+  The lists of variables had drifted; since 2026-12-31 the five files that
+  missed some clear them with `clear_llm_settings` of `tests/_helpers.py`.
+  `tests/test_llm.py` and `tests/test_llm_cli.py` keep lists of their own.
 - **Tests that check less than they say.**
   `test_llm_section_carries_the_module_docstring`
   (`tests/test_readme_generator.py`) takes a slice that now also spans the
@@ -321,12 +323,6 @@ Confirmed by reading:
   frame" follows each time. The reviewer ran it.
 - **`system.is_process_running`**: a failure of `pgrep` itself returns False
   without a word.
-- **`world` in `tests/test_llm_outages.py`** does not clear
-  `EMMYKIT_LLM_POLICY` or `LLM_MODEL_SCORES_JSON`, which `environment` in
-  `tests/test_llm_complete.py` does. A value in the developer's shell is then
-  read by the tests of that file.
-- **`environment` in `tests/test_llm_complete.py`** does not clear `*_PROXY`,
-  which the three other fixtures that drive the real LiteLLM do.
 
 Unchecked:
 

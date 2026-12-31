@@ -19,6 +19,7 @@ import pytest
 from emmykit import llm
 from emmykit.llm import LLMs
 from emmykit.llm.rate_log import Grant, RateLog
+from tests._helpers import clear_llm_settings
 from tests._llm_samples import sample_catalogue
 
 _PATH = Path(__file__).parents[1] / "scripts" / "llm_live_check.py"
@@ -96,10 +97,7 @@ def sent(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[dict[str, Any]
     fake = types.SimpleNamespace(completion=completion)
     monkeypatch.setitem(sys.modules, "litellm", fake)
     monkeypatch.setattr(llm, "is_internet_available", lambda *a, **k: True)
-    for name in list(os.environ):
-        if name.endswith(("_API_KEY", "BASE_URL", "API_BASE")):
-            monkeypatch.delenv(name)
-    monkeypatch.delenv("USE_LITELLM_PROXY", raising=False)
+    clear_llm_settings(monkeypatch)
     monkeypatch.setenv("OPENAI_API_KEY", OPENAI_KEY)
     monkeypatch.setenv("ANTHROPIC_API_KEY", ANTHROPIC_KEY)
     monkeypatch.setattr(live, "THROTTLE_DB", tmp_path / "rate.db")

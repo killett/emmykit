@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 import socket
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -29,6 +28,7 @@ from emmykit.llm.scores_data import (
     validate_benchmarks_file,
     validate_epoch_index_file,
 )
+from tests._helpers import clear_llm_settings
 
 _MAIN_HOSTS = {"openai", "anthropic", "mistral"}
 
@@ -90,10 +90,7 @@ def test_llms_selects_a_usable_model_from_the_snapshot(
 
     monkeypatch.setattr(socket.socket, "connect", refuse)
     monkeypatch.setattr(llm, "is_internet_available", lambda: True)
-    monkeypatch.delenv("LLM_MODEL_SCORES_JSON", raising=False)
-    for variable in list(os.environ):
-        if variable.endswith(("BASE_URL", "API_BASE")):
-            monkeypatch.delenv(variable)
+    clear_llm_settings(monkeypatch)
     hosts = parse_catalogue_file(_snapshot(), layer="snapshot").hosts
     assert set(hosts) == set(SNAPSHOT_HOSTS)
     for host in hosts.values():
