@@ -7,7 +7,6 @@ and that nobody here knows yet is found by adding it to `REDIRECTS` or `SETTINGS
 from __future__ import annotations
 
 import contextlib
-import os
 import socket
 from collections import Counter
 from pathlib import Path
@@ -19,6 +18,7 @@ from emmykit import llm
 from emmykit.llm import LLMConfig, LLMs
 from emmykit.llm.failover import FailoverError
 from emmykit.llm.litellm_transport import LiteLLMTransport
+from tests._helpers import clear_llm_settings
 from tests._llm_server import reply, serve
 
 HOSTS = ("openai", "anthropic", "mistral")
@@ -71,11 +71,7 @@ def test_every_cleared_model_is_asked_at_its_own_host_with_its_own_key(
 
     monkeypatch.setattr(socket, "getaddrinfo", only_here)
     monkeypatch.setattr(llm, "is_internet_available", lambda *a, **k: True)
-    for name in list(os.environ):
-        if name.endswith(("_API_KEY", "_PROXY", "BASE_URL", "API_BASE")):
-            monkeypatch.delenv(name)
-    for name in ("OPENAI_CUSTOM_HEADERS", "EMMYKIT_LLM_POLICY"):
-        monkeypatch.delenv(name, raising=False)
+    clear_llm_settings(monkeypatch)
     monkeypatch.setenv("EMMYKIT_LLM_REFRESH", "never")
 
     with (

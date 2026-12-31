@@ -51,6 +51,22 @@ def run_python(
     )
 
 
+def clear_llm_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Remove the variables of the developer's shell that change what the LLM code does.
+
+    Those are the settings of `emmykit.llm`, and what decides where requests go and
+    with which key and headers. Call it before the test sets variables of its own.
+    """
+    for name in list(os.environ):
+        if (
+            name.startswith("EMMYKIT_LLM_")
+            or name in ("LLM_MODEL_SCORES_JSON", "OPENAI_CUSTOM_HEADERS")
+            # The last also stands for USE_LITELLM_PROXY, and programs read both https_proxy and HTTPS_PROXY.
+            or name.upper().endswith(("_API_KEY", "BASE_URL", "API_BASE", "_PROXY"))
+        ):
+            monkeypatch.delenv(name)
+
+
 def logged_errors(caplog: pytest.LogCaptureFixture) -> list[str]:
     """Return the messages logged at ERROR level."""
     return [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]

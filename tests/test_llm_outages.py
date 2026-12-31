@@ -8,7 +8,6 @@ the bundled catalogue. Settings are the defaults unless a test names them.
 from __future__ import annotations
 
 import math
-import os
 import socket
 import time
 from collections import Counter
@@ -31,6 +30,7 @@ from emmykit.llm.transport import (
     TransientError,
     TransportError,
 )
+from tests._helpers import clear_llm_settings
 from tests._llm_fakes import Outcome, ScriptedTransport
 
 HOSTS = {"mistral": 1.0, "openai": 10.0, "anthropic": 100.0}  # and a price
@@ -104,9 +104,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
     monkeypatch.setattr(time, "sleep", made.sleep)
     monkeypatch.setattr(llm, "is_internet_available", lambda *a, **k: True)
     monkeypatch.setattr(LLMs, "_http_get_json", lambda self, *a: made.get_json(*a))
-    for name in list(os.environ):
-        if name.endswith(("_API_KEY", "BASE_URL", "API_BASE")):
-            monkeypatch.delenv(name)
+    clear_llm_settings(monkeypatch)
     for host in HOSTS:
         monkeypatch.setenv(f"{host.upper()}_API_KEY", "a key")
     return made

@@ -71,10 +71,10 @@ What it kept and what it left open is in `docs/hygiene-notes.md`, under "Pass
 of 2026-12-29". Its safe fixes were made on 2026-12-29 and 30 on the branch
 `refactor/hygiene-2026-12-29` (behavior-preserving) and merged on 2026-12-30
 (pull request #7). Still open in the notes: the questions for the owner and
-the possible bugs. Three of those bugs are fixed and not released yet: lines
-that `my_diff` left out (pull request #8) and debug messages of the rate log
-that set up logging (#9), both merged on 2026-12-30; and two faults of
-`scripts/llm_live_check.py` (branch `fix/live-check-usage-and-cases`).
+the possible bugs. Fixed since and not released yet: lines that `my_diff` left
+out (pull request #8), debug messages of the rate log that set up logging (#9)
+and two faults of `scripts/llm_live_check.py` (#10), all merged; and settings of
+the shell that reached the LLM tests (branch `test/isolate-llm-fixtures`).
 
 ## Deferred items
 

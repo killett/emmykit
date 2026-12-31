@@ -8,7 +8,6 @@ for gpt-5-mini, 0.5 and 2 for gpt-6-luna, and 5 and 20 for gpt-6-sol.
 from __future__ import annotations
 
 import logging
-import os
 import re
 import socket
 import sqlite3
@@ -50,7 +49,7 @@ from emmykit.llm.transport import (
     TransientError,
     TransportError,
 )
-from tests._helpers import unconfigured_logging
+from tests._helpers import clear_llm_settings, unconfigured_logging
 from tests._llm_fakes import (
     OPENAI_LIMITS,
     Outcome,
@@ -84,16 +83,7 @@ def environment(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(socket.socket, "connect", local_only)
     monkeypatch.setattr(llm, "is_internet_available", lambda *a, **k: True)
-    for name in list(os.environ):
-        if name.endswith(("_API_KEY", "BASE_URL", "API_BASE")):
-            monkeypatch.delenv(name)
-    for name in (
-        "USE_LITELLM_PROXY",
-        "OPENAI_CUSTOM_HEADERS",
-        "EMMYKIT_LLM_POLICY",
-        "LLM_MODEL_SCORES_JSON",
-    ):
-        monkeypatch.delenv(name, raising=False)
+    clear_llm_settings(monkeypatch)
     for host in ("OPENAI", "ANTHROPIC", "MISTRAL"):
         monkeypatch.setenv(f"{host}_API_KEY", KEY)
     # Without this, importing LiteLLM downloads a price list.
