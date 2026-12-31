@@ -576,6 +576,25 @@ def test_a_reply_without_a_limit_is_priced_at_the_longest_one() -> None:
     assert live.most_it_can_cost([case]) == pytest.approx(25.5e-6 + 0.128)
 
 
+def test_no_case_is_sent_twice_if_every_model_refuses_a_temperature() -> None:
+    """Fails if the cheapest model, which is then also the first to refuse, is asked twice for one case."""
+    entries = sample_catalogue().entries
+    rows = [replace(entries[name], accepts_temperature=False) for name in (HAIKU, MINI)]
+    cases = live.choose_cases(rows)
+    assert {case.row.name for case in cases} == {MINI}  # $1.25 against $6 per million
+    assert sorted(case.name for case in cases) == [
+        "bad key",
+        "library",
+        "speed",
+        "success",
+        "temperature",
+        "temperature dropped",
+        "timeout",
+        "too many tokens",
+        "unknown model",
+    ]
+
+
 def test_the_cost_of_a_wrong_key_case_is_that_of_the_model_behind() -> None:
     """Fails if the refused model is priced instead of the one that answers.
 
@@ -622,6 +641,49 @@ def _answering(
         return answer
 
     monkeypatch.setattr(sys.modules["litellm"], "completion", completion)
+
+
+def test_an_answer_without_a_choice_does_not_lose_the_results(
+    sent: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Fails if one odd answer ends a run that has been paid for before the file is written.
+
+    LiteLLM passes on the empty list of a server that sends one.
+    """
+
+    def leave_out_the_choice(kwargs: dict[str, Any], answer: Any) -> None:
+        if _raw([kwargs]):
+            answer.choices = []
+
+    _answering(monkeypatch, leave_out_the_choice)
+    assert _run() == 0
+    cases = _cases(tmp_path)
+    succeeding = [c for c in cases if c["case"] == "success"]
+    assert [c["outcome"] for c in succeeding] == ["error", "error"]
+    assert succeeding[0]["error"]["classes"][0] == "builtins.IndexError"
+    # The last cases of a run, sent after every one that is not made through LLMs.
+    assert [c["case"] for c in cases[-2:]] == [WRONG, WRONG]
+
+
+@pytest.mark.parametrize("shape", ["none", "absent"])
+def test_an_answer_without_usage_is_recorded_without_counts(
+    shape: str,
+    sent: list[dict[str, Any]],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Fails if a good answer that states no usage ends the run, or is called an error."""
+
+    def leave_out_the_usage(kwargs: dict[str, Any], answer: Any) -> None:
+        if _raw([kwargs]):
+            answer.usage = None
+            if shape == "absent":
+                del answer.usage
+
+    _answering(monkeypatch, leave_out_the_usage)
+    assert _run() == 0
+    found = [c for c in _cases(tmp_path) if c["case"] == "success"]
+    assert [(c["outcome"], c["usage"]) for c in found] == [("ok", {}), ("ok", {})]
 
 
 def _state_limits(kwargs: dict[str, Any], answer: Any) -> None:
