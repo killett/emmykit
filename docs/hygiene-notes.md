@@ -180,15 +180,12 @@ The work left two things that the lists below do not say:
 - `llm.rate_log` now imports `llm.rate_limits._MOST`, in place of a copy of
   it. That is a fourth case for the entry "Private names imported across
   modules".
-- `pixi run -q typecheck` reports 110 errors, where it reported 2,132. Five
+- `pixi run -q typecheck` reports 108 errors, where it reported 2,132. Three
   of them were hidden until the names in the annotations of `datetime_utils`
   were bound for type checkers: a `tzinfo | str` passed to `astimezone` and
-  to `replace` in `datetime_utils._finalize_datetime`, a `.strip` on a value
-  that may be a date in `datetime_utils.parse_datetime` (reported twice), and
-  an `object` passed to `parse_timezone` in `tests/test_datetime_utils.py`.
-  The `.strip` is a possible bug, confirmed by running: `parse_datetime` of a
-  `datetime` or a `datetime64` with `format_str="JD"` raises `AttributeError`.
-  The others were not looked into.
+  to `replace` in `datetime_utils._finalize_datetime`, and an `object` passed
+  to `parse_timezone` in `tests/test_datetime_utils.py`. They were not looked
+  into.
 
 #### Needs the owner's decision
 
@@ -304,6 +301,13 @@ Confirmed by running:
   parsed runs two sentences together ("…timezone (UTC).Failed to parse…").
 - **`datetime_utils.parse_datetime`** raises `TypeError` ("unknown format")
   for an instance of a subclass of `datetime.datetime`. Possibly intended.
+- **`datetime_utils.parse_datetime`** raises the same `TypeError` for NumPy
+  integers and `float32`, with any `format_str`, although NumPy's `float64`
+  works. Values read from a netCDF file can be of these types. Found on
+  2026-12-31.
+- **`datetime_utils.parse_datetime`** ignores `format_str` for a date object:
+  a `datetime` with "days since 1990" or "%Y" comes back as it is. Only "JD"
+  and "MJD" raise `ValueError`. Possibly intended. Found on 2026-12-31.
 - **`_inline_comment_for_lineno` in `tools/generate_readme.py`** catches
   `tokenize.TokenizeError`, which does not exist; the name is `TokenError`.
   Unreachable in practice, as the text has just passed `ast.parse`.
