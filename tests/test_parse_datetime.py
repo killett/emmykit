@@ -18,6 +18,7 @@ import pytest
 pytest.importorskip("dateutil")
 
 from emmykit.datetime_utils import parse_datetime  # noqa: E402
+from tests._helpers import run_python  # noqa: E402
 
 NY = "America/New_York"
 UTC = dt.timezone.utc
@@ -214,6 +215,63 @@ def test_pandas_timestamp_keeps_its_time_and_zone(
     pd = pytest.importorskip("pandas")
     stamp = pd.Timestamp("2002-10-18 07:00:00", tz=tz)
     assert parse_datetime(stamp, timezone=timezone).isoformat() == expected
+
+
+@pytest.mark.parametrize(
+    ("kind", "number", "format_str", "expected"),
+    [
+        ("int16", 2002, None, "2002-01-01T00:00:00-05:00"),
+        ("uint32", 2002, None, "2002-01-01T00:00:00-05:00"),
+        ("float32", 2002.5, None, "2002-07-02T12:00:00-04:00"),
+        ("longdouble", 2002.5, None, "2002-07-02T12:00:00-04:00"),
+        ("int64", 1, "days since 2000", "2000-01-02T00:00:00-05:00"),
+        ("float32", 1.5, "days since 2000", "2000-01-02T12:00:00-05:00"),
+        ("int64", 2451545, "JD", "2000-01-01T07:00:00-05:00"),
+        ("float32", 51544.5, "MJD", "2000-01-01T07:00:00-05:00"),
+    ],
+)
+def test_numpy_number_is_read_like_a_plain_one(
+    kind: str, number: float, format_str: str | None, expected: str
+) -> None:
+    """Fails if only float64, the one NumPy number that is a Python float, is accepted.
+
+    Each number is held exactly by its type, so none of the results is rounded.
+    """
+    given = getattr(pytest.importorskip("numpy"), kind)(number)
+    assert parse_datetime(given, timezone=NY, format_str=format_str).isoformat() == expected
+
+
+@pytest.mark.parametrize("format_str", [None, "days since 2000", "JD"])
+def test_numpy_timedelta64_is_not_a_number(format_str: str | None) -> None:
+    """Fails if 5 days are read as the year 5: NumPy derives timedelta64 from its integers."""
+    given = pytest.importorskip("numpy").timedelta64(5, "D")
+    with pytest.raises(TypeError, match="is type 'timedelta64' in an unknown format"):
+        parse_datetime(given, format_str=format_str)
+
+
+@pytest.mark.parametrize("format_str", [None, "days since 2000", "JD"])
+def test_numpy_nan_is_a_value_error_like_a_plain_nan(format_str: str | None) -> None:
+    """Fails if a missing value of a float32 array becomes a date, or is called an unknown type."""
+    given = pytest.importorskip("numpy").float32("nan")
+    with pytest.raises(ValueError, match="cannot convert float NaN to integer"):
+        parse_datetime(given, format_str=format_str)
+
+
+def test_a_plain_number_needs_no_numpy() -> None:
+    """Fails if looking for NumPy numbers makes NumPy, an optional dependency, required."""
+    result = run_python(
+        "import sys\n"
+        "sys.modules['numpy'] = None\n"
+        "from emmykit import parse_datetime\n"
+        "print(parse_datetime(2002).isoformat())\n"
+        "try:\n"
+        "    parse_datetime([2002])\n"
+        "except TypeError as error:\n"
+        "    print('unknown format' in str(error))\n"
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.split() == ["2002-01-01T00:00:00+00:00", "True"]
 
 
 def test_numpy_datetime64_with_naive_target_keeps_its_utc_wall_time() -> None:

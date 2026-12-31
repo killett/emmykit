@@ -2039,7 +2039,7 @@ Returns:
     for NaT/NaN values.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/datetime_utils.py#L636)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/datetime_utils.py#L648)
 
 </details>
 
@@ -2089,16 +2089,16 @@ Example:
 
 **Public methods:** `format_ticks`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/datetime_utils.py#L747)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/datetime_utils.py#L759)
 
 </details>
 
 <a id="anydatetimetype"></a><a id="user-content-anydatetimetype"></a>
 <details>
-<summary><code>AnyDateTimeType</code> — TypeAlias (62 chars)</summary>
+<summary><code>AnyDateTimeType</code> — TypeAlias (89 chars)</summary>
 
 ```python
-AnyDateTimeType: TypeAlias = 'str | float | int | np.datetime64 | pd.Timestamp | dt.datetime'
+AnyDateTimeType: TypeAlias = 'str | float | int | np.integer | np.floating | np.datetime64 | pd.Timestamp | dt.datetime'
 ```
 
 [source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/datetime_utils.py#L316)
@@ -2233,13 +2233,14 @@ Accepts:
     If YYYY-MM-DD is provided, it will default to midnight on that day.
     fallback to dateutil.parser.parse for free-form strings ("18 Oct 2002", "March 5th, 2020", etc.)
     floats (e.g. 2002.29178082191777) or integer (e.g. 2002) → decimal year, read in the target timezone
+    NumPy integers and floats (e.g. np.int64(2002)), read like the plain numbers. A float32 only holds about 7 digits: near today's Julian Dates its steps are a quarter of a day, so the date can be 3 hours off. Read such values as float64.
     numpy.datetime64 objects (e.g. np.datetime64('2002-10-18T07:00:00'))
     pandas.Timestamp objects (e.g. pd.Timestamp('2002-10-18 07:00:00'))
     datetime.datetime objects (e.g. datetime.datetime(2002, 10, 18, 7, 0, 0))
 
 Args:
-    given_date:     The date to parse, which can be a string, float, int, numpy.datetime64,
-                    pandas.Timestamp, or datetime.datetime object.
+    given_date:     The date to parse, which can be a string, float, int, NumPy number,
+                    numpy.datetime64, pandas.Timestamp, or datetime.datetime object.
     timezone:       A string or datetime.tzinfo object representing the timezone to convert
                     the datetime to. If None, defaults to UTC.
     format_str:     A string indicating the format of the date. If None, the function will
@@ -2256,7 +2257,7 @@ Returns:
 
 Raises:
     ValueError:  If the given_date cannot be parsed into a datetime object, or if the timezone is invalid.
-    TypeError:   If the given_date is not a string, float, int, numpy.datetime64, pandas.Timestamp, or datetime.datetime object.
+    TypeError:   If the given_date is not a string, float, int, NumPy number, numpy.datetime64, pandas.Timestamp, or datetime.datetime object.
 ```
 
 [source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/datetime_utils.py#L355)
@@ -2312,7 +2313,7 @@ Integer constants representing date-formatting precision levels.
 Levels are ordered from coarsest (YEAR=0) to finest (SECOND=4).
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/datetime_utils.py#L586)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/datetime_utils.py#L598)
 
 </details>
 
