@@ -77,6 +77,51 @@ def test_count_of_units_since_an_epoch(given: float, format_str: str, expected: 
 
 
 @pytest.mark.parametrize(
+    ("given", "format_str"),
+    [
+        (2451545, "JD"),
+        (2451545.0, "jd"),
+        (" 2451545.0 ", "JD"),
+        (51544.5, "MJD"),
+        ("51544.5", "mjd"),
+    ],
+)
+def test_julian_date_named_by_the_format(given: str | float, format_str: str) -> None:
+    """JD 2451545.0 is noon on 1 January 2000, and an MJD is 2400000.5 less."""
+    result = parse_datetime(given, format_str=format_str)
+    assert result.isoformat() == "2000-01-01T12:00:00+00:00"
+
+
+def test_text_that_is_no_number_is_not_a_julian_date() -> None:
+    """Fails if a calendar date is read as one although the format says JD."""
+    with pytest.raises(ValueError, match=r"^Expected a JD/MJD numeric value, got '2024-01-01'$"):
+        parse_datetime("2024-01-01", format_str="JD")
+
+
+@pytest.mark.parametrize("format_str", ["JD", "mjd"])
+@pytest.mark.parametrize("kind", ["datetime", "date", "datetime64", "Timestamp"])
+def test_a_date_object_is_not_a_julian_date(kind: str, format_str: str) -> None:
+    """Fails if a date object reaches the code for text, or is passed on as if no format was given."""
+    given: object
+    if kind == "datetime64":
+        given = pytest.importorskip("numpy").datetime64("2024-01-01")
+    elif kind == "Timestamp":
+        given = pytest.importorskip("pandas").Timestamp("2024-01-01")
+    else:
+        given = getattr(dt, kind)(2024, 1, 1)
+    with pytest.raises(ValueError) as raised:
+        parse_datetime(given, format_str=format_str)
+    assert str(raised.value) == f"Expected a JD/MJD numeric value, got {given!r}"
+
+
+@pytest.mark.parametrize("given", [None, [2451545]])
+def test_an_unsupported_type_is_a_type_error_for_a_julian_date_too(given: object) -> None:
+    """Fails if the format JD changes which error a value of the wrong type raises."""
+    with pytest.raises(TypeError, match=f"is type '{type(given).__name__}' in an unknown format"):
+        parse_datetime(given, format_str="JD")
+
+
+@pytest.mark.parametrize(
     ("given", "timezone", "expected"),
     [
         ("Tue, 25 Jun 2025 14:00:00 EST", None, "2025-06-25T19:00:00+00:00"),

@@ -360,6 +360,7 @@ def parse_datetime(given_date: AnyDateTimeType, timezone: str | dt.tzinfo | None
 
     If "format_str" is provided, it will be used to parse the date string. These format types are accepted:
      - "seconds" or "milliseconds" indicating the number of seconds or milliseconds since an epoch (Unix epoch by default).
+     - "JD" or "MJD" indicating a Julian Date or Modified Julian Date. The given_date must then be a number, or a string that holds one.
      - "YYYY-MM-DD" or similar ISO8601 formats such as "YYYY-MM-DDTHH:MM:SS", "MM/DD/YYYY", etc.
      - A custom string following this pattern: "units (optional: since/after epoch)", where "units" can be anything that the function seconds_in_unit() accepts (e.g. "days", "weeks", "months", etc.). The optional epoch time can be a string, float, int, numpy.datetime64, pandas.Timestamp, or datetime.datetime object. Example: "days since 1990", "milliseconds after J2000", "sidereal days since 2000-01-01", etc. If the epoch is not specified, it defaults to the Unix epoch (1970-01-01T00:00:00Z)
 
@@ -434,7 +435,8 @@ def parse_datetime(given_date: AnyDateTimeType, timezone: str | dt.tzinfo | None
             prefix = m.group("prefix")
 
     # Trigger JD/MJD branch only if format_str equals "JD" or "MJD", or prefix was provided
-    if parsed_dt is None and (prefix is not None or (format_str and (format_str.upper() == "JD" or format_str.upper() == "MJD"))):
+    is_julian = parsed_dt is None and (prefix is not None or (format_str and (format_str.upper() == "JD" or format_str.upper() == "MJD")))
+    if is_julian and isinstance(given_date, (str, int, float)):
         # Determine raw value
         if isinstance(given_date, (int, float)):
             value = float(given_date)
@@ -525,6 +527,10 @@ def parse_datetime(given_date: AnyDateTimeType, timezone: str | dt.tzinfo | None
 
     if parsed_dt is None and not isinstance(given_date, str):
         raise TypeError(error_message)
+
+    # A date object is already a date, so it can't be the number that a JD/MJD is
+    if is_julian and not isinstance(given_date, (str, int, float)):
+        raise ValueError(f"Expected a JD/MJD numeric value, got {given_date!r}")
 
     if parsed_dt is not None:
         # Finalize the datetime object by converting it to the target timezone or just attaching the timezone without shifting the clock

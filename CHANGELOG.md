@@ -17,6 +17,10 @@ All notable changes to `emmykit` are documented here. Format follows
   be read, no longer set up logging in a program that has not done so itself. They
   added a handler to the root logger, and a later `logging.basicConfig()` of the
   program then did nothing. Warnings still do this, as they are meant to be seen.
+- `parse_datetime` with `format_str="JD"` or `"MJD"` no longer raises
+  `AttributeError` for a value that is neither text nor a number. A date object,
+  such as a `datetime` or a `numpy.datetime64`, raises `ValueError`, and any other
+  type raises `TypeError`, as documented.
 
 ## [0.12.0] - 2026-12-28
 
