@@ -73,10 +73,10 @@ of 2026-12-29". Its safe fixes were made on 2026-12-29 and 30 on the branch
 (pull request #7). Still open in the notes: the questions for the owner and
 the possible bugs. Fixed since and not released yet: lines that `my_diff` left
 out (pull request #8), debug messages of the rate log that set up logging (#9),
-two faults of `scripts/llm_live_check.py` (#10) and settings of the shell that
-reached the LLM tests (#11), all merged; and the `AttributeError` of
-`parse_datetime` for a date object with "JD" (branch
-`fix/parse-datetime-jd-types`).
+two faults of `scripts/llm_live_check.py` (#10), settings of the shell that
+reached the LLM tests (#11) and the `AttributeError` of `parse_datetime` for a
+date object with "JD" (#12), all merged; and the NumPy numbers that
+`parse_datetime` refused (branch `fix/parse-datetime-numpy-numbers`).
 
 ## Deferred items
 
