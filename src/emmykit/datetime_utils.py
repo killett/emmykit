@@ -618,8 +618,8 @@ ADAPTIVE_FORMAT_LEVELS: Final[list[str]] = [
 def _normalize_to_datetime(date: AnyDateTimeType) -> "dt.datetime | None":
     """Convert a single date value to datetime.datetime.
 
-    Accepts datetime.datetime, numpy.datetime64, and matplotlib date floats.
-    Returns None for NaT/NaN values.
+    Accepts datetime.datetime, numpy.datetime64, and matplotlib date numbers,
+    plain or NumPy's. Returns None for NaT/NaN values.
 
     Args:
         date: A date value in any supported format.
@@ -632,6 +632,9 @@ def _normalize_to_datetime(date: AnyDateTimeType) -> "dt.datetime | None":
 
     if isinstance(date, dt.datetime):
         return date
+    # As in parse_datetime: a timedelta64 counts as an integer, but is not a date
+    if isinstance(date, (np.integer, np.floating)) and not isinstance(date, np.timedelta64):
+        date = float(date)
     if isinstance(date, (int, float)):
         if np.isnan(date):
             return None
@@ -659,7 +662,7 @@ def adaptive_date_labels(
 
     Args:
         dates: Sequence of date values (datetime.datetime, numpy.datetime64,
-            or matplotlib date floats).
+            or matplotlib date numbers, plain or NumPy's).
         min_precision: Minimum precision level (default: Precision.YEAR).
             The formatter will never produce labels coarser than this.
         max_precision: Maximum precision level (default: Precision.SECOND).

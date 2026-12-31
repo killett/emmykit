@@ -2,8 +2,9 @@
 
 The formatter's whole job is to see every tick at once, so the axis tests
 install it on a real axis and draw rather than calling `format_ticks` by
-hand: the 0.6.0 bug was invisible on that shortcut. matplotlib is an optional
-dependency, so this file skips cleanly without it.
+hand: the 0.6.0 bug was invisible on that shortcut. The tests of
+`adaptive_date_labels` are here too, as it reads numbers as matplotlib dates.
+matplotlib is an optional dependency, so this file skips cleanly without it.
 """
 
 from __future__ import annotations
@@ -20,11 +21,16 @@ import pytest
 matplotlib = pytest.importorskip("matplotlib")
 matplotlib.use("Agg")
 
+import numpy as np  # noqa: E402
 from matplotlib import dates as mdates  # noqa: E402
 from matplotlib import pyplot as plt  # noqa: E402
 from matplotlib import ticker as mticker  # noqa: E402
 
-from emmykit.datetime_utils import AdaptiveDateFormatter, Precision  # noqa: E402
+from emmykit.datetime_utils import (  # noqa: E402
+    AdaptiveDateFormatter,
+    Precision,
+    adaptive_date_labels,
+)
 from tests._helpers import run_python  # noqa: E402
 
 # The span from the original report. `AutoDateLocator` ticks it every six
@@ -495,3 +501,29 @@ def test_importing_emmykit_does_not_import_matplotlib() -> None:
 
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == "[]"
+
+
+# --- adaptive_date_labels ------------------------------------------------------
+
+
+@pytest.mark.parametrize("kind", ["int16", "int64", "uint32", "float32", "float64", "longdouble"])
+def test_labels_of_an_array_of_any_numpy_number(kind: str) -> None:
+    """Fails if only float64, the one NumPy number that is a Python float, gets a label.
+
+    Day 18993 after 1970 is 1 January 2022: 52 years, 13 of them leap years.
+    """
+    days: Any = np.array([19000, 19001], dtype=kind)
+    assert adaptive_date_labels(days) == ["2022-01-08", "2022-01-09"]
+
+
+def test_labels_of_float32_keep_the_time_and_leave_a_missing_value_empty() -> None:
+    """Fails if the fraction of a day is cut off, or a NaN of a float32 array raises."""
+    days: Any = np.array([19000.0, np.nan, 19000.5], dtype="float32")
+    assert adaptive_date_labels(days) == ["2022-01-08 00:00", "", "2022-01-08 12:00"]
+
+
+def test_labels_refuse_lengths_of_time() -> None:
+    """Fails if 5 days are labeled 1970-01-06: NumPy derives timedelta64 from its integers."""
+    lengths: Any = np.array([5, 6], dtype="timedelta64[D]")
+    with pytest.raises(TypeError, match="^Unsupported date type: <class 'numpy.timedelta64'>$"):
+        adaptive_date_labels(lengths)
