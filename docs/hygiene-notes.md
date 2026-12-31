@@ -301,10 +301,12 @@ Confirmed by running:
   parsed runs two sentences together ("…timezone (UTC).Failed to parse…").
 - **`datetime_utils.parse_datetime`** raises `TypeError` ("unknown format")
   for an instance of a subclass of `datetime.datetime`. Possibly intended.
-- **`datetime_utils.parse_datetime`** raises the same `TypeError` for NumPy
-  integers and `float32`, with any `format_str`, although NumPy's `float64`
-  works. Values read from a netCDF file can be of these types. Found on
-  2026-12-31.
+- **`datetime_utils.parse_datetime`** raises `OverflowError` for a number that
+  gives a date before the year 1 or after 9999, such as 2002 with "JD". The
+  docstring says `ValueError`. Found on 2026-12-31.
+- **`datetime_utils.adaptive_date_labels`** raises `TypeError` ("Unsupported
+  date type") for NumPy integers and `float32`, although NumPy's `float64`
+  works. `parse_datetime` had the same gap. Found on 2026-12-31.
 - **`datetime_utils.parse_datetime`** ignores `format_str` for a date object:
   a `datetime` with "days since 1990" or "%Y" comes back as it is. Only "JD"
   and "MJD" raise `ValueError`. Possibly intended. Found on 2026-12-31.

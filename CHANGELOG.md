@@ -21,6 +21,9 @@ All notable changes to `emmykit` are documented here. Format follows
   `AttributeError` for a value that is neither text nor a number. A date object,
   such as a `datetime` or a `numpy.datetime64`, raises `ValueError`, and any other
   type raises `TypeError`, as documented.
+- `parse_datetime` reads NumPy integers and floats of every size like plain
+  numbers. Of these it only took `float64`, and raised `TypeError` for the others.
+  A `float32` is too coarse for a Julian Date: near today it can be 3 hours off.
 
 ## [0.12.0] - 2026-12-28
 

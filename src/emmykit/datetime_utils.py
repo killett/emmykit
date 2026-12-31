@@ -313,7 +313,7 @@ _JD_MJD_CAPTURE_RE: re.Pattern = re.compile(r"\s*(?P<prefix>JD|MJD)?\s*(?P<value
 
 _JD_UNIX_EPOCH: float = 2_440_587.5
 
-AnyDateTimeType: TypeAlias = "str | float | int | np.datetime64 | pd.Timestamp | dt.datetime"
+AnyDateTimeType: TypeAlias = "str | float | int | np.integer | np.floating | np.datetime64 | pd.Timestamp | dt.datetime"
 
 def _finalize_datetime(parsed_dt: dt.datetime, tz_arg: str | dt.tzinfo | None,
                        should_convert: bool | None = None) -> dt.datetime:
@@ -383,13 +383,14 @@ def parse_datetime(given_date: AnyDateTimeType, timezone: str | dt.tzinfo | None
         If YYYY-MM-DD is provided, it will default to midnight on that day.
         fallback to dateutil.parser.parse for free-form strings ("18 Oct 2002", "March 5th, 2020", etc.)
         floats (e.g. 2002.29178082191777) or integer (e.g. 2002) → decimal year, read in the target timezone
+        NumPy integers and floats (e.g. np.int64(2002)), read like the plain numbers. A float32 only holds about 7 digits: near today's Julian Dates its steps are a quarter of a day, so the date can be 3 hours off. Read such values as float64.
         numpy.datetime64 objects (e.g. np.datetime64('2002-10-18T07:00:00'))
         pandas.Timestamp objects (e.g. pd.Timestamp('2002-10-18 07:00:00'))
         datetime.datetime objects (e.g. datetime.datetime(2002, 10, 18, 7, 0, 0))
 
     Args:
-        given_date:     The date to parse, which can be a string, float, int, numpy.datetime64,
-                        pandas.Timestamp, or datetime.datetime object.
+        given_date:     The date to parse, which can be a string, float, int, NumPy number,
+                        numpy.datetime64, pandas.Timestamp, or datetime.datetime object.
         timezone:       A string or datetime.tzinfo object representing the timezone to convert
                         the datetime to. If None, defaults to UTC.
         format_str:     A string indicating the format of the date. If None, the function will
@@ -406,7 +407,7 @@ def parse_datetime(given_date: AnyDateTimeType, timezone: str | dt.tzinfo | None
 
     Raises:
         ValueError:  If the given_date cannot be parsed into a datetime object, or if the timezone is invalid.
-        TypeError:   If the given_date is not a string, float, int, numpy.datetime64, pandas.Timestamp, or datetime.datetime object.
+        TypeError:   If the given_date is not a string, float, int, NumPy number, numpy.datetime64, pandas.Timestamp, or datetime.datetime object.
     """
     import datetime as dt
     fallback_logging_config()  # Ensure logging is configured
@@ -414,6 +415,17 @@ def parse_datetime(given_date: AnyDateTimeType, timezone: str | dt.tzinfo | None
     parsed_tz = parse_timezone(timezone)  # Ensure timezone is a valid tzinfo object or string
 
     parsed_dt = None
+
+    # Of NumPy's numbers, only float64 is a Python float. A timedelta64 counts as
+    # one of its integers, but a length of time is not a date.
+    if not isinstance(given_date, (str, int, float, dt.date)):
+        try:
+            import numpy as np
+        except ImportError:
+            pass
+        else:
+            if isinstance(given_date, (np.integer, np.floating)) and not isinstance(given_date, np.timedelta64):
+                given_date = float(given_date)
 
     # Handle special cases:
     if isinstance(given_date, str):
