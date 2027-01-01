@@ -299,8 +299,6 @@ Confirmed by running:
   choice; `diff` writes "\ No newline at end of file".
 - **`datetime_utils.parse_datetime`**: the error for a string that cannot be
   parsed runs two sentences together ("…timezone (UTC).Failed to parse…").
-- **`datetime_utils.parse_datetime`** raises `TypeError` ("unknown format")
-  for an instance of a subclass of `datetime.datetime`. Possibly intended.
 - **`datetime_utils.adaptive_date_labels`** takes a NumPy array, but its
   annotation is `Sequence[AnyDateTimeType]`, so a type checker rejects one.
   `tests/_baseline_signatures.json` freezes the signature. It also names `str`,

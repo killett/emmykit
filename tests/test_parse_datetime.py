@@ -383,3 +383,16 @@ def test_numpy_datetime64_outside_datetime_is_a_value_error(text: str) -> None:
     given = pytest.importorskip("numpy").datetime64(text)
     with pytest.raises(ValueError, match="years 1 to 9999"):
         parse_datetime(given)
+
+
+class _Moment(dt.datetime):
+    """A datetime of another package, such as pendulum or freezegun."""
+
+
+@pytest.mark.parametrize(
+    ("tz", "expected"),
+    [(None, "2002-10-18T07:00:00-04:00"), (UTC, "2002-10-18T03:00:00-04:00")],
+)
+def test_a_subclass_of_datetime_is_read_like_a_datetime(tz: dt.tzinfo | None, expected: str) -> None:
+    """Fails if only `datetime` itself is accepted, or the subclass is cut to a date at midnight."""
+    assert parse_datetime(_Moment(2002, 10, 18, 7, tzinfo=tz), timezone=NY).isoformat() == expected

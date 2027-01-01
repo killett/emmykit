@@ -565,6 +565,9 @@ def _parse_datetime(given_date: AnyDateTimeType, timezone: str | dt.tzinfo | Non
         if pd is not None and isinstance(given_date, pd.Timestamp):
             parsed_dt = given_date.to_pydatetime()
 
+    if parsed_dt is None and isinstance(given_date, dt.datetime):  # Another subclass, such as that of pendulum
+        parsed_dt = given_date
+
     error_message: str = f"The date '{given_date}' is type {type(given_date).__name__!r} in an unknown format. Please use NOW, YYYY, YYYY-MM, YYYY-MM-DD, YYYY-MM-DDTHH:MM:SS, other ISO8601 strings, or a decimal year like 2002.291. Datetimes in pandas.Timestamp, numpy.datetime64, or datetime.datetime formats are also accepted and will be converted to datetime.datetime objects in the specified timezone ({parsed_tz})."
 
     if parsed_dt is None and not isinstance(given_date, str):

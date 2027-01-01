@@ -36,6 +36,8 @@ All notable changes to `emmykit` are documented here. Format follows
 - `parse_datetime` reads a `numpy.datetime64` of every year from 1 to 9999. It
   refused those before September 1677 or after April 2262. Digits below a
   microsecond are now cut off, as pandas does, and no longer rounded.
+- `parse_datetime` accepts subclasses of `datetime`, such as those of pendulum and
+  freezegun. It raised `TypeError`.
 
 ## [0.12.0] - 2026-12-28
 
