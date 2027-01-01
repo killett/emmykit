@@ -52,6 +52,8 @@ All notable changes to `emmykit` are documented here. Format follows
 - `filename_format` with `max_length` keeps a last word that just fits, and leaves
   no separator at the end. "abc def ghi" gave `abc` for 7 and `abc_def_` for 8, and
   now gives `abc_def` for both, so some names come out differently than before.
+- `if_filepath_then_read` no longer logs the error "Could not read file" for an
+  empty file.
 
 ## [0.12.0] - 2026-12-28
 

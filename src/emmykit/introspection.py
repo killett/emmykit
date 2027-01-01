@@ -366,7 +366,8 @@ def if_filepath_then_read(input_string_or_filepath: str | os.PathLike[str],
         try:
             contents = my_fopen(file_path, suppress_errors=True)
             if not contents:
-                logging.error("Could not read file: %s", os.fspath(file_path))
+                if safe_size(file_path) != 0:  # my_fopen gives None for an empty file too
+                    logging.error("Could not read file: %s", os.fspath(file_path))
                 return ""
             return contents
         except FileNotFoundError:
@@ -393,7 +394,8 @@ def if_filepath_then_read(input_string_or_filepath: str | os.PathLike[str],
         try:
             contents = my_fopen(file_path, suppress_errors=True)
             if not contents:
-                logging.error("Could not read file: %s", os.fspath(file_path))
+                if safe_size(file_path) != 0:  # my_fopen gives None for an empty file too
+                    logging.error("Could not read file: %s", os.fspath(file_path))
                 return ""
             return contents
         except FileNotFoundError:

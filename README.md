@@ -1481,7 +1481,7 @@ Raises:
                        is a PathLike while 'force_source' is True.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/introspection.py#L423)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/introspection.py#L425)
 
 </details>
 
