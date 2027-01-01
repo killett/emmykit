@@ -49,6 +49,9 @@ All notable changes to `emmykit` are documented here. Format follows
 - `ensure_file`, `verify_script`, `detect_country`, `run_mypy` and `run_flake8` no
   longer hide later INFO messages if one of them is the first to log in a program
   that has not set up logging. 0.11.0 fixed this for `my_fopen` and `my_popen`.
+- `filename_format` with `max_length` keeps a last word that just fits, and leaves
+  no separator at the end. "abc def ghi" gave `abc` for 7 and `abc_def_` for 8, and
+  now gives `abc_def` for both, so some names come out differently than before.
 
 ## [0.12.0] - 2026-12-28
 

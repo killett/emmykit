@@ -281,10 +281,10 @@ def filename_format(text: str, sep: str = "_", max_length: int | None = None) ->
     if max_length is not None and len(text) > max_length:
         # cut at max_length, then drop a partial trailing token if any
         truncated = text[:max_length]
-        # if the next char in original isn't sep and our chop landed mid-token, trim back to last sep
-        if (len(text) > max_length and not truncated.endswith(sep) and sep in truncated):
+        # if the next char in original isn't sep, our chop landed mid-token: trim back to last sep
+        if text[max_length] != sep and sep in truncated:
             truncated = truncated.rsplit(sep, 1)[0]
-        text = truncated
+        text = truncated.rstrip(sep)
 
     # If an extension was removed, append it back
     text += removed_ext

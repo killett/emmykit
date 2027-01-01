@@ -322,9 +322,6 @@ Confirmed by reading:
 
 Unchecked:
 
-- **`files.filename_format("abc def ghi", max_length=7)`** gives `abc`, and
-  `max_length=8` gives `abc_def_`; a comment there describes a check that the
-  code does not make.
 - **`llm.litellm_transport.classify`**: a connection that the provider resets
   after the request went out is classed as "could not connect"
   (`_is_no_connection`), with `sent=False`. The host then rests as
