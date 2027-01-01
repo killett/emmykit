@@ -6,6 +6,15 @@ All notable changes to `emmykit` are documented here. Format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The bundled cleared policy clears Google's own API, so `only_cleared_models`, the
+  default on NASA computers, now loads Google's models if a Gemini key is set. The
+  strategy `code_skill_then_price` then picks `google/gemini-4-hydrogen` from the
+  bundled data. Vertex AI and resellers of these models are still not cleared. While
+  `GEMINI_API_BASE` or another redirect is set, Google is not used. To keep Google
+  out, leave it out of `LLMConfig.hosts` or use a policy file of your own.
+
 ## [0.13.0] - 2027-01-01
 
 Dates, file checks and video cutting no longer go wrong without a word: several

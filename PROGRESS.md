@@ -49,8 +49,8 @@ was merged on 2026-12-27 (pull request #4) and released as 0.10.0.
   The results are in the untracked `llm_live_stage4.json`; the same care applies.
 - **Live check of Google (owner, 2027-01-01):** the code of 0.13.0, on the owner's
   own machine, with LiteLLM 1.114.2, keys for Google and Mistral, and a temporary
-  policy file that adds `google` to `cleared_hosts` (the bundled policy leaves every
-  model of Google's API out). `gemini-3.5-flash-lite` answered through `complete()`,
+  policy file that adds `google` to `cleared_hosts` (the bundled policy then left
+  every model of Google's API out). `gemini-3.5-flash-lite` answered through `complete()`,
   its tokens were counted in the rate log and a speed was measured. With a wrong key
   for Google, Mistral answered, and the other way round, in 0.8 to 1.0 s; both
   refusals were seen as "account refused". A first run asked `gemini-2.5-flash-lite`,
@@ -380,6 +380,15 @@ Deferred by the limiter plan (stage 4) and its reviews:
   share them, such as Opus 5 and 4.8, are counted together too, so emmykit can
   wait when it need not.
 
+- **Google's API is cleared (owner, 2027-01-01):** "yes it's cleared" — the reply to
+  whether it is cleared for NASA work and `google` should join `cleared_hosts` of the
+  bundled policy. It covers the host `google` only, not Vertex AI or a reseller.
+  Google's address is not pinned, as those of OpenAI, Anthropic and Mistral are: in
+  strict mode a redirect makes emmykit refuse Google instead. For Gemini, LiteLLM
+  1.73.6 and 1.114.2 read an address only from `GEMINI_API_BASE` and
+  `litellm.api_base`, and both are noticed. Look again with each new LiteLLM: the
+  decoy test does not cover Google.
+
 - **Stage 5 of the LLM work is shelved (owner, 2026-12-28):** "Shelve stage 5" —
   the reply to Claude's recommendation. Its parts (design section 5.12) are calling
   OpenAI and Mistral without LiteLLM, calling Anthropic without LiteLLM, and the
@@ -512,8 +521,7 @@ Deferred by the limiter plan (stage 4) and its reviews:
 
 ## Open questions
 
-- Is Google's API cleared, so that `google` belongs in `cleared_hosts` of the bundled
-  policy? Today only its lab is cleared. For the owner to decide (asked 2027-01-01).
+None open.
 
 Answered and recorded under "Cross-cutting decisions": what `cleared`
 means (lab and host), how far the public API may change, the approach,

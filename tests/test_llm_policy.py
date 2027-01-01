@@ -87,6 +87,28 @@ def test_each_refusal_says_why(name: str, reason: str) -> None:
     assert (verdict.cleared, verdict.reason, verdict.conflict) == (False, reason, None)
 
 
+@pytest.mark.parametrize(
+    ("host", "model_id", "lab", "verdict"),
+    [
+        ("google", "gemini-x", "google", (True, "cleared")),
+        ("google-vertex", "gemini-x", "google", (False, "host not cleared")),
+        ("openrouter", "google/gemini-x", "google", (False, "host not cleared")),
+        ("google", "deepseek-x", "deepseek", (False, "lab denied")),
+        ("google", "model-x", "acme", (False, "lab not cleared")),
+    ],
+)
+def test_packaged_policy_clears_googles_own_api_and_nothing_beside_it(
+    host: str, model_id: str, lab: str, verdict: tuple[bool, str]
+) -> None:
+    """Fails if Google is refused, or if clearing it opens another way to its models.
+
+    The owner cleared Google's own API on 2027-01-01, not Vertex AI or a reseller.
+    """
+    row = CatalogueEntry(host=host, model_id=model_id, display_name=model_id, lab=lab)
+    judged = judge(row, POLICY)
+    assert (judged.cleared, judged.reason) == verdict
+
+
 def test_a_cleared_row_says_so() -> None:
     """Fails if a passing row carries another reason or a stray conflict."""
     verdict = judge(sample_catalogue().resolve("openai/gpt-6-sol"), POLICY)
