@@ -50,6 +50,16 @@
    "name": "Gemma-SEA-LION-v4-27B-IT",
    "release_date": "2025-09-23"
   },
+  "aleph-alpha/bienenelfe-1": {
+   "family": "kolibri",
+   "name": "Bienenelfe 1",
+   "release_date": "2026-10-03"
+  },
+  "aleph-alpha/bienenelfe-1.1": {
+   "family": "kolibri",
+   "name": "Bienenelfe 1.1",
+   "release_date": "2026-11-23"
+  },
   "aleph-alpha/kolibri-1": {
    "family": "kolibri",
    "name": "Kolibri 1",
@@ -2498,7 +2508,7 @@
   "openai/gpt-4": {
    "family": "gpt",
    "name": "GPT-4",
-   "release_date": "2023-11-06"
+   "release_date": "2023-03-14"
   },
   "openai/gpt-4-turbo": {
    "family": "gpt",
@@ -2935,6 +2945,11 @@
    "name": "Ultramarine 1 Flash",
    "release_date": "2026-11-12"
   },
+  "paperinstruments/ultramarine-1.5-flash": {
+   "family": "ultramarine",
+   "name": "Ultramarine 1.5 Flash",
+   "release_date": "2026-12-17"
+  },
   "particle-ai/particle-1": {
    "family": "particle",
    "name": "Particle-1",
@@ -3094,6 +3109,11 @@
    "family": "sakana-namazu",
    "name": "Sakana Namazu",
    "release_date": "2026-08-03"
+  },
+  "salesforce/sov-omni-1-mini": {
+   "family": "sov-omni-mini",
+   "name": "SOV-Omni-1-Mini",
+   "release_date": "2026-12-03"
   },
   "sao10k/l3-lunaris-8b": {
    "family": "lunaris",
@@ -3686,9 +3706,9 @@
    "release_date": "2026-01-14"
   }
  },
- "etag": "\"df7e80831888abdf7fb72131c58f41a2\"",
+ "etag": "\"aa1ca8777d837c0acd865061d736ca16\"",
  "excluded": 14,
- "fetched_at": "2026-12-29T04:34:10.245815+00:00",
+ "fetched_at": "2027-01-01T20:52:33.541728+00:00",
  "format": 2,
  "metrics": [
   {

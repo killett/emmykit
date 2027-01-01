@@ -1,7 +1,7 @@
 [
  {
   "name": "anthropic/claude-fable-5",
-  "general_skill": 0.931034,
+  "general_skill": 0.931271,
   "general_source": "measured",
   "code_skill": 0.6,
   "code_source": "measured",
@@ -9,7 +9,7 @@
  },
  {
   "name": "anthropic/claude-fable-5-1",
-  "general_skill": 0.948276,
+  "general_skill": 0.948454,
   "general_source": "measured",
   "code_skill": 0.6,
   "code_source": "inherited:anthropic/claude-fable-5",
@@ -17,7 +17,7 @@
  },
  {
   "name": "anthropic/claude-fable-5-2",
-  "general_skill": 0.989655,
+  "general_skill": 0.989691,
   "general_source": "measured",
   "code_skill": 0.95,
   "code_source": "measured",
@@ -25,7 +25,7 @@
  },
  {
   "name": "anthropic/claude-haiku-4-5",
-  "general_skill": 0.52069,
+  "general_skill": 0.5189,
   "general_source": "measured",
   "code_skill": null,
   "code_source": "none",
@@ -33,7 +33,7 @@
  },
  {
   "name": "anthropic/claude-haiku-4-5-20251001",
-  "general_skill": 0.52069,
+  "general_skill": 0.5189,
   "general_source": "measured",
   "code_skill": null,
   "code_source": "none",
@@ -41,7 +41,7 @@
  },
  {
   "name": "anthropic/claude-haiku-5-5",
-  "general_skill": 0.893103,
+  "general_skill": 0.893471,
   "general_source": "measured",
   "code_skill": 0.5,
   "code_source": "measured",
@@ -49,7 +49,7 @@
  },
  {
   "name": "anthropic/claude-opus-4-6",
-  "general_skill": 0.806897,
+  "general_skill": 0.800687,
   "general_source": "measured",
   "code_skill": null,
   "code_source": "none",
@@ -57,7 +57,7 @@
  },
  {
   "name": "anthropic/claude-opus-4-7",
-  "general_skill": 0.834483,
+  "general_skill": 0.831615,
   "general_source": "measured",
   "code_skill": null,
   "code_source": "none",
@@ -65,7 +65,7 @@
  },
  {
   "name": "anthropic/claude-opus-4-8",
-  "general_skill": 0.889655,
+  "general_skill": 0.886598,
   "general_source": "measured",
   "code_skill": 0.233333,
   "code_source": "measured",
@@ -73,7 +73,7 @@
  },
  {
   "name": "anthropic/claude-opus-5",
-  "general_skill": 0.937931,
+  "general_skill": 0.938144,
   "general_source": "measured",
   "code_skill": 0.695652,
   "code_source": "measured",
@@ -81,7 +81,7 @@
  },
  {
   "name": "anthropic/claude-opus-5-5",
-  "general_skill": 0.965517,
+  "general_skill": 0.965636,
   "general_source": "measured",
   "code_skill": 0.95,
   "code_source": "measured",
@@ -89,7 +89,7 @@
  },
  {
   "name": "anthropic/claude-opus-5-6",
-  "general_skill": 0.996552,
+  "general_skill": 0.996564,
   "general_source": "measured",
   "code_skill": 0.95,
   "code_source": "inherited:anthropic/claude-opus-5-5",
@@ -97,7 +97,7 @@
  },
  {
   "name": "anthropic/claude-sonnet-4-6",
-  "general_skill": 0.734483,
+  "general_skill": 0.728522,
   "general_source": "measured",
   "code_skill": null,
   "code_source": "none",
@@ -105,7 +105,7 @@
  },
  {
   "name": "anthropic/claude-sonnet-5",
-  "general_skill": 0.82069,
+  "general_skill": 0.821306,
   "general_source": "measured",
   "code_skill": 0.033333,
   "code_source": "measured",
@@ -113,7 +113,7 @@
  },
  {
   "name": "anthropic/claude-sonnet-5-5",
-  "general_skill": 0.944828,
+  "general_skill": 0.945017,
   "general_source": "measured",
   "code_skill": 0.9,
   "code_source": "measured",
@@ -121,7 +121,7 @@
  },
  {
   "name": "anthropic/claude-sonnet-5-6",
-  "general_skill": 0.968966,
+  "general_skill": 0.972509,
   "general_source": "measured",
   "code_skill": 0.9,
   "code_source": "inherited:anthropic/claude-sonnet-5-5",
@@ -161,7 +161,7 @@
  },
  {
   "name": "google/gemini-3.1-flash-lite",
-  "general_skill": 0.558621,
+  "general_skill": 0.56701,
   "general_source": "measured",
   "code_skill": null,
   "code_source": "none",
@@ -185,7 +185,7 @@
  },
  {
   "name": "google/gemini-3.5-flash-lite",
-  "general_skill": 0.593103,
+  "general_skill": 0.591065,
   "general_source": "measured",
   "code_skill": null,
   "code_source": "none",
@@ -193,7 +193,7 @@
  },
  {
   "name": "google/gemini-3.6-flash",
-  "general_skill": 0.786207,
+  "general_skill": 0.780069,
   "general_source": "measured",
   "code_skill": null,
   "code_source": "none",
@@ -201,7 +201,7 @@
  },
  {
   "name": "google/gemini-3.8-flash",
-  "general_skill": 0.868966,
+  "general_skill": 0.867698,
   "general_source": "measured",
   "code_skill": 0.565217,
   "code_source": "inherited:google/gemini-3.7-flash",
@@ -209,7 +209,7 @@
  },
  {
   "name": "google/gemini-4-carbon",
-  "general_skill": 0.97931,
+  "general_skill": 0.979381,
   "general_source": "measured",
   "code_skill": 1.0,
   "code_source": "inherited:google/gemini-4-argon",
@@ -217,7 +217,7 @@
  },
  {
   "name": "google/gemini-4-hydrogen",
-  "general_skill": 0.941379,
+  "general_skill": 0.941581,
   "general_source": "measured",
   "code_skill": 1.0,
   "code_source": "inherited:google/gemini-4-argon",
@@ -225,7 +225,7 @@
  },
  {
   "name": "google/gemini-4-neon",
-  "general_skill": 0.982759,
+  "general_skill": 0.982818,
   "general_source": "measured",
   "code_skill": 1.0,
   "code_source": "inherited:google/gemini-4-argon",
@@ -233,7 +233,7 @@
  },
  {
   "name": "google/gemini-flash-latest",
-  "general_skill": 0.875862,
+  "general_skill": 0.872852,
   "general_source": "inherited:google/gemini-3.7-flash",
   "code_skill": 0.565217,
   "code_source": "inherited:google/gemini-3.7-flash",
@@ -241,7 +241,7 @@
  },
  {
   "name": "google/gemini-flash-lite-latest",
-  "general_skill": 0.558621,
+  "general_skill": 0.56701,
   "general_source": "inherited:google/gemini-3.1-flash-lite",
   "code_skill": null,
   "code_source": "none",
@@ -249,7 +249,7 @@
  },
  {
   "name": "google/gemini-helium",
-  "general_skill": 0.955172,
+  "general_skill": 0.955326,
   "general_source": "measured",
   "code_skill": 1.0,
   "code_source": "inherited:google/gemini-4-argon",
@@ -265,7 +265,7 @@
  },
  {
   "name": "google/gemma-4-26b-a4b-it",
-  "general_skill": 0.248276,
+  "general_skill": 0.247423,
   "general_source": "inherited:google/gemma-2-27b-it",
   "code_skill": null,
   "code_source": "none",
@@ -273,7 +273,7 @@
  },
  {
   "name": "google/gemma-4-31b-it",
-  "general_skill": 0.606897,
+  "general_skill": 0.601375,
   "general_source": "measured",
   "code_skill": null,
   "code_source": "none",
@@ -321,7 +321,7 @@
  },
  {
   "name": "groq/openai/gpt-oss-120b",
-  "general_skill": 0.472414,
+  "general_skill": 0.47079,
   "general_source": "measured",
   "code_skill": null,
   "code_source": "none",
@@ -329,7 +329,7 @@
  },
  {
   "name": "groq/openai/gpt-oss-20b",
-  "general_skill": 0.417241,
+  "general_skill": 0.415808,
   "general_source": "measured",
   "code_skill": null,
   "code_source": "none",
@@ -345,7 +345,7 @@
  },
  {
   "name": "groq/qwen/qwen3.8-27b",
-  "general_skill": 0.703448,
+  "general_skill": 0.694158,
   "general_source": "measured",
   "code_skill": 0.217391,
   "code_source": "measured",
@@ -353,7 +353,7 @@
  },
  {
   "name": "mistral/deepseek-v4-1-flash-1017",
-  "general_skill": 0.882759,
+  "general_skill": 0.879725,
   "general_source": "measured",
   "code_skill": 0.45,
   "code_source": "measured",
@@ -425,7 +425,7 @@
  },
  {
   "name": "mistral/mistral-large-4",
-  "general_skill": 0.758621,
+  "general_skill": 0.752577,
   "general_source": "measured",
   "code_skill": 0.3,
   "code_source": "measured",
@@ -433,7 +433,7 @@
  },
  {
   "name": "mistral/mistral-large-latest",
-  "general_skill": 0.758621,
+  "general_skill": 0.752577,
   "general_source": "measured",
   "code_skill": 0.3,
   "code_source": "measured",
@@ -441,7 +441,7 @@
  },
  {
   "name": "mistral/mistral-small-2603",
-  "general_skill": 0.310345,
+  "general_skill": 0.309278,
   "general_source": "inherited:mistral/mistral-small-3.1-24b-instruct",
   "code_skill": null,
   "code_source": "none",
@@ -449,7 +449,7 @@
  },
  {
   "name": "mistral/mistral-small-latest",
-  "general_skill": 0.310345,
+  "general_skill": 0.309278,
   "general_source": "inherited:mistral/mistral-small-3.1-24b-instruct",
   "code_skill": null,
   "code_source": "none",
@@ -473,7 +473,7 @@
  },
  {
   "name": "mistral/zai-glm-5-3",
-  "general_skill": 0.824138,
+  "general_skill": 0.817869,
   "general_source": "measured",
   "code_skill": 0.533333,
   "code_source": "measured",
@@ -481,7 +481,7 @@
  },
  {
   "name": "mistral/zai-glm-5-3-flash",
-  "general_skill": 0.755172,
+  "general_skill": 0.749141,
   "general_source": "measured",
   "code_skill": 0.366667,
   "code_source": "measured",
@@ -489,7 +489,7 @@
  },
  {
   "name": "mistral/zai-glm-5-4",
-  "general_skill": 0.851724,
+  "general_skill": 0.845361,
   "general_source": "measured",
   "code_skill": 0.566667,
   "code_source": "measured",
@@ -497,7 +497,7 @@
  },
  {
   "name": "openai/gpt-5.2",
-  "general_skill": 0.765517,
+  "general_skill": 0.75945,
   "general_source": "measured",
   "code_skill": null,
   "code_source": "none",
@@ -505,7 +505,7 @@
  },
  {
   "name": "openai/gpt-5.2-pro",
-  "general_skill": 0.841379,
+  "general_skill": 0.838488,
   "general_source": "measured",
   "code_skill": null,
   "code_source": "none",
@@ -513,7 +513,7 @@
  },
  {
   "name": "openai/gpt-5.4",
-  "general_skill": 0.858621,
+  "general_skill": 0.853952,
   "general_source": "measured",
   "code_skill": null,
   "code_source": "none",
@@ -521,7 +521,7 @@
  },
  {
   "name": "openai/gpt-5.4-mini",
-  "general_skill": 0.672414,
+  "general_skill": 0.659794,
   "general_source": "measured",
   "code_skill": null,
   "code_source": "none",
@@ -529,7 +529,7 @@
  },
  {
   "name": "openai/gpt-5.4-pro",
-  "general_skill": 0.913793,
+  "general_skill": 0.914089,
   "general_source": "measured",
   "code_skill": null,
   "code_source": "none",
@@ -537,7 +537,7 @@
  },
  {
   "name": "openai/gpt-5.5",
-  "general_skill": 0.9,
+  "general_skill": 0.900344,
   "general_source": "measured",
   "code_skill": null,
   "code_source": "none",
@@ -545,7 +545,7 @@
  },
  {
   "name": "openai/gpt-5.5-pro",
-  "general_skill": 0.927586,
+  "general_skill": 0.927835,
   "general_source": "measured",
   "code_skill": null,
   "code_source": "none",
@@ -553,7 +553,7 @@
  },
  {
   "name": "openai/gpt-5.6",
-  "general_skill": 0.924138,
+  "general_skill": 0.924399,
   "general_source": "measured",
   "code_skill": 0.45,
   "code_source": "measured",
@@ -561,7 +561,7 @@
  },
  {
   "name": "openai/gpt-5.6-luna",
-  "general_skill": 0.817241,
+  "general_skill": 0.814433,
   "general_source": "measured",
   "code_skill": 0.1,
   "code_source": "measured",
@@ -569,7 +569,7 @@
  },
  {
   "name": "openai/gpt-5.6-sol",
-  "general_skill": 0.924138,
+  "general_skill": 0.924399,
   "general_source": "measured",
   "code_skill": 0.45,
   "code_source": "measured",
@@ -577,7 +577,7 @@
  },
  {
   "name": "openai/gpt-5.6-terra",
-  "general_skill": 0.910345,
+  "general_skill": 0.910653,
   "general_source": "measured",
   "code_skill": 0.166667,
   "code_source": "measured",
@@ -585,7 +585,7 @@
  },
  {
   "name": "openai/gpt-6-astra",
-  "general_skill": 0.975862,
+  "general_skill": 0.975945,
   "general_source": "measured",
   "code_skill": 0.766667,
   "code_source": "measured",
@@ -593,7 +593,7 @@
  },
  {
   "name": "openai/gpt-6-astra-healthcare",
-  "general_skill": 0.986207,
+  "general_skill": 0.986254,
   "general_source": "inherited:openai/gpt-6.2-astra",
   "code_skill": 0.866667,
   "code_source": "inherited:openai/gpt-6.2-astra",
@@ -601,7 +601,7 @@
  },
  {
   "name": "openai/gpt-6-luna",
-  "general_skill": 0.831034,
+  "general_skill": 0.824742,
   "general_source": "measured",
   "code_skill": 0.066667,
   "code_source": "measured",
@@ -609,7 +609,7 @@
  },
  {
   "name": "openai/gpt-6-luna-healthcare",
-  "general_skill": 0.831034,
+  "general_skill": 0.824742,
   "general_source": "inherited:openai/gpt-6-luna",
   "code_skill": 0.066667,
   "code_source": "inherited:openai/gpt-6-luna",
@@ -617,7 +617,7 @@
  },
  {
   "name": "openai/gpt-6-sol",
-  "general_skill": 0.934483,
+  "general_skill": 0.934708,
   "general_source": "measured",
   "code_skill": 0.633333,
   "code_source": "measured",
@@ -625,7 +625,7 @@
  },
  {
   "name": "openai/gpt-6.1-sol",
-  "general_skill": 0.962069,
+  "general_skill": 0.962199,
   "general_source": "measured",
   "code_skill": 0.833333,
   "code_source": "measured",
@@ -633,7 +633,7 @@
  },
  {
   "name": "openai/gpt-6.1-sol-healthcare",
-  "general_skill": 0.972414,
+  "general_skill": 0.969072,
   "general_source": "inherited:openai/gpt-6.2-sol",
   "code_skill": 0.833333,
   "code_source": "inherited:openai/gpt-6.1-sol",
@@ -641,7 +641,7 @@
  },
  {
   "name": "openai/gpt-6.1-terra",
-  "general_skill": 0.958621,
+  "general_skill": 0.958763,
   "general_source": "measured",
   "code_skill": 0.666667,
   "code_source": "measured",
@@ -649,7 +649,7 @@
  },
  {
   "name": "openai/gpt-6.1-terra-healthcare",
-  "general_skill": 0.958621,
+  "general_skill": 0.958763,
   "general_source": "inherited:openai/gpt-6.1-terra",
   "code_skill": 0.666667,
   "code_source": "inherited:openai/gpt-6.1-terra",
@@ -657,7 +657,7 @@
  },
  {
   "name": "openai/gpt-6.2-astra",
-  "general_skill": 0.986207,
+  "general_skill": 0.986254,
   "general_source": "measured",
   "code_skill": 0.866667,
   "code_source": "measured",
@@ -665,7 +665,7 @@
  },
  {
   "name": "openai/gpt-6.2-astra-healthcare",
-  "general_skill": 0.986207,
+  "general_skill": 0.986254,
   "general_source": "inherited:openai/gpt-6.2-astra",
   "code_skill": 0.866667,
   "code_source": "inherited:openai/gpt-6.2-astra",
@@ -673,7 +673,7 @@
  },
  {
   "name": "openai/gpt-6.2-sol",
-  "general_skill": 0.972414,
+  "general_skill": 0.969072,
   "general_source": "measured",
   "code_skill": 0.833333,
   "code_source": "inherited:openai/gpt-6.1-sol",
@@ -681,7 +681,7 @@
  },
  {
   "name": "openai/gpt-6.2-sol-healthcare",
-  "general_skill": 0.972414,
+  "general_skill": 0.969072,
   "general_source": "inherited:openai/gpt-6.2-sol",
   "code_skill": 0.833333,
   "code_source": "inherited:openai/gpt-6.1-sol",
@@ -689,7 +689,7 @@
  },
  {
   "name": "openai/gpt-6.3-astra",
-  "general_skill": 0.993103,
+  "general_skill": 0.993127,
   "general_source": "measured",
   "code_skill": 1.0,
   "code_source": "measured",
@@ -697,7 +697,7 @@
  },
  {
   "name": "openai/gpt-6.3-astra-healthcare",
-  "general_skill": 0.986207,
+  "general_skill": 0.986254,
   "general_source": "inherited:openai/gpt-6.2-astra",
   "code_skill": 0.866667,
   "code_source": "inherited:openai/gpt-6.2-astra",
@@ -705,7 +705,7 @@
  },
  {
   "name": "xai/grok-4.20-0309-non-reasoning",
-  "general_skill": 0.568966,
+  "general_skill": 0.560137,
   "general_source": "inherited:xai/grok-4-fast-reasoning",
   "code_skill": null,
   "code_source": "none",
@@ -713,7 +713,7 @@
  },
  {
   "name": "xai/grok-4.20-0309-reasoning",
-  "general_skill": 0.568966,
+  "general_skill": 0.560137,
   "general_source": "inherited:xai/grok-4-fast-reasoning",
   "code_skill": null,
   "code_source": "none",
@@ -721,7 +721,7 @@
  },
  {
   "name": "xai/grok-4.20-multi-agent-0309",
-  "general_skill": 0.568966,
+  "general_skill": 0.560137,
   "general_source": "inherited:xai/grok-4-fast-reasoning",
   "code_skill": null,
   "code_source": "none",
@@ -729,7 +729,7 @@
  },
  {
   "name": "xai/grok-4.3",
-  "general_skill": 0.568966,
+  "general_skill": 0.560137,
   "general_source": "inherited:xai/grok-4-fast-reasoning",
   "code_skill": null,
   "code_source": "none",
@@ -737,7 +737,7 @@
  },
  {
   "name": "xai/grok-4.5",
-  "general_skill": 0.782759,
+  "general_skill": 0.776632,
   "general_source": "measured",
   "code_skill": 0.26087,
   "code_source": "measured",
@@ -745,7 +745,7 @@
  },
  {
   "name": "xai/grok-4.6",
-  "general_skill": 0.855172,
+  "general_skill": 0.853952,
   "general_source": "measured",
   "code_skill": 0.26087,
   "code_source": "inherited:xai/grok-4.5",
@@ -753,7 +753,7 @@
  },
  {
   "name": "xai/grok-4.7",
-  "general_skill": 0.810345,
+  "general_skill": 0.804124,
   "general_source": "measured",
   "code_skill": 0.26087,
   "code_source": "inherited:xai/grok-4.5",
