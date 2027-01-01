@@ -409,6 +409,31 @@ def parse_datetime(given_date: AnyDateTimeType, timezone: str | dt.tzinfo | None
         ValueError:  If the given_date cannot be parsed into a datetime object, or if the timezone is invalid.
         TypeError:   If the given_date is not a string, float, int, NumPy number, numpy.datetime64, pandas.Timestamp, or datetime.datetime object.
     """
+    try:
+        return _parse_datetime(given_date, timezone, format_str, should_convert)
+    except OverflowError as e:  # From date arithmetic, a change of timezone, or a number too big for C
+        given = repr(given_date) if format_str is None else f"{given_date!r} with format {format_str!r}"
+        raise ValueError(f"Failed to convert {given} to a datetime, which can only hold the years 1 to 9999: {e}") from e
+
+def _parse_datetime(given_date: AnyDateTimeType, timezone: str | dt.tzinfo | None,
+                    format_str: str | None, should_convert: bool | None) -> dt.datetime:
+    """
+    Do the work of parse_datetime, which see, but let an OverflowError through.
+
+    Args:
+        given_date:     As for parse_datetime.
+        timezone:       As for parse_datetime.
+        format_str:     As for parse_datetime.
+        should_convert: As for parse_datetime.
+
+    Returns:
+        datetime.datetime object in the specified timezone.
+
+    Raises:
+        ValueError:    As for parse_datetime.
+        TypeError:     As for parse_datetime.
+        OverflowError: If the date is outside the range of datetime.datetime.
+    """
     import datetime as dt
     fallback_logging_config()  # Ensure logging is configured
 
