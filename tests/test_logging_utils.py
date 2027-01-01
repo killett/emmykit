@@ -458,3 +458,13 @@ def test_ensure_file_without_a_message_sets_up_no_logging(tmp_path: Path) -> Non
     with unconfigured_logging() as root:
         ensure_file(path)
         assert root.handlers == []
+
+
+def test_a_level_beyond_the_stack_logs_no_failure_to_clear_a_frame(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Fails if each such call logs a failure that says nothing: a running frame can't be cleared."""
+    caplog.set_level(logging.DEBUG)
+    assert return_method_name(levels_up=100_000) != "<unknown>"
+    assert "Falling back to inspect" in caplog.text  # the branch that is meant here
+    assert "Failed to clear frame" not in caplog.text

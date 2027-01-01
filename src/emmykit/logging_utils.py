@@ -264,14 +264,7 @@ def return_method_name(levels_up: int = 1) -> str:
                 if climbed < levels:
                     if logging.getLogger().isEnabledFor(logging.DEBUG): logging.debug("return_method_name(): truncated at top of stack (requested levels_up=%s but only climbed=%s)", levels, climbed)
             finally:
-                if frame is not None:
-                    try:
-                        frame.clear()
-                    except Exception as e:
-                        if logging.getLogger().isEnabledFor(logging.DEBUG): logging.debug(
-                            "Failed to clear frame: %s", e
-                        )
-                    del frame
+                del frame  # So that this frame is not kept alive by a reference to itself
         except Exception as e2:
             logging.warning("return_method_name(): inspect fallback failed", exc_info=e2)
             fr = None

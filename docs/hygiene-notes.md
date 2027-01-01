@@ -312,9 +312,6 @@ Confirmed by reading:
 - **`LLMs._count_text`**: when no transport can count, a `gpt-6` name gets
   `cl100k_base`, because the list of newer families stops at `gpt-5`. It
   affects an estimate only.
-- **`logging_utils.return_method_name`** calls `frame.clear()` on a frame
-  that is still running, which always raises; a DEBUG line "Failed to clear
-  frame" follows each time. The reviewer ran it.
 
 Unchecked:
 
