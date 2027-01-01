@@ -2509,6 +2509,20 @@ def test_without_litellm_the_error_lists_every_attempt(
     assert "library missing (LiteLLM is needed" in str(caught.value)
 
 
+# ---- strategies ----
+
+
+def test_an_unknown_strategy_is_refused_and_changes_nothing() -> None:
+    """Fails if a misspelt name silently picks the cheapest model, or ends the config in force."""
+    models = applied(ScriptedTransport())
+    before, config = models.model, models.get_config()
+    with pytest.raises(ValueError, match="^Unknown strategy: code_skil_then_price$"):
+        models.apply_config(replace(config, selection_strategy="code_skil_then_price"))
+    assert (models.model, models.get_config()) == (before, config)
+    models.refresh_selection()  # from the last config that was accepted
+    assert models.model == before
+
+
 # ---- counting ----
 
 

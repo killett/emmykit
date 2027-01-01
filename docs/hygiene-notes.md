@@ -189,10 +189,6 @@ The work left two things that the lists below do not say:
 
 #### Needs the owner's decision
 
-- **An unknown `selection_strategy`.** `LLMs.apply_config` silently uses
-  cheapest and still stores the unknown name, which `describe_selection()`
-  then reports. `LLMs.alternative_model` raises `ValueError` for the same
-  name. Making them agree changes behavior.
 - **Fields that are written and never read**: `HostInfo.openai_compatible`,
   `CatalogueEntry.open_weights` and `Catalogue.family_labs` in
   `llm.catalogue`. All three are public, and the first two are keys of

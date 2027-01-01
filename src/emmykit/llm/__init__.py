@@ -752,10 +752,12 @@ class LLMs:
             PolicyConflictError: only_cleared_models is set and the cleared policy contradicts itself.
             RuntimeError:        No candidate is left.
             TypeError:           rate_limits is not a mapping of names to RateLimits. The earlier config stays in force.
-            ValueError:          Two local endpoints have the same name, or a bare
-                model id in the config is offered by several active hosts.
+            ValueError:          selection_strategy is unknown, and the earlier config stays in force; or two
+                local endpoints have the same name, or a bare model id in the config is offered by several
+                active hosts.
         """
         _check_rate_limits(config)
+        strategy_name = self._strategy_name(config.selection_strategy)
         # Keep the user-provided config so we can re-apply it later on failure
         self._base_config = replace(config)
         try:
@@ -781,11 +783,6 @@ class LLMs:
         eff, ctx, reasons_map = self._selection_pool(cfg)
 
         # Choose strategy
-        if isinstance(cfg.selection_strategy, SelectionStrategy):
-            strategy_name = cfg.selection_strategy.value
-        else:
-            strategy_name = str(cfg.selection_strategy)
-
         wants_multi = any([
             cfg.prefer_code,
             cfg.prefer_low_TTFT, cfg.prefer_local,
@@ -800,11 +797,9 @@ class LLMs:
         if wants_multi and strategy_name == SelectionStrategy.CHEAPEST.value:
             strategy_name = "multi_objective"
 
-        strategy_fn         = self._strategies.get(strategy_name) or \
-                              self._strategies[SelectionStrategy.CHEAPEST.value]
         self._last_strategy = strategy_name
 
-        winner              = strategy_fn(eff, ctx)
+        winner              = self._strategies[strategy_name](eff, ctx)
         self._selected      = winner
         self._candidates_after_filter = eff
         for mi in self._candidates_after_filter:
@@ -829,6 +824,21 @@ class LLMs:
     def register_strategy(self, name: str, fn: StrategyFn) -> None:
         """Register a custom strategy for model selection."""
         self._strategies[name] = fn
+
+    def _strategy_name(self, strategy: SelectionStrategy | str) -> str:
+        """
+        Return the name that a strategy is registered under.
+
+        Args:
+            strategy: The strategy, or its name.
+
+        Raises:
+            ValueError: If none is registered under the name.
+        """
+        name = strategy.value if isinstance(strategy, SelectionStrategy) else str(strategy)
+        if name not in self._strategies:
+            raise ValueError(f"Unknown strategy: {name}")
+        return name
 
     def _register_builtin_strategies(self) -> None:
         """Define built-in strategies for model selection."""
@@ -1121,12 +1131,7 @@ class LLMs:
             # The temporary config may have loaded other models, such as uncleared ones, or another catalogue.
             for attribute, value in before.items():
                 setattr(self, attribute, value)
-        # Pick strategy
-        name = strategy.value if isinstance(strategy, SelectionStrategy) else str(strategy)
-        fn = self._strategies.get(name)
-        if fn is None:
-            raise ValueError(f"Unknown strategy: {name}")
-        winner = fn(eff, ctx)
+        winner = self._strategies[self._strategy_name(strategy)](eff, ctx)
         return (winner, reasons_map) if return_reasons else winner
 
     def describe_selection(self) -> dict[str, Any]:

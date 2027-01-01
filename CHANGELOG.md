@@ -59,6 +59,10 @@ All notable changes to `emmykit` are documented here. Format follows
   `start_only_one_instance` then started another instance.
 - `LLMs.tokenize` estimates GPT-6 and GPT-4.5 models with tiktoken's newest
   encoding, where the transport can't count. It used that of GPT-4 for them.
+- `LLMs.apply_config` raises `ValueError` for an unknown `selection_strategy`, as
+  `alternative_model` does, and the earlier config stays in force. It silently
+  took the cheapest model. Register a strategy of your own before you apply a
+  config that names it.
 
 ## [0.12.0] - 2026-12-28
 
