@@ -163,7 +163,7 @@ decision and the possible bugs: none of those has been fixed or decided.
 
 Audited at commit `778553f`. The entries that were safe to fix are fixed, and
 so are the possible bugs. What the owner has decided since is under "Decided on
-2027-01-01"; the rest is open. An entry marked *unchecked*
+2027-01-01". Nothing is open. An entry marked *unchecked*
 rests on one reviewer's reading; the others were checked against the code a
 second time.
 
@@ -189,63 +189,10 @@ The work left two things that the lists below do not say:
 
 #### Needs the owner's decision
 
-- **`PolicyError` is imported into `emmykit.llm` and not used there.** The
-  package has no `__all__`, so nothing says whether it is a re-export.
-- **Loading the scores for a catalogue is coded twice**, in
-  `LLMs._load_models` and in `main` of `llm.__main__`, and the `refresh`
-  argument has drifted: `LLMs` passes `"never"` unless the catalogue came from
-  the cache, and the command line always passes its mode.
-- **"Is this an OpenAI model" is decided two ways** in the fallback token
-  count: by the host's display name in `LLMs._count_chat_tokens`, and by host,
-  lab or name prefix in `LLMs._count_text`. Making them agree changes
-  estimates.
-- **`media.extract_and_concatenate_segments(subtitle_file)`.** The required
-  argument is only printed; ffmpeg never gets it. Public signature.
-- **`OPENAI` in `tests/test_llm_rate_limits.py`** equals `OPENAI_LIMITS` of
-  `tests/_llm_fakes.py`, beside `ANTHROPIC` and `MISTRAL` samples that exist
-  only there. Import the shared one, or move all three.
-- *Unchecked:*
-  - `llm.failover._is_unsent` and `_Run._sent` use "sent" in another sense
-    than `TransportError.sent`.
-  - A broad `except Exception` without an intent comment in
-    `lint.multireplace` (silent when `verbose=False`) and twice in
-    `json_io.from_jsonable`.
-  - `_every_chat_row` in `llm.__main__` repeats a filter of `llm.loading`
-    ("an override of a row that exists but was left out is not misspelt").
-  - `io_subprocess.my_fopen` repeats the pair "log an error, or an info if
-    errors are suppressed" eleven times.
-  - Two `__file__` leftovers of the single-file days: `files.verify_script`
-    logs that the script is "in" `files.py`, and
-    `treeview.treeview_new_files` hides only its own module.
-  - `test_build_model_info_keeps_a_missing_table_skill_unknown` patches three
-    private methods to assert what tests through `list_candidates()` cover.
-  - `test_check_knows_the_litellm_name_of_a_host` and
-    `test_refresh_reports_success` (`tests/test_llm_cli.py`) each assert a
-    subset of what another test of the same call asserts.
-  - `test_the_first_metric_wins_over_a_better_later_one`,
-    `test_a_parent_must_be_strictly_earlier` and
-    `test_a_skill_of_zero_is_known` (`tests/test_llm_scores.py`) each assert
-    one row of a table that another test checks in full.
-  - `scripts/llm_live_check.py` reads the private `LLMs._hosts` and
-    `LLMs._entries`.
-  - The comment on `LAYER_ORDER` in `tools/generate_readme.py` says that
-    sections come out top-down, but two entries sit out of order.
-  - `tests/test_llm.py` uses names hundreds of lines before it defines them,
-    and its strict-mode tests are in two places.
-  - `RateLog._open`: PROGRESS.md says that the condition
-    `new or wait >= _SEND_WAIT` is no longer needed. The reviewer agrees and
-    adds that the comment above it is stale, but that dropping it is not
-    neutral: `finish()` and `release()` would then also try to switch a file
-    to WAL.
-- **The name of `test_build_model_info_keeps_a_missing_table_skill_unknown`**
-  (`tests/test_llm_selection.py`) still speaks of the table of the earlier
-  design. Moved here from "Safe to fix" on 2026-12-30: its docstring is
-  fixed, but an entry above, on what the same test duplicates, names it and
-  may end in its removal, so the new name waits for that decision.
-- **The "is not a file" check in `text.fix_mojibake`**, right after
-  `ensure_file()` has raised for the same condition. Moved here from "Safe to
-  fix" on 2026-12-30: a file that vanishes between the two still reaches it,
-  so without it the error that is logged is another one.
+Nothing is left. The last entries were checked against the code and settled on
+2027-01-01, on the branch `feat/subtitles-and-cleanups`. What was kept is at the
+end of the next section.
+
 #### Decided on 2027-01-01
 
 The owner took Claude's recommendations. Done, on the branch
@@ -286,6 +233,29 @@ Kept as it is. Do not report these again:
   lists of variables are shared since 2026-12-31 (`clear_llm_settings` of
   `tests/_helpers.py`), except in `tests/test_llm.py` and `tests/test_llm_cli.py`.
 - **The remaining type errors** that `pixi run -q typecheck` reports: 107.
+
+Kept when the owner asked for the worthwhile cleanups, the same day:
+
+- **`PolicyError` is imported into `emmykit.llm` and not used there.** It is for
+  callers that catch every problem with a policy; a comment says so.
+- **Scores are loaded by two calls**, in `LLMs._load_models` and in `main` of
+  `llm.__main__`. They now agree on when to download.
+- **`_every_chat_row` in `llm.__main__` repeats a filter of `llm.loading`**, four
+  lines long.
+- **`io_subprocess.my_fopen` repeats the pair "log an error, or an info if errors
+  are suppressed" eleven times.** A helper would save lines, but the log records
+  would name it as their source.
+- **Three tests in `tests/test_llm_scores.py` assert one row of a table that
+  another test checks in full**: each names the rule that is broken, and the table
+  does not.
+- **`scripts/llm_live_check.py` reads the private `LLMs._hosts` and
+  `LLMs._entries`.** It is this repository's own check of that class.
+- **`tests/test_llm.py` uses names long before it defines them**, and has its
+  strict-mode tests in two places. Sorting it would only make its history harder to
+  follow.
+- **The condition `new or wait >= _SEND_WAIT` in `RateLog._open`.** Without it,
+  `finish()` and `release()` would try to switch a file to WAL too. Its comment was
+  out of date and is corrected.
 
 #### Possible bugs
 

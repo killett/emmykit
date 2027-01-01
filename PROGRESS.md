@@ -71,11 +71,10 @@ What it kept and what it left open is in `docs/hygiene-notes.md`, under "Pass
 of 2026-12-29". Its safe fixes were made on 2026-12-29 and 30 on the branch
 `refactor/hygiene-2026-12-29` (behavior-preserving) and merged on 2026-12-30
 (pull request #7). The possible bugs are all fixed since: in pull requests #8 to
-#15, merged, and #16 (`fix/remaining-possible-bugs`). What the owner decided on
-2027-01-01 is done on the branch `refactor/agreed-recommendations`, on top of
-#16. Nothing of this is released yet; CHANGELOG.md lists what changed. Next
-action: the questions that are left in the notes, under "Needs the owner's
-decision".
+#16, merged. What the owner decided on 2027-01-01 is done in #17, merged, and on
+the branch `feat/subtitles-and-cleanups`, which also settles the last entries of
+the notes. Nothing is open there. None of this is released yet; CHANGELOG.md lists
+what changed. Next action: a release, when the owner wants one.
 
 ## Deferred items
 
