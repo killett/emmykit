@@ -212,8 +212,6 @@ The work left two things that the lists below do not say:
   docstring promises a re-raise.
 - **`media.extract_and_concatenate_segments(subtitle_file)`.** The required
   argument is only printed; ffmpeg never gets it. Public signature.
-- **A commented-out ipinfo block in `system.detect_country`**, which names a
-  variable that exists nowhere (`ipinfo_timeout_seconds`).
 - **Private names imported across modules**: `file_io._replace_atomically` by
   `llm.refresh`; `llm.policy._unknown_hosts_error` by `llm` and
   `llm.__main__`; `llm.local._without_secrets` by `llm`.

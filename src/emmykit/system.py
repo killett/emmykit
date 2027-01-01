@@ -213,13 +213,6 @@ def detect_country(force_wtfismyip: bool = False) -> str | None:
                 raise ValueError("IPINFO_API_TOKEN environment variable is not set. If you don't have one, you can sign up for a free account here: https://ipinfo.io/signup")
 
             logging.info("Attempting to detect country using IPinfo...")
-            # Uncomment the following lines if you want to use the ipinfo library instead of curl
-            # import ipinfo
-            # handler = ipinfo.getHandler(ipinfo_access_token,
-            #                             request_options={"timeout": ipinfo_timeout_seconds})
-            # details = handler.getDetails()
-            # if logging.getLogger().isEnabledFor(logging.DEBUG): logging.debug("IPinfo DETAILS:\n%s", details)
-            # thecountryname = details.country
             # "me" is the caller's own address. The token goes in a header, so it
             # appears in no URL, log line or process list.
             resp = requests.get("https://api.ipinfo.io/lite/me",
