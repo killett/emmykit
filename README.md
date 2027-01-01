@@ -1481,7 +1481,7 @@ Raises:
                        is a PathLike while 'force_source' is True.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/introspection.py#L425)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/introspection.py#L402)
 
 </details>
 
@@ -1500,9 +1500,8 @@ Behavior:
 - If a real PathLike is passed and 'force_string' is False:
     * If the path does not exist → raise FileNotFoundError.
     * If the path exists but is not a regular file → raise IsADirectoryError.
-    * If it is a file → return its contents. On permission or decoding errors,
-      log and return "".
-    * A race after the existence check may still raise FileNotFoundError (re-raised).
+    * If it is a file → return its contents. If it can't be read or decoded, or
+      vanishes after the existence check, log an error and return "".
 - If a string is passed:
     * If it contains a newline or is longer than 4096 chars → treat as literal and return as-is.
     * Else, if it names an existing file and 'force_string' is False → read and return
@@ -1530,7 +1529,7 @@ Notes:
     result in an empty string.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/introspection.py#L310)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/introspection.py#L320)
 
 </details>
 
@@ -1559,7 +1558,7 @@ Raises:
     ValueError:        If the value of the variable cannot be evaluated as a literal expression.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/introspection.py#L21)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/introspection.py#L22)
 
 </details>
 
@@ -1575,7 +1574,7 @@ normalize_to_dict(value: 'Any', var_name: 'str', script_path: 'str | os.PathLike
 Ensure that 'value' is a dict. If it's a JSON-style string, try to parse it. Otherwise, log a warning and return an empty dict.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/introspection.py#L289)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/introspection.py#L290)
 
 </details>
 
@@ -1623,7 +1622,7 @@ Raises:
     TypeError: If the resolved object isn't suitable for source extraction.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/introspection.py#L135)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/introspection.py#L136)
 
 </details>
 
