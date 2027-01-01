@@ -3412,7 +3412,7 @@ Returns:
     False if the user chose to quit during any replacement prompts, True otherwise.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L564)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L563)
 
 </details>
 
@@ -3499,7 +3499,7 @@ Returns:
     None.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L622)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L621)
 
 </details>
 

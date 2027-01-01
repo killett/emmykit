@@ -70,6 +70,8 @@ All notable changes to `emmykit` are documented here. Format follows
   The argument is now optional: leave it out for a video without subtitles, as you
   got before. A missing file raises `FileNotFoundError`, and an ffmpeg that was
   built without libass raises `RuntimeError`.
+- `multireplace` with `verbose=False` logs an error for a file that it could not
+  process. It said nothing.
 
 ## [0.12.0] - 2026-12-28
 

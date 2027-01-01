@@ -226,3 +226,22 @@ def test_one_line_file_with_a_slash_is_compiled_as_code(
 
     assert check_python_formatting(path) is True
     assert f"✅ {path} compiled successfully." in caplog.text
+
+
+def test_multireplace_reports_a_failure_when_quiet_and_goes_on(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Fails if verbose=False hides that a file was not processed, or the failure ends the run."""
+    for name in ("a.txt", "b.txt", "c.txt"):
+        (tmp_path / name).write_text("old\n")
+
+    def delete_b_and_agree(prompt: str = "") -> str:
+        (tmp_path / "b.txt").unlink(missing_ok=True)
+        return "y"
+
+    monkeypatch.setattr(builtins, "input", delete_b_and_agree)
+    multireplace(_replace_options("*.txt", tmp_path), verbose=False)
+
+    about = f"Error processing {tmp_path / 'b.txt'}: "
+    assert [message.startswith(about) for message in logged_errors(caplog)].count(True) == 1
+    assert [(tmp_path / name).read_text() for name in ("a.txt", "c.txt")] == ["new\n", "new\n"]
