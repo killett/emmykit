@@ -79,6 +79,8 @@ All notable changes to `emmykit` are documented here. Format follows
 - The estimate of a prompt's tokens, where the transport can't count, adds the few
   tokens around each chat message for OpenAI models on other hosts too, and for
   those that are newer than the catalogue.
+- `python -m emmykit.llm show` and `check` try one download when you are offline, as
+  `LLMs` does, and not three in a row.
 
 ## [0.12.0] - 2026-12-28
 

@@ -1485,6 +1485,20 @@ def test_scores_are_downloaded_again_after_a_week(
     assert asked == [MODELS_DEV_URL, *requested]
 
 
+@pytest.mark.parametrize("command", ["show", "check"])
+def test_no_scores_are_downloaded_after_the_catalogue_failed(command: str, tmp_path: Path) -> None:
+    """Fails if someone who is offline waits for two more downloads, as they don't with LLMs."""
+    asked: list[str] = []
+
+    def failing(url: str, etag: str | None, timeout: float) -> FetchResult:
+        asked.append(url)
+        raise OSError("server unreachable")
+
+    main([command, "--cache-dir", str(tmp_path)], scores=None, environ=ENV, fetch=failing, now=NOW)
+
+    assert asked == [MODELS_DEV_URL]
+
+
 @pytest.mark.parametrize("how", ["flag", "variable"])
 def test_refresh_never_downloads_no_scores(
     how: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
