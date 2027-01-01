@@ -477,14 +477,54 @@ def get_video_duration_seconds(path: str | os.PathLike[str],
     raise RuntimeError("Unable to determine video duration. "
                        "Install FFmpeg (`ffprobe`) or MediaInfo (`mediainfo`) for best results.")
 
+def _subtitle_filter(ffmpeg: str, subtitle_file: Path) -> str:
+    """
+    Return the ffmpeg filter that draws a subtitle file onto a video.
+
+    Args:
+        ffmpeg:        The path of the ffmpeg program.
+        subtitle_file: The subtitle file.
+
+    Returns:
+        The filter, ready for a filter graph.
+
+    Raises:
+        RuntimeError: This ffmpeg has no such filter.
+    """
+    import re
+    import subprocess
+    filters = subprocess.run([ffmpeg, "-hide_banner", "-filters"], check=True, capture_output=True, text=True).stdout
+    if not re.search(r"^\s*\S+\s+subtitles\s", filters, re.MULTILINE):
+        raise RuntimeError(f"{ffmpeg} can't draw subtitles, because it was built without libass. Please install an ffmpeg "
+                           "that has it, such as that of conda-forge, or name one in the FFMPEG environment variable.")
+    # ffmpeg reads the name twice: as part of the filter graph, then as the value of an option.
+    name = re.sub(r"([\\':])", r"\\\1", os.fspath(subtitle_file))
+    name = re.sub(r"([\\'\[\],;])", r"\\\1", name)
+    return f"subtitles=filename={name}"
+
 def extract_and_concatenate_segments(input_file: str | os.PathLike[str],
                                      timestamps: list,
                                      output_name_or_path: str | os.PathLike[str],
-                                     subtitle_file: str | os.PathLike[str]) -> None:
-    """Extracts segments from a video file and concatenates them into a new file."""
+                                     subtitle_file: str | os.PathLike[str] | None = None) -> None:
+    """
+    Extracts segments from a video file and concatenates them into a new file.
+
+    Args:
+        input_file:          The video.
+        timestamps:          The (start, end) of each segment, in seconds.
+        output_name_or_path: The new file. A string is taken relative to the folder of the video.
+        subtitle_file:       Subtitles for input_file, such as an .srt or .ass file in UTF-8. They are drawn
+                             into the picture, so they can't be turned off. None for no subtitles.
+
+    Raises:
+        FileNotFoundError:             The subtitle file does not exist.
+        RuntimeError:                  There is no ffmpeg, or it can't draw subtitles.
+        subprocess.CalledProcessError: ffmpeg failed.
+    """
     import subprocess
     input_file      = ensure_path(input_file)
-    subtitle_file   = ensure_path(subtitle_file)
+    if subtitle_file is not None:
+        subtitle_file = ensure_file(subtitle_file)
     input_dir       = input_file.parent
     if type(output_name_or_path) is str:
         output_path = input_dir / output_name_or_path
@@ -494,12 +534,18 @@ def extract_and_concatenate_segments(input_file: str | os.PathLike[str],
     if not ffmpeg_path_str:
         raise RuntimeError("ffmpeg is not installed or not found in PATH. Please install ffmpeg to use this function.")
 
-    print(f"Extracting segments from:\n{input_file} and saving to:\n{os.fspath(output_path)} with subtitles from:\n{subtitle_file}")
+    message = f"Extracting segments from:\n{input_file} and saving to:\n{os.fspath(output_path)}"
+    draw    = ""
+    if subtitle_file is not None:
+        draw     = _subtitle_filter(ffmpeg_path_str, subtitle_file) + ","
+        message += f" with subtitles from:\n{subtitle_file}"
+    print(message)
     # Create filter complex command for extracting and concatenating segments
     filter_complex = ""
     inputs = ""
     for i, (start, end) in enumerate(timestamps):
-        filter_complex += f"[0:v]trim=start={start}:end={end},setpts=PTS-STARTPTS[v{i}];"
+        # Draw before setpts, while a frame still has its time in the input, which the subtitles go by.
+        filter_complex += f"[0:v]trim=start={start}:end={end},{draw}setpts=PTS-STARTPTS[v{i}];"
         filter_complex += f"[0:a]atrim=start={start}:end={end},asetpts=PTS-STARTPTS[a{i}];"
         inputs += f"[v{i}][a{i}]"
 

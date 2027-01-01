@@ -3844,14 +3844,26 @@ Ensure the image at 'image_path' has dimensions divisible by 2, by resizing if n
 <summary><code>extract_and_concatenate_segments</code> — Extracts segments from a video file and concatenates them into a new file.</summary>
 
 ```python
-extract_and_concatenate_segments(input_file: 'str | os.PathLike[str]', timestamps: 'list', output_name_or_path: 'str | os.PathLike[str]', subtitle_file: 'str | os.PathLike[str]') -> 'None'
+extract_and_concatenate_segments(input_file: 'str | os.PathLike[str]', timestamps: 'list', output_name_or_path: 'str | os.PathLike[str]', subtitle_file: 'str | os.PathLike[str] | None' = None) -> 'None'
 ```
 
 ```text
 Extracts segments from a video file and concatenates them into a new file.
+
+Args:
+    input_file:          The video.
+    timestamps:          The (start, end) of each segment, in seconds.
+    output_name_or_path: The new file. A string is taken relative to the folder of the video.
+    subtitle_file:       Subtitles for input_file, such as an .srt or .ass file in UTF-8. They are drawn
+                         into the picture, so they can't be turned off. None for no subtitles.
+
+Raises:
+    FileNotFoundError:             The subtitle file does not exist.
+    RuntimeError:                  There is no ffmpeg, or it can't draw subtitles.
+    subprocess.CalledProcessError: ffmpeg failed.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/media.py#L480)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/media.py#L505)
 
 </details>
 

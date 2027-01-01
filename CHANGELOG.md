@@ -65,6 +65,11 @@ All notable changes to `emmykit` are documented here. Format follows
   config that names it.
 - The type hint of `adaptive_date_labels` allows a NumPy array, which the function
   always took. Type checkers rejected one.
+- `extract_and_concatenate_segments` draws the subtitles of `subtitle_file` into the
+  video, each at its time in the original. It required the file and never used it.
+  The argument is now optional: leave it out for a video without subtitles, as you
+  got before. A missing file raises `FileNotFoundError`, and an ffmpeg that was
+  built without libass raises `RuntimeError`.
 
 ## [0.12.0] - 2026-12-28
 
