@@ -47,6 +47,17 @@ was merged on 2026-12-27 (pull request #4) and released as 0.10.0.
   of each provider. All other requests, those with a wrong key included, ended as
   in the run of stage 3. Not seen: a real rate limit, an outage, a local server.
   The results are in the untracked `llm_live_stage4.json`; the same care applies.
+- **Live check of Google (owner, 2027-01-01):** the code of 0.13.0, on the owner's
+  own machine, with LiteLLM 1.114.2, keys for Google and Mistral, and a temporary
+  policy file that adds `google` to `cleared_hosts` (the bundled policy leaves every
+  model of Google's API out). `gemini-3.5-flash-lite` answered through `complete()`,
+  its tokens were counted in the rate log and a speed was measured. With a wrong key
+  for Google, Mistral answered, and the other way round, in 0.8 to 1.0 s; both
+  refusals were seen as "account refused". A first run asked `gemini-2.5-flash-lite`,
+  which Google has closed to new users: each request was refused with a 404, seen as
+  "model unavailable". Not seen: a real rate limit, the Gemini 4 models, a long
+  prompt. The results are in the git-ignored `llm_live_google.json` and
+  `llm_live_google2.json`; the same care applies.
 - Inputs: `src/emmykit/llm/`; `old_conversation/` (untracked, the owner's
   material — read, do not commit or edit without being asked).
 - Plan for stage 3 (transport and client), approved by the owner on
@@ -153,6 +164,14 @@ and 4:
 - Rate limits, Mistral: `x-ratelimit-` + `limit` or `remaining` +
   `-req-minute` or `-tokens-minute`, and `x-ratelimit-tokens-query-cost`, on
   successes only. No reset time: the names say that the window is a minute.
+- Google (2027-01-01), as LiteLLM 1.114.2 raises it: a bad key is
+  `AuthenticationError` 401, though Google itself answers 400; an unknown model, and
+  one closed to new users, are `NotFoundError` 404; a timeout is `Timeout` 408,
+  without headers. `max_tokens` far beyond the model's limit is accepted.
+- Rate limits, Google: none to learn. Its refusals carry no rate-limit header, and
+  LiteLLM passes on no header at all of a success. So Google's models always keep the
+  assumed limits, shared by all of them, unless `LLMConfig.rate_limits` names
+  `google`.
 - A prompt that OpenAI refuses for its length still counts against the token
   limit.
 - OpenAI's context limit covers input and output together. `gpt-6-luna` is
@@ -163,6 +182,17 @@ and 4:
 - Not seen: a real rate-limit error (429), and what OpenAI does with
   `max_tokens` on a current model (its documentation says that reasoning
   models reject it).
+
+Found in the live check of Google (2027-01-01):
+
+- The catalogue cannot tell that a provider has closed a model to new users, as
+  Google has `gemini-2.5-flash-lite`, its cheapest. Such a model can be chosen first
+  and costs a refused request before the next one is asked. An override of `false` in
+  the policy file leaves it out, in cleared-only mode.
+- If the cleared policy leaves out every model of the hosts that have a key, the
+  error ("No candidates available after filtering. candidates=0") does not name the
+  policy; only an INFO message does. `scripts/llm_live_check.py` then asks whether the
+  key is set, even if it is.
 
 Found while writing the live check (2026-12-26), for stage 3:
 
@@ -482,7 +512,8 @@ Deferred by the limiter plan (stage 4) and its reviews:
 
 ## Open questions
 
-None open.
+- Is Google's API cleared, so that `google` belongs in `cleared_hosts` of the bundled
+  policy? Today only its lab is cleared. For the owner to decide (asked 2027-01-01).
 
 Answered and recorded under "Cross-cutting decisions": what `cleared`
 means (lab and host), how far the public API may change, the approach,
