@@ -89,11 +89,9 @@ def treeview_new_files(directory:      str | os.PathLike[str],
 
     if state is None:
         state = {"excluded_dirs"   : {"__pycache__"},
-                 "already_printed" : set(),
-                 "my_filepath"     : ensure_path(__file__)}
+                 "already_printed" : set()}
     already_printed = state['already_printed']
     excluded_dirs   = state['excluded_dirs']
-    my_filepath     = state['my_filepath']
 
     if not probe_only:
         already_printed.add(directory)
@@ -112,7 +110,6 @@ def treeview_new_files(directory:      str | os.PathLike[str],
         if not (
             (safe_is_file(entry) and (
                 entry == last_file_path or
-                entry == my_filepath    or
                 entry.name.startswith(".")
             )) or
             ((safe_is_dir_entry := safe_is_dir(entry)) and entry.name in excluded_dirs) or

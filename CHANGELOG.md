@@ -72,6 +72,8 @@ All notable changes to `emmykit` are documented here. Format follows
   built without libass raises `RuntimeError`.
 - `multireplace` with `verbose=False` logs an error for a file that it could not
   process. It said nothing.
+- `treeview_new_files` no longer leaves emmykit's own `treeview.py` out of a tree,
+  which hid changes to it.
 
 ## [0.12.0] - 2026-12-28
 
