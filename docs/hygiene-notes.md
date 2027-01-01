@@ -161,8 +161,9 @@ decision and the possible bugs: none of those has been fixed or decided.
 
 ### Open findings
 
-Audited at commit `778553f`. The entries that were safe to fix are fixed;
-nothing else below has been fixed or decided. An entry marked *unchecked*
+Audited at commit `778553f`. The entries that were safe to fix are fixed, and
+so are the possible bugs. What the owner has decided since is under "Decided on
+2027-01-01"; the rest is open. An entry marked *unchecked*
 rests on one reviewer's reading; the others were checked against the code a
 second time.
 
@@ -178,8 +179,7 @@ against the code. Two things moved to the list below: the second file check in
 The work left two things that the lists below do not say:
 
 - `llm.rate_log` now imports `llm.rate_limits._MOST`, in place of a copy of
-  it. That is a fourth case for the entry "Private names imported across
-  modules".
+  it. That is a fourth case of "Private names imported across modules" below.
 - `pixi run -q typecheck` reports 108 errors, where it reported 2,132. Three
   of them were hidden until the names in the annotations of `datetime_utils`
   were bound for type checkers: a `tzinfo | str` passed to `astimezone` and
@@ -189,39 +189,18 @@ The work left two things that the lists below do not say:
 
 #### Needs the owner's decision
 
-- **Fields that are written and never read**: `HostInfo.openai_compatible`,
-  `CatalogueEntry.open_weights` and `Catalogue.family_labs` in
-  `llm.catalogue`. All three are public, and the first two are keys of
-  catalogue file format 2.
 - **`PolicyError` is imported into `emmykit.llm` and not used there.** The
   package has no `__all__`, so nothing says whether it is a re-export.
 - **Loading the scores for a catalogue is coded twice**, in
   `LLMs._load_models` and in `main` of `llm.__main__`, and the `refresh`
   argument has drifted: `LLMs` passes `"never"` unless the catalogue came from
   the cache, and the command line always passes its mode.
-- **`_mapping`, `_text` and `_parse_time` are identical in `llm.models_dev`
-  and `llm.scores_data`.** One home for them needs a new private module, which
-  touches the layout pins.
 - **"Is this an OpenAI model" is decided two ways** in the fallback token
   count: by the host's display name in `LLMs._count_chat_tokens`, and by host,
   lab or name prefix in `LLMs._count_text`. Making them agree changes
   estimates.
 - **`media.extract_and_concatenate_segments(subtitle_file)`.** The required
   argument is only printed; ffmpeg never gets it. Public signature.
-- **Private names imported across modules**: `file_io._replace_atomically` by
-  `llm.refresh`; `llm.policy._unknown_hosts_error` by `llm` and
-  `llm.__main__`; `llm.local._without_secrets` by `llm`.
-- **`llm.failover._MAX_DETAIL` and `llm.transport.MAX_MESSAGE`** are both
-  300, the length an error text is cut to.
-- **The fixture that refuses sockets, clears the environment and fakes keys
-  is written out per file**: `offline_with_openai_key` and
-  `this_machine_only` in `tests/test_llm.py`, `environment` in
-  `tests/test_llm_complete.py`, `world` in `tests/test_llm_outages.py`, and
-  inline in `tests/test_llm_cli.py` and `tests/test_llm_snapshot.py`. Fake
-  clocks are rebuilt per file too. One shared fixture is a medium-risk change.
-  The lists of variables had drifted; since 2026-12-31 the five files that
-  missed some clear them with `clear_llm_settings` of `tests/_helpers.py`.
-  `tests/test_llm.py` and `tests/test_llm_cli.py` keep lists of their own.
 - **`OPENAI` in `tests/test_llm_rate_limits.py`** equals `OPENAI_LIMITS` of
   `tests/_llm_fakes.py`, beside `ANTHROPIC` and `MISTRAL` samples that exist
   only there. Import the shared one, or move all three.
@@ -267,24 +246,48 @@ The work left two things that the lists below do not say:
   `ensure_file()` has raised for the same condition. Moved here from "Safe to
   fix" on 2026-12-30: a file that vanishes between the two still reaches it,
   so without it the error that is logged is another one.
-- **`LLMs._probe_provider_available`**: `availability_probe_ttl_sec=0` becomes
-  60 s through `float(… or 60.0)`. For local servers 0 means "ask every time",
-  but this probe is a paid request, and it is asked for once per model. Taking 0
-  at its word would bill each of them. Moved here on 2027-01-01.
-- **`datetime_utils.adaptive_date_labels`** takes a NumPy array, but its
-  annotation is `Sequence[AnyDateTimeType]`, so a type checker rejects one.
-  `tests/_baseline_signatures.json` freezes the signature. It also names `str`,
-  which raises `TypeError`. Found on 2026-12-31.
-- **`datetime_utils.parse_datetime`** ignores `format_str` for a date object:
-  a `datetime` with "days since 1990" or "%Y" comes back as it is. Only "JD"
-  and "MJD" raise `ValueError`. Possibly intended. Found on 2026-12-31.
-- **`llm.litellm_transport.classify`** (*unchecked*): a connection that the
-  provider resets after the request went out is classed as "could not connect"
-  (`_is_no_connection`), with `sent=False`. The host then rests as unreachable
-  and the rate-log reservation is released. The stage 3 plan and a test ask for
-  this mapping, so it may be intended.
+#### Decided on 2027-01-01
+
+The owner took Claude's recommendations. Done, on the branch
+`refactor/agreed-recommendations`:
+
+- `LLMs.apply_config` raises `ValueError` for an unknown `selection_strategy`.
+- The type hint of `adaptive_date_labels` allows a NumPy array. It still names
+  `str`, through `AnyDateTimeType`, though the function raises `TypeError` for
+  one.
+- The docstring-style checks in `lint` that could not run, a commented-out block
+  in `detect_country`, and the unreachable `except` clauses in
+  `if_filepath_then_read` are gone.
+- Two tests that checked less than they said are stricter.
+
+Kept as it is. Do not report these again:
+
+- **`availability_probe_ttl_sec=0` counts as 60 s for the paid probe**, though
+  local servers are then asked every time. The probe is looked up once per model,
+  so 0 at its word would bill each of them. Documented, and a test holds it.
+- **`parse_datetime` ignores `format_str` for a date object**, except that "JD"
+  and "MJD" raise `ValueError`. Documented, and a test holds it.
+- **`llm.litellm_transport.classify` takes a connection that is reset after the
+  request went out for "could not connect"** (*unchecked*), with `sent=False`.
+  The host then rests as unreachable and the rate-log reservation is released.
+  The stage 3 plan and a test ask for this.
+- **Fields that are written and never read**: `HostInfo.openai_compatible`,
+  `CatalogueEntry.open_weights` and `Catalogue.family_labs` in `llm.catalogue`.
+  All three are public, and the first two are keys of catalogue file format 2.
+- **Private names imported across modules**: `file_io._replace_atomically` by
+  `llm.refresh`; `llm.policy._unknown_hosts_error` by `llm` and `llm.__main__`;
+  `llm.local._without_secrets` by `llm`; `llm.rate_limits._MOST` by
+  `llm.rate_log`.
+- **Small duplicates**: `_mapping`, `_text` and `_parse_time` in `llm.models_dev`
+  and `llm.scores_data`; `llm.failover._MAX_DETAIL` and
+  `llm.transport.MAX_MESSAGE`, both 300.
+- **The fixture that refuses sockets, clears the environment and fakes keys is
+  written out per file**, in six test files of `llm`, and so are fake clocks. The
+  lists of variables are shared since 2026-12-31 (`clear_llm_settings` of
+  `tests/_helpers.py`), except in `tests/test_llm.py` and `tests/test_llm_cli.py`.
+- **The remaining type errors** that `pixi run -q typecheck` reports: 107.
 
 #### Possible bugs
 
-None left. The last ones were fixed on 2027-01-01, except for the four that
-were moved to the end of the section above.
+None left. The last ones were fixed on 2027-01-01, except for four that were a
+choice and are in the section above.
