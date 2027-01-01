@@ -40,6 +40,9 @@ All notable changes to `emmykit` are documented here. Format follows
   freezegun. It raised `TypeError`.
 - The error of `parse_datetime` for text that is no date has a line for each
   attempt. The first one ran on from the sentence before it.
+- `my_diff` shows a change of the newline at the end of a file, as `diff` does:
+  "\ No newline at end of file". If nothing else changed it showed nothing, and
+  `diff_and_confirm` asked "Apply these changes?" below an empty diff.
 
 ## [0.12.0] - 2026-12-28
 

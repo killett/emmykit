@@ -293,10 +293,6 @@ Not hygiene: each needs its own fix, with a test.
 
 Confirmed by running:
 
-- **`diff_view.my_diff`** prints nothing if the texts differ only in the
-  newline at the end of the file. `diff_and_confirm` then asks "Apply these
-  changes?" below an empty diff. Found on 2026-12-30. How to show it is a
-  choice; `diff` writes "\ No newline at end of file".
 - **`datetime_utils.adaptive_date_labels`** takes a NumPy array, but its
   annotation is `Sequence[AnyDateTimeType]`, so a type checker rejects one.
   `tests/_baseline_signatures.json` freezes the signature. It also names `str`,

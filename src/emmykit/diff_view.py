@@ -90,6 +90,7 @@ def my_diff(orig_text:     str, changed_text: str,
     """
     Show a diff between 'orig_text' and 'changed_text' in the console,
     highlighting character-level changes within changed lines.
+    If only one of the texts ends in a newline, a last line says which one doesn't.
 
     Args:
         orig_text:      Original text to compare against.
@@ -235,6 +236,15 @@ def my_diff(orig_text:     str, changed_text: str,
         process_hunk()
     else:
         logging.error("Unsupported diff_choice = %d. Must be a non-negative integer.", diff_choice)
+        return
+
+    # The lines above look the same with or without a newline at the end of the file, so say which text lacks it.
+    orig_lacks    = bool(orig_text)    and not orig_text.endswith("\n")
+    changed_lacks = bool(changed_text) and not changed_text.endswith("\n")
+    if orig_lacks and not changed_lacks:
+        logging.info(f"< {len(orig_lines):>{the_digits}}: {deleted_color}\\ No newline at end of file{ANSI_RESET}")
+    elif changed_lacks and not orig_lacks:
+        logging.info(f"{changed_color}> {len(changed_lines):>{the_digits}}:{ANSI_RESET} {added_color}\\ No newline at end of file{ANSI_RESET}")
 
 def is_python_script(path: str | os.PathLike[str]) -> bool:
     """

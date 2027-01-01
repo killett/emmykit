@@ -2557,7 +2557,7 @@ Raises:
     ValueError: If the specified path is not a regular file. The function which raises these exceptions is ensure_file().
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/diff_view.py#L282)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/diff_view.py#L292)
 
 </details>
 
@@ -2617,7 +2617,7 @@ Raises:
     None: a missing path, a directory or an unreadable file gives False.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/diff_view.py#L239)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/diff_view.py#L249)
 
 </details>
 
@@ -2632,6 +2632,7 @@ my_diff(orig_text: 'str', changed_text: 'str', orig_path: 'str | os.PathLike[str
 ```text
 Show a diff between 'orig_text' and 'changed_text' in the console,
 highlighting character-level changes within changed lines.
+If only one of the texts ends in a newline, a last line says which one doesn't.
 
 Args:
     orig_text:      Original text to compare against.
