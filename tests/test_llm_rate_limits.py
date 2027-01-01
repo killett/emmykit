@@ -5,14 +5,9 @@ from __future__ import annotations
 import pytest
 
 from emmykit.llm.rate_limits import RateLimits, fill, read_limits
+from tests._llm_fakes import OPENAI_LIMITS
 
 # Made-up figures.
-OPENAI = {
-    "x-ratelimit-limit-requests": "600",
-    "x-ratelimit-remaining-requests": "599",
-    "x-ratelimit-reset-requests": "100ms",
-    "x-ratelimit-limit-tokens": "70000",
-}
 ANTHROPIC = {
     "anthropic-ratelimit-requests-limit": "70",
     "anthropic-ratelimit-tokens-limit": "44000",
@@ -37,12 +32,12 @@ def _requests(limit: str, remaining: str, reset: str) -> dict[str, str]:
 @pytest.mark.parametrize(
     ("host_id", "headers", "expected"),
     [
-        ("openai", OPENAI, RateLimits(rpm=600, tpm_sum=70_000)),
+        ("openai", OPENAI_LIMITS, RateLimits(rpm=600, tpm_sum=70_000)),
         ("anthropic", ANTHROPIC, RateLimits(rpm=70, tpm_in=35_000, tpm_out=9_000)),
         ("mistral", MISTRAL, RateLimits(rpm=90, tpm_sum=65_000)),
-        ("groq", OPENAI, None),
+        ("groq", OPENAI_LIMITS, None),
         ("openai", {}, None),
-        ("anthropic", OPENAI, None),
+        ("anthropic", OPENAI_LIMITS, None),
     ],
 )
 def test_each_provider_states_its_limits(
@@ -58,7 +53,7 @@ def test_each_provider_states_its_limits(
 )
 def test_a_smaller_project_limit_holds(project: str, expected: int) -> None:
     """Fails if the project limit is ignored, always preferred, or counted as 0 when unreadable."""
-    headers = {**OPENAI, "x-ratelimit-limit-project-tokens": project}
+    headers = {**OPENAI_LIMITS, "x-ratelimit-limit-project-tokens": project}
 
     assert read_limits("openai", headers) == RateLimits(rpm=600, tpm_sum=expected)
 
@@ -72,7 +67,7 @@ def test_a_project_limit_alone_holds() -> None:
 
 def test_a_request_limit_per_day_is_not_taken_for_one_per_minute() -> None:
     """Fails if the window is not worked out: 432 s for 1 of 200 requests is 86,400 s."""
-    headers = {**OPENAI, **_requests("200", "199", "7m12s")}
+    headers = {**OPENAI_LIMITS, **_requests("200", "199", "7m12s")}
 
     assert read_limits("openai", headers) == RateLimits(tpm_sum=70_000)
 
@@ -162,7 +157,7 @@ def test_a_window_that_cannot_be_worked_out_is_a_minute(
 )
 def test_a_value_that_is_no_limit_is_not_stated(value: str) -> None:
     """Fails if such a value raises or becomes a limit."""
-    headers = {**OPENAI, "x-ratelimit-limit-tokens": value}
+    headers = {**OPENAI_LIMITS, "x-ratelimit-limit-tokens": value}
 
     assert read_limits("openai", headers) == RateLimits(rpm=600)
 

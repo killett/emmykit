@@ -2596,6 +2596,24 @@ def test_tiktoken_encoding_of_each_openai_family(
     assert asked == [encoding]
 
 
+@pytest.mark.parametrize(
+    ("model", "overhead"),
+    [(MINI, 6), ("mirror/gpt-5-mini-turbo", 6), ("gpt-7", 6), (SMALL, 0)],
+)
+def test_a_chat_with_an_openai_model_has_the_same_overhead_on_any_host(
+    monkeypatch: pytest.MonkeyPatch, model: str, overhead: int
+) -> None:
+    """One message costs 4 tokens around it, and the reply 2, whoever hosts the model.
+
+    Fails if the text is counted as OpenAI's and the chat around it is not.
+    """
+    monkeypatch.setenv("MIRROR_API_KEY", KEY)
+    _fake_tiktoken(monkeypatch, lambda text: [0] * 42)
+    models = applied(ScriptedTransport(tokens=None), hosts=("openai", "mistral", "mirror"))
+    chat = [{"role": "user", "content": "Hello, world"}]
+    assert models._count_chat_tokens(chat, model) - models.tokenize("Hello, world", model) == overhead
+
+
 def test_counting_that_fails_shows_no_prompt(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:

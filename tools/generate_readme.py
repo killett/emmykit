@@ -30,7 +30,8 @@ SRC_DIR = ROOT / "src" / "emmykit"
 LAYOUT_PATH = ROOT / "tools" / "_layout.json"
 README_PATH = ROOT / "README.md"
 
-# Layer ordering (L0 -> L8) baked in so the README sections come out top-down.
+# Layer ordering (L0 -> L8) baked in so the README sections come out top-down. Two
+# stand beside related modules instead: numeric_helpers and python_env.
 LAYER_ORDER: list[tuple[int, str]] = [
     (0, "constants"),
     (0, "extensions"),

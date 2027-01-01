@@ -427,13 +427,13 @@ def from_jsonable(obj: Any) -> Any:
         try:
             from decimal import Decimal
             return Decimal(obj.get("value", "0"))
-        except Exception:
+        except Exception:  # Return a value that can't be read back as it is, like the cases below.
             return obj.get("value")
     if t == "bytes":
         try:
             import base64
             return            base64.b64decode(obj.get("value", "").encode("ascii"))
-        except Exception:
+        except Exception:  # as above
             return obj.get("value")
     if t == "bytearray":
         try:

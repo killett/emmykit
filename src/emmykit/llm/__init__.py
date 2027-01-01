@@ -329,7 +329,7 @@ from emmykit.llm.policy import (
     ClearedPolicy,
     NotClearedError,
     PolicyConflictError,
-    PolicyError,
+    PolicyError,  # not used here: for callers that catch every problem with a policy
     Verdict,
     _unknown_hosts_error,
     judge,
@@ -2588,7 +2588,7 @@ class LLMs:
             return counted
         tokens = self._count_text("\n".join(message["content"] for message in messages), model)
         # Tiny overhead heuristic for chat separators (mostly OpenAI-style ChatML)
-        if self._provider_of(model) == "OpenAI":
+        if self._is_from_openai(model):
             tokens += 4 * len(messages) + 2
         return tokens
 
@@ -2648,6 +2648,18 @@ class LLMs:
             if logging.getLogger().isEnabledFor(logging.DEBUG): logging.debug("The transport could not count tokens for %s: %s", model, type(e).__name__)
             return None
 
+    def _is_from_openai(self, model: str) -> bool:
+        """
+        Say whether a model is OpenAI's, on whatever host; never for a local one, whose tokenizer is not asked for.
+
+        Args:
+            model: The model's canonical name. One that is not in the catalogue is judged by its name.
+        """
+        row = self._row_of(model)
+        if row is None:
+            return model.casefold().startswith(("openai/", "gpt", "o1", "o3", "o4"))
+        return not row.is_local and "openai" in (row.host, row.lab)
+
     def _count_text(self, text: str, model: str) -> int:
         """
         Count the tokens in a text without a transport: by tiktoken for an OpenAI model, else roughly.
@@ -2659,13 +2671,7 @@ class LLMs:
         Returns:
             The number of tokens.
         """
-        m   = model.casefold()
-        row = self._row_of(model)
-        if row is None:
-            is_openai = m.startswith(("openai/", "gpt", "o1", "o3", "o4"))
-        else:
-            is_openai = not row.is_local and "openai" in (row.host, row.lab)
-        if not is_openai:
+        if not self._is_from_openai(model):
             return self._rough_token_count(text)
         try:
             import re
@@ -2673,7 +2679,7 @@ class LLMs:
 
             # GPT-3.5, the first GPT-4 models and the embeddings use cl100k_base. All later ones, and those
             # that are newer than tiktoken, get o200k_base, the newest encoding.
-            older    = re.search(r"gpt-3|gpt-4(?![.\do])|embedding", m)
+            older    = re.search(r"gpt-3|gpt-4(?![.\do])|embedding", model.casefold())
             enc_name = "cl100k_base" if older else "o200k_base"
             try:
                 enc = tiktoken.get_encoding(enc_name)

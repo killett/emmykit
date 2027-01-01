@@ -528,7 +528,8 @@ def main(
             scores = load_scores(
                 cache_dir,
                 max_age=max(SCORES_MAX_AGE, LLMConfig.catalogue_max_age),
-                refresh=mode,
+                # As in LLMs: after a refresh that failed, do not wait for two more downloads.
+                refresh=mode if catalogue.layer == "cache" else "never",
                 now=now,
                 code_metrics=rule.code_metrics,
                 fetch=fetch,

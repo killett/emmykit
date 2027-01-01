@@ -2818,7 +2818,7 @@ normalize_for_search(text: 'str') -> 'str'
 Convert text to ASCII and lowercase for case- and diacritic-insensitive comparison. Also treat some characters such as ._- the same as spaces. Remove quotes (', ", ' and their unicode variants).
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/text.py#L214)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/text.py#L211)
 
 </details>
 
@@ -3412,7 +3412,7 @@ Returns:
     False if the user chose to quit during any replacement prompts, True otherwise.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L564)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L563)
 
 </details>
 
@@ -3499,7 +3499,7 @@ Returns:
     None.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L622)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L621)
 
 </details>
 
@@ -3835,7 +3835,7 @@ ensure_even_dimensions(image_path: 'str | os.PathLike[str]') -> 'None'
 Ensure the image at 'image_path' has dimensions divisible by 2, by resizing if necessary.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/media.py#L21)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/media.py#L22)
 
 </details>
 
@@ -3844,14 +3844,29 @@ Ensure the image at 'image_path' has dimensions divisible by 2, by resizing if n
 <summary><code>extract_and_concatenate_segments</code> — Extracts segments from a video file and concatenates them into a new file.</summary>
 
 ```python
-extract_and_concatenate_segments(input_file: 'str | os.PathLike[str]', timestamps: 'list', output_name_or_path: 'str | os.PathLike[str]', subtitle_file: 'str | os.PathLike[str]') -> 'None'
+extract_and_concatenate_segments(input_file: 'str | os.PathLike[str]', timestamps: 'list', output_name_or_path: 'str | os.PathLike[str]', subtitle_file: 'str | os.PathLike[str] | None' = None) -> 'None'
 ```
 
 ```text
 Extracts segments from a video file and concatenates them into a new file.
+
+Args:
+    input_file:          The video.
+    timestamps:          The (start, end) of each segment, in seconds.
+    output_name_or_path: The new file. A string is taken relative to the folder of the video.
+    subtitle_file:       Subtitles for input_file, such as an .srt or .ass file. The new file gets those of the
+                         segments as a track that a player can turn on and off, which takes an .mkv, .mp4, .m4v
+                         or .mov file. Only .mkv keeps all the styling of an .ass file. None for no subtitles.
+
+Raises:
+    FileNotFoundError:             The subtitle file does not exist.
+    RuntimeError:                  ffmpeg was not found.
+    ValueError:                    The subtitle file is empty or can't be read, or the new file is of a type that
+                                   gets no subtitle track.
+    subprocess.CalledProcessError: ffmpeg failed.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/media.py#L480)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/media.py#L541)
 
 </details>
 
@@ -3879,7 +3894,7 @@ Raises:
     None
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/media.py#L41)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/media.py#L42)
 
 </details>
 
@@ -3911,7 +3926,7 @@ Raises:
     subprocess.TimeoutExpired: If `ffprobe` or `mediainfo` runs for longer than `timeout`.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/media.py#L320)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/media.py#L321)
 
 </details>
 
@@ -3927,7 +3942,7 @@ open_dir_in_VLC(the_dir: 'str | os.PathLike[str]', sort_choice: 'str' = 'sort_by
 Create a playlist of the files in the specified directory, then play that playlist in VLC. By default, don't search the directory recursively and sort the files by name. Optional arguments allow recursive loading or sorting by modification time. If no_start is True, don't start playback in VLC.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/media.py#L250)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/media.py#L251)
 
 </details>
 
@@ -3954,7 +3969,7 @@ Raises:
     FileNotFoundError: If the specified path does not exist.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/media.py#L297)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/media.py#L298)
 
 </details>
 
@@ -3970,7 +3985,7 @@ open_playlist_in_VLC(playlist: 'str | os.PathLike[str]', no_start: 'bool' = Fals
 Open a playlist in VLC. If no_start is True, don't start playback in VLC.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/media.py#L242)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/media.py#L243)
 
 </details>
 
@@ -4003,7 +4018,7 @@ Raises:
     RuntimeError: If the volume could not be set or verified.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/media.py#L115)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/media.py#L116)
 
 </details>
 

@@ -555,9 +555,8 @@ def multireplace(options: Options, verbose: bool = True) -> None:
         except KeyboardInterrupt:
             logging.warning("Interrupted by user.")
             raise
-        except Exception as e:
-            if verbose:
-                logging.error(f"Error processing {f}: {e}")
+        except Exception as e:  # One file that can't be processed should not keep the others from it.
+            logging.error(f"Error processing {f}: {e}")
 
     if verbose: logging.info("Done.")
 

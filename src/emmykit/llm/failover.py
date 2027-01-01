@@ -459,7 +459,7 @@ class _Run:
         self._counted = 0  # of those tried, how many use up a place
         self._struggling: set[str] = set()  # hosts
         self._unreached: set[str] = set()  # hosts, now or in an earlier run
-        self._sent = False  # whether a request that failed could be sent at all
+        self._had_a_way = False  # whether a request that failed could be sent at all
         self._failed_otherwise = False  # than by not reaching the host
         self._asked_for: str | None = None  # the first candidate
         # Model -> host: passed over because one of the two was cooling, failed in a
@@ -543,7 +543,7 @@ class _Run:
             The model that answered and its reply; ``None`` if it did not, or if there
             was no model to ask.
         """
-        if self._sent:
+        if self._had_a_way:
             return None
         end = self._clock() + left
         # In turn, or a model that fails each time would be back first, and asked, on
@@ -731,10 +731,10 @@ class _Run:
         self.attempts.append(made)
         if isinstance(result, TransportError):
             _log.warning("%s", _describe(made))
-            if _is_unsent(result) or not _is_unreached(result):
+            if _had_no_way(result) or not _is_unreached(result):
                 self._failed_otherwise = True
-            if not _is_unsent(result):
-                self._sent = True
+            if not _had_no_way(result):
+                self._had_a_way = True
         return result
 
     def _failed(self, host: str, error: TransportError, stated: float | None) -> None:
@@ -857,7 +857,7 @@ def _is_unreached(error: TransportError) -> bool:
     return isinstance(error, TransientError) and error.connection
 
 
-def _is_unsent(error: TransportError) -> bool:
+def _had_no_way(error: TransportError) -> bool:
     """Say whether there was no way to send a request, so that nobody was asked.
 
     Args:

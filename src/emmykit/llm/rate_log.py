@@ -332,7 +332,7 @@ class RateLog:
         try:
             # Read first: a file that is locked against reading ends here, after one wait.
             new = not conn.execute("PRAGMA table_info(requests)").fetchall()
-            # After a reply, do not risk a second wait on a file that is in use.
+            # Only for a new file and before a request. After a reply, a file keeps the mode it has.
             if new or wait >= _SEND_WAIT:
                 # It fails at once if programs make the file together; any mode works.
                 # Without waiting: the statements that follow wait if they must.

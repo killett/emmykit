@@ -398,7 +398,7 @@
   },
   "extract_and_concatenate_segments": {
     "kind": "function",
-    "signature": "(input_file: 'str | os.PathLike[str]', timestamps: 'list', output_name_or_path: 'str | os.PathLike[str]', subtitle_file: 'str | os.PathLike[str]') -> 'None'"
+    "signature": "(input_file: 'str | os.PathLike[str]', timestamps: 'list', output_name_or_path: 'str | os.PathLike[str]', subtitle_file: 'str | os.PathLike[str] | None' = None) -> 'None'"
   },
   "extract_timestamp": {
     "kind": "function",
