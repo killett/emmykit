@@ -2014,7 +2014,7 @@ _Layer 4._  `from emmykit.datetime_utils import …`
 <summary><code>adaptive_date_labels</code> — Format dates at the coarsest precision that produces unique labels.</summary>
 
 ```python
-adaptive_date_labels(dates: "'Sequence[AnyDateTimeType]'", *, min_precision: 'int' = 0, max_precision: 'int' = 4, format_levels: "'list[str] | None'" = None) -> 'list[str]'
+adaptive_date_labels(dates: "'Sequence[AnyDateTimeType] | np.ndarray'", *, min_precision: 'int' = 0, max_precision: 'int' = 4, format_levels: "'list[str] | None'" = None) -> 'list[str]'
 ```
 
 ```text
@@ -2024,8 +2024,8 @@ Given a sequence of dates, starts formatting at the coarsest level and
 refines until all labels are unique or max_precision is reached.
 
 Args:
-    dates: Sequence of date values (datetime.datetime, numpy.datetime64,
-        or matplotlib date numbers, plain or NumPy's).
+    dates: Sequence or NumPy array of date values (datetime.datetime,
+        numpy.datetime64, or matplotlib date numbers, plain or NumPy's).
     min_precision: Minimum precision level (default: Precision.YEAR).
         The formatter will never produce labels coarser than this.
     max_precision: Maximum precision level (default: Precision.SECOND).

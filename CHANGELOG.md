@@ -63,6 +63,8 @@ All notable changes to `emmykit` are documented here. Format follows
   `alternative_model` does, and the earlier config stays in force. It silently
   took the cheapest model. Register a strategy of your own before you apply a
   config that names it.
+- The type hint of `adaptive_date_labels` allows a NumPy array, which the function
+  always took. Type checkers rejected one.
 
 ## [0.12.0] - 2026-12-28
 

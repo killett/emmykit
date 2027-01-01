@@ -286,7 +286,7 @@
   },
   "adaptive_date_labels": {
     "kind": "function",
-    "signature": "(dates: \"'Sequence[AnyDateTimeType]'\", *, min_precision: 'int' = 0, max_precision: 'int' = 4, format_levels: \"'list[str] | None'\" = None) -> 'list[str]'"
+    "signature": "(dates: \"'Sequence[AnyDateTimeType] | np.ndarray'\", *, min_precision: 'int' = 0, max_precision: 'int' = 4, format_levels: \"'list[str] | None'\" = None) -> 'list[str]'"
   },
   "analyze_computer_name_results": {
     "kind": "function",

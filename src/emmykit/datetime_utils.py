@@ -682,7 +682,7 @@ def _normalize_to_datetime(date: AnyDateTimeType) -> "dt.datetime | None":
     raise TypeError(msg)
 
 def adaptive_date_labels(
-    dates: "Sequence[AnyDateTimeType]",
+    dates: "Sequence[AnyDateTimeType] | np.ndarray",
     *,
     min_precision: int = Precision.YEAR,
     max_precision: int = Precision.SECOND,
@@ -694,8 +694,8 @@ def adaptive_date_labels(
     refines until all labels are unique or max_precision is reached.
 
     Args:
-        dates: Sequence of date values (datetime.datetime, numpy.datetime64,
-            or matplotlib date numbers, plain or NumPy's).
+        dates: Sequence or NumPy array of date values (datetime.datetime,
+            numpy.datetime64, or matplotlib date numbers, plain or NumPy's).
         min_precision: Minimum precision level (default: Precision.YEAR).
             The formatter will never produce labels coarser than this.
         max_precision: Maximum precision level (default: Precision.SECOND).
