@@ -366,7 +366,7 @@ def _inline_comment_for_lineno(text: str, lineno: int) -> str | None:
     """
     try:
         toks = list(tokenize.generate_tokens(io.StringIO(text).readline))
-    except tokenize.TokenizeError:
+    except tokenize.TokenError:
         return None
     for tok in toks:
         if tok.type == tokenize.COMMENT and tok.start[0] == lineno:

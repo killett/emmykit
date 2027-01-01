@@ -2509,6 +2509,20 @@ def test_without_litellm_the_error_lists_every_attempt(
     assert "library missing (LiteLLM is needed" in str(caught.value)
 
 
+# ---- strategies ----
+
+
+def test_an_unknown_strategy_is_refused_and_changes_nothing() -> None:
+    """Fails if a misspelt name silently picks the cheapest model, or ends the config in force."""
+    models = applied(ScriptedTransport())
+    before, config = models.model, models.get_config()
+    with pytest.raises(ValueError, match="^Unknown strategy: code_skil_then_price$"):
+        models.apply_config(replace(config, selection_strategy="code_skil_then_price"))
+    assert (models.model, models.get_config()) == (before, config)
+    models.refresh_selection()  # from the last config that was accepted
+    assert models.model == before
+
+
 # ---- counting ----
 
 
@@ -2546,6 +2560,40 @@ def test_tiktoken_counts_for_openai_only(
     _fake_tiktoken(monkeypatch, lambda text: [0] * 42)
     models = applied(ScriptedTransport(tokens=None), hosts=("openai", "mistral"))
     assert models.tokenize("Hello, world", model) == count
+
+
+@pytest.mark.parametrize(
+    ("model", "encoding"),
+    [
+        ("gpt-3.5-turbo", "cl100k_base"),
+        ("gpt-4", "cl100k_base"),
+        ("gpt-4-turbo", "cl100k_base"),
+        ("gpt-4o-mini", "o200k_base"),
+        ("gpt-4.1", "o200k_base"),
+        ("gpt-4.5-preview", "o200k_base"),
+        ("o3-mini", "o200k_base"),
+        (MINI, "o200k_base"),
+        (SOL, "o200k_base"),
+        ("gpt-7", "o200k_base"),
+    ],
+)
+def test_tiktoken_encoding_of_each_openai_family(
+    monkeypatch: pytest.MonkeyPatch, model: str, encoding: str
+) -> None:
+    """Fails if a new family is counted with the encoding of GPT-4, as it is not in a list.
+
+    The families up to GPT-5 are those of tiktoken's own table. It has none after them,
+    so the newest encoding is the best guess.
+    """
+    asked: list[str] = []
+
+    def get_encoding(name: str) -> Any:
+        asked.append(name)
+        return types.SimpleNamespace(encode=lambda text: [0])
+
+    monkeypatch.setitem(sys.modules, "tiktoken", types.SimpleNamespace(get_encoding=get_encoding))  # type: ignore[arg-type]
+    applied(ScriptedTransport(tokens=None)).tokenize("Hello", model)
+    assert asked == [encoding]
 
 
 def test_counting_that_fails_shows_no_prompt(

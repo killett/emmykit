@@ -69,3 +69,32 @@ def test_the_context_after_such_a_line_keeps_its_number(caplog: pytest.LogCaptur
 def test_equal_texts_show_nothing(diff_choice: int, caplog: pytest.LogCaptureFixture) -> None:
     """Fails if skipping the file headers breaks on a diff that has none, or an unchanged line is shown."""
     assert _shown(caplog, "one\n-- two\n", "one\n-- two\n", diff_choice) == []
+
+
+_NO_NEWLINE = "\\ No newline at end of file"
+
+
+@pytest.mark.parametrize("diff_choice", [0, 1, 2])
+@pytest.mark.parametrize(
+    ("orig", "changed", "expected"),
+    [
+        ("one\ntwo", "one\ntwo\n", [f"< 2: {_NO_NEWLINE}"]),
+        ("one\ntwo\n", "one\ntwo", [f"> 2: {_NO_NEWLINE}"]),
+        ("one\ntwo", "one\n2\n", ["< 2: two", "> 2: 2", f"< 2: {_NO_NEWLINE}"]),
+        ("", "one", ["> 1: one", f"> 1: {_NO_NEWLINE}"]),
+    ],
+)
+def test_a_changed_end_of_the_file_is_shown(
+    orig: str, changed: str, expected: list[str], diff_choice: int, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Fails if "Apply these changes?" can follow an empty diff. The words are those of `diff`."""
+    shown = _shown(caplog, orig, changed, diff_choice)
+    assert [line for line in shown if line != "  1: one"] == expected
+
+
+@pytest.mark.parametrize(("orig", "changed"), [("one", "two"), ("", "one\n"), ("one\n", "")])
+def test_an_end_of_the_file_that_stays_is_not_mentioned(
+    orig: str, changed: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Fails if every text without a final newline is remarked on, or an empty one is."""
+    assert not any(_NO_NEWLINE in line for line in _shown(caplog, orig, changed, 1))

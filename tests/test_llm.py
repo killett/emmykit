@@ -1416,6 +1416,15 @@ def test_the_paid_probe_is_billed_once_per_host() -> None:
     assert fake.models == ["openai/gpt-5-mini"]
 
 
+def test_a_probe_window_of_zero_does_not_bill_each_model() -> None:
+    """Fails if 0 is taken at its word, as for local servers: each of the host's models is then billed."""
+    fake = ScriptedTransport()
+    models = _llms(fake)
+    models.apply_config(LLMConfig(**PAID, availability_probe_ttl_sec=0.0))
+    assert len(models.list_candidates()) == 3
+    assert fake.models == ["openai/gpt-5-mini"]
+
+
 def test_the_paid_probe_costs_models_for_the_assumed_tokens() -> None:
     """Fails if the cheapest model is judged by its input price alone."""
     fake = ScriptedTransport()

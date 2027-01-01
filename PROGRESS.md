@@ -70,15 +70,12 @@ the same day (pull request #6) and released as 0.12.0. Nothing is open.
 What it kept and what it left open is in `docs/hygiene-notes.md`, under "Pass
 of 2026-12-29". Its safe fixes were made on 2026-12-29 and 30 on the branch
 `refactor/hygiene-2026-12-29` (behavior-preserving) and merged on 2026-12-30
-(pull request #7). Still open in the notes: the questions for the owner and
-the possible bugs. Fixed since and not released yet: lines that `my_diff` left
-out (pull request #8), debug messages of the rate log that set up logging (#9),
-two faults of `scripts/llm_live_check.py` (#10), settings of the shell that
-reached the LLM tests (#11), the `AttributeError` of `parse_datetime` for a
-date object with "JD" (#12) and the NumPy numbers that `parse_datetime` (#13) and
-`adaptive_date_labels` (#14) refused, all merged; and the `OverflowError` of
-`parse_datetime` for a date out of range (branch
-`fix/parse-datetime-out-of-range`).
+(pull request #7). The possible bugs are all fixed since: in pull requests #8 to
+#15, merged, and #16 (`fix/remaining-possible-bugs`). What the owner decided on
+2027-01-01 is done on the branch `refactor/agreed-recommendations`, on top of
+#16. Nothing of this is released yet; CHANGELOG.md lists what changed. Next
+action: the questions that are left in the notes, under "Needs the owner's
+decision".
 
 ## Deferred items
 

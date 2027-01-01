@@ -9,6 +9,7 @@ import re
 import sys
 
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any, TextIO
 
 from emmykit.constants import DEFAULT_ENCODING
@@ -307,6 +308,15 @@ def normalize_to_dict(value: Any, var_name: str, script_path: str | os.PathLike[
         logging.warning("Variable %r in %s is of type %s, expected dict or JSON string.", var_name, script_path_str, type(value).__name__)
     return {}
 
+def _read_or_empty(file_path: Path) -> str:
+    """Return a file's text. If it can't be read, log an error and return an empty string."""
+    contents = my_fopen(file_path, suppress_errors=True)  # never raises for a file that it can't open or decode
+    if contents:
+        return contents
+    if safe_size(file_path) != 0:  # my_fopen gives None for an empty file too
+        logging.error("Could not read file: %s", os.fspath(file_path))
+    return ""
+
 def if_filepath_then_read(input_string_or_filepath: str | os.PathLike[str],
                           force_string: bool = False) -> str:
     """
@@ -316,9 +326,8 @@ def if_filepath_then_read(input_string_or_filepath: str | os.PathLike[str],
     - If a real PathLike is passed and 'force_string' is False:
         * If the path does not exist → raise FileNotFoundError.
         * If the path exists but is not a regular file → raise IsADirectoryError.
-        * If it is a file → return its contents. On permission or decoding errors,
-          log and return "".
-        * A race after the existence check may still raise FileNotFoundError (re-raised).
+        * If it is a file → return its contents. If it can't be read or decoded, or
+          vanishes after the existence check, log an error and return "".
     - If a string is passed:
         * If it contains a newline or is longer than 4096 chars → treat as literal and return as-is.
         * Else, if it names an existing file and 'force_string' is False → read and return
@@ -362,23 +371,7 @@ def if_filepath_then_read(input_string_or_filepath: str | os.PathLike[str],
         if not safe_is_file(file_path):
             raise IsADirectoryError(os.fspath(file_path))
 
-        # Read the file
-        try:
-            contents = my_fopen(file_path, suppress_errors=True)
-            if not contents:
-                logging.error("Could not read file: %s", os.fspath(file_path))
-                return ""
-            return contents
-        except FileNotFoundError:
-            # Unlikely now (we checked), but keep for races
-            logging.exception("File not found: %s", os.fspath(file_path))
-            raise
-        except PermissionError:
-            logging.exception("Permission denied: %s", os.fspath(file_path))
-            return ""
-        except UnicodeDecodeError:
-            logging.exception("Could not decode %r.", os.fspath(file_path))
-            return ""
+        return _read_or_empty(file_path)
 
     # From here: input is a str (or we already returned/raised above)
 
@@ -390,21 +383,7 @@ def if_filepath_then_read(input_string_or_filepath: str | os.PathLike[str],
 
     # If it's a string that points to an existing file (and not forced-string), read it
     if not force_string and safe_is_file(file_path := ensure_path(input_string_or_filepath)):
-        try:
-            contents = my_fopen(file_path, suppress_errors=True)
-            if not contents:
-                logging.error("Could not read file: %s", os.fspath(file_path))
-                return ""
-            return contents
-        except FileNotFoundError:
-            logging.exception("File not found: %s", os.fspath(file_path))
-            return ""
-        except PermissionError:
-            logging.exception("Permission denied: %s", os.fspath(file_path))
-            return ""
-        except UnicodeDecodeError:
-            logging.exception("Could not decode %r.", os.fspath(file_path))
-            return ""
+        return _read_or_empty(file_path)
 
     # Otherwise treat it as a literal string
     if not isinstance(input_string_or_filepath, str):

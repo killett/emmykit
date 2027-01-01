@@ -9,7 +9,12 @@ from pathlib import Path
 
 import pytest
 
-from emmykit.introspection import compile_code, load_ast_var, show_function_source
+from emmykit.introspection import (
+    compile_code,
+    if_filepath_then_read,
+    load_ast_var,
+    show_function_source,
+)
 from tests._helpers import logged_errors
 
 
@@ -172,3 +177,30 @@ def test_pathlike_with_force_source_is_a_type_error(tmp_path: Path) -> None:
     """force_source=True with a Path is contradictory and refused."""
     with pytest.raises(TypeError, match="force_source"):
         compile_code(tmp_path / "x.py", force_source=True)
+
+
+@pytest.mark.parametrize("kind", [Path, str])
+def test_an_empty_file_is_read_without_an_error(
+    kind: type[Path] | type[str], tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Fails if a file that holds nothing is reported as one that could not be read."""
+    path = tmp_path / "empty.txt"
+    path.write_text("")
+    assert if_filepath_then_read(kind(path)) == ""
+    assert logged_errors(caplog) == []
+
+
+@pytest.mark.skipif(hasattr(os, "geteuid") and os.geteuid() == 0, reason="root can read any file")
+@pytest.mark.parametrize("kind", [Path, str])
+def test_a_file_that_cannot_be_read_still_logs_an_error(
+    kind: type[Path] | type[str], tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Fails if leaving out the error for an empty file also hides a real one."""
+    path = tmp_path / "locked.txt"
+    path.write_text("text")
+    path.chmod(0)
+    try:
+        assert if_filepath_then_read(kind(path)) == ""
+    finally:
+        path.chmod(0o600)
+    assert f"Could not read file: {path}" in logged_errors(caplog)

@@ -512,18 +512,18 @@ def test_labels_of_an_array_of_any_numpy_number(kind: str) -> None:
 
     Day 18993 after 1970 is 1 January 2022: 52 years, 13 of them leap years.
     """
-    days: Any = np.array([19000, 19001], dtype=kind)
+    days = np.array([19000, 19001], dtype=kind)
     assert adaptive_date_labels(days) == ["2022-01-08", "2022-01-09"]
 
 
 def test_labels_of_float32_keep_the_time_and_leave_a_missing_value_empty() -> None:
     """Fails if the fraction of a day is cut off, or a NaN of a float32 array raises."""
-    days: Any = np.array([19000.0, np.nan, 19000.5], dtype="float32")
+    days = np.array([19000.0, np.nan, 19000.5], dtype="float32")
     assert adaptive_date_labels(days) == ["2022-01-08 00:00", "", "2022-01-08 12:00"]
 
 
 def test_labels_refuse_lengths_of_time() -> None:
     """Fails if 5 days are labeled 1970-01-06: NumPy derives timedelta64 from its integers."""
-    lengths: Any = np.array([5, 6], dtype="timedelta64[D]")
+    lengths = np.array([5, 6], dtype="timedelta64[D]")
     with pytest.raises(TypeError, match="^Unsupported date type: <class 'numpy.timedelta64'>$"):
         adaptive_date_labels(lengths)

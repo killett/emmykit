@@ -172,3 +172,12 @@ def test_download_replaces_a_stale_file_with_the_served_body(
     assert requests == ["HEAD", "GET"]
     assert dest.read_bytes() == b"fresh"
     assert sorted(p.name for p in tmp_path.iterdir()) == ["data.bin"]
+
+
+@pytest.mark.parametrize(
+    ("max_length", "expected"),
+    [(11, "abc_def_ghi"), (10, "abc_def"), (8, "abc_def"), (7, "abc_def"), (6, "abc"), (4, "abc"), (3, "abc"), (2, "ab")],
+)
+def test_filename_format_cuts_after_the_last_whole_word_that_fits(max_length: int, expected: str) -> None:
+    """Fails if a word that just fits is dropped, or a separator is left at the end."""
+    assert files.filename_format("abc def ghi", max_length=max_length) == expected

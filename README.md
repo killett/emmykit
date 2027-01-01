@@ -1025,7 +1025,7 @@ Raises:
     ValueError:         If allow_symlink is False and the path is a symlink.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L63)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L65)
 
 </details>
 
@@ -1087,7 +1087,7 @@ Returns:
     The ctime of the file in seconds or nanoseconds, or None if an error occurred.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L298)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L304)
 
 </details>
 
@@ -1112,7 +1112,7 @@ Returns:
     returns True to avoid misclassifying the path as missing. A symlink loop counts as missing.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L123)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L125)
 
 </details>
 
@@ -1140,7 +1140,7 @@ Raises:
     some OSError variations. But not all.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L196)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L202)
 
 </details>
 
@@ -1168,7 +1168,7 @@ Raises:
     some OSError variations. But not all.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L164)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L170)
 
 </details>
 
@@ -1193,7 +1193,7 @@ Returns:
     The mtime of the file in seconds or nanoseconds, or None if an error occurred.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L278)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L284)
 
 </details>
 
@@ -1217,7 +1217,7 @@ Returns:
     The size of the file in bytes or None if an error occurred.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L262)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L268)
 
 </details>
 
@@ -1245,7 +1245,7 @@ Raises:
     some OSError variations. But not all.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L228)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L234)
 
 </details>
 
@@ -1481,7 +1481,7 @@ Raises:
                        is a PathLike while 'force_source' is True.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/introspection.py#L423)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/introspection.py#L402)
 
 </details>
 
@@ -1500,9 +1500,8 @@ Behavior:
 - If a real PathLike is passed and 'force_string' is False:
     * If the path does not exist → raise FileNotFoundError.
     * If the path exists but is not a regular file → raise IsADirectoryError.
-    * If it is a file → return its contents. On permission or decoding errors,
-      log and return "".
-    * A race after the existence check may still raise FileNotFoundError (re-raised).
+    * If it is a file → return its contents. If it can't be read or decoded, or
+      vanishes after the existence check, log an error and return "".
 - If a string is passed:
     * If it contains a newline or is longer than 4096 chars → treat as literal and return as-is.
     * Else, if it names an existing file and 'force_string' is False → read and return
@@ -1530,7 +1529,7 @@ Notes:
     result in an empty string.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/introspection.py#L310)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/introspection.py#L320)
 
 </details>
 
@@ -1559,7 +1558,7 @@ Raises:
     ValueError:        If the value of the variable cannot be evaluated as a literal expression.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/introspection.py#L21)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/introspection.py#L22)
 
 </details>
 
@@ -1575,7 +1574,7 @@ normalize_to_dict(value: 'Any', var_name: 'str', script_path: 'str | os.PathLike
 Ensure that 'value' is a dict. If it's a JSON-style string, try to parse it. Otherwise, log a warning and return an empty dict.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/introspection.py#L289)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/introspection.py#L290)
 
 </details>
 
@@ -1623,7 +1622,7 @@ Raises:
     TypeError: If the resolved object isn't suitable for source extraction.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/introspection.py#L135)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/introspection.py#L136)
 
 </details>
 
@@ -2015,7 +2014,7 @@ _Layer 4._  `from emmykit.datetime_utils import …`
 <summary><code>adaptive_date_labels</code> — Format dates at the coarsest precision that produces unique labels.</summary>
 
 ```python
-adaptive_date_labels(dates: "'Sequence[AnyDateTimeType]'", *, min_precision: 'int' = 0, max_precision: 'int' = 4, format_levels: "'list[str] | None'" = None) -> 'list[str]'
+adaptive_date_labels(dates: "'Sequence[AnyDateTimeType] | np.ndarray'", *, min_precision: 'int' = 0, max_precision: 'int' = 4, format_levels: "'list[str] | None'" = None) -> 'list[str]'
 ```
 
 ```text
@@ -2025,8 +2024,8 @@ Given a sequence of dates, starts formatting at the coarsest level and
 refines until all labels are unique or max_precision is reached.
 
 Args:
-    dates: Sequence of date values (datetime.datetime, numpy.datetime64,
-        or matplotlib date numbers, plain or NumPy's).
+    dates: Sequence or NumPy array of date values (datetime.datetime,
+        numpy.datetime64, or matplotlib date numbers, plain or NumPy's).
     min_precision: Minimum precision level (default: Precision.YEAR).
         The formatter will never produce labels coarser than this.
     max_precision: Maximum precision level (default: Precision.SECOND).
@@ -2039,7 +2038,7 @@ Returns:
     for NaT/NaN values.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/datetime_utils.py#L676)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/datetime_utils.py#L686)
 
 </details>
 
@@ -2089,7 +2088,7 @@ Example:
 
 **Public methods:** `format_ticks`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/datetime_utils.py#L787)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/datetime_utils.py#L797)
 
 </details>
 
@@ -2101,7 +2100,7 @@ Example:
 AnyDateTimeType: TypeAlias = 'str | float | int | np.integer | np.floating | np.datetime64 | pd.Timestamp | dt.datetime'
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/datetime_utils.py#L316)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/datetime_utils.py#L318)
 
 </details>
 
@@ -2214,6 +2213,8 @@ If "format_str" is provided, it will be used to parse the date string. These for
  - "YYYY-MM-DD" or similar ISO8601 formats such as "YYYY-MM-DDTHH:MM:SS", "MM/DD/YYYY", etc.
  - A custom string following this pattern: "units (optional: since/after epoch)", where "units" can be anything that the function seconds_in_unit() accepts (e.g. "days", "weeks", "months", etc.). The optional epoch time can be a string, float, int, numpy.datetime64, pandas.Timestamp, or datetime.datetime object. Example: "days since 1990", "milliseconds after J2000", "sidereal days since 2000-01-01", etc. If the epoch is not specified, it defaults to the Unix epoch (1970-01-01T00:00:00Z)
 
+The format is ignored if given_date is a date already (a datetime.datetime, datetime.date, pandas.Timestamp or numpy.datetime64), except that "JD" and "MJD" then raise a ValueError.
+
 If a boolean "should_convert" is provided, it will override the default behavior of whether to convert the datetime to the specified timezone by shifting the clock or just attaching the timezone without shifting. If None, a date that carries its own timezone or offset (an aware datetime, "...Z", "...+02:00", "... EST") is converted, and one without is given the target timezone; a naive date that must be converted is read as UTC.
 
 If a given_date starts with "JD" or "MJD", it will be treated as a Julian Date or Modified Julian Date, respectively.
@@ -2256,11 +2257,11 @@ Returns:
     So dates outside this range will raise a ValueError.
 
 Raises:
-    ValueError:  If the given_date cannot be parsed into a datetime object, or if the timezone is invalid.
+    ValueError:  If the given_date cannot be parsed into a datetime object or is missing (NaT or NaN), or if the timezone is invalid.
     TypeError:   If the given_date is not a string, float, int, NumPy number, numpy.datetime64, pandas.Timestamp, or datetime.datetime object.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/datetime_utils.py#L355)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/datetime_utils.py#L357)
 
 </details>
 
@@ -2313,7 +2314,7 @@ Integer constants representing date-formatting precision levels.
 Levels are ordered from coarsest (YEAR=0) to finest (SECOND=4).
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/datetime_utils.py#L623)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/datetime_utils.py#L633)
 
 </details>
 
@@ -2557,7 +2558,7 @@ Raises:
     ValueError: If the specified path is not a regular file. The function which raises these exceptions is ensure_file().
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/diff_view.py#L282)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/diff_view.py#L292)
 
 </details>
 
@@ -2617,7 +2618,7 @@ Raises:
     None: a missing path, a directory or an unreadable file gives False.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/diff_view.py#L239)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/diff_view.py#L249)
 
 </details>
 
@@ -2632,6 +2633,7 @@ my_diff(orig_text: 'str', changed_text: 'str', orig_path: 'str | os.PathLike[str
 ```text
 Show a diff between 'orig_text' and 'changed_text' in the console,
 highlighting character-level changes within changed lines.
+If only one of the texts ends in a newline, a last line says which one doesn't.
 
 Args:
     orig_text:      Original text to compare against.
@@ -3125,7 +3127,7 @@ calculate_checksum(file_path: 'str | os.PathLike[str]') -> 'str'
 Calculate the SHA256 checksum of a file.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/files.py#L323)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/files.py#L324)
 
 </details>
 
@@ -3291,7 +3293,7 @@ Raises:
     ValueError: If the file is empty.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L468)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L358)
 
 </details>
 
@@ -3328,7 +3330,7 @@ Raises:
     PermissionError: If the file is not accessible due to permission issues.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L535)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L425)
 
 </details>
 
@@ -3357,7 +3359,7 @@ Raises:
     FileNotFoundError: If the specified file does not exist.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L250)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L140)
 
 </details>
 
@@ -3375,7 +3377,7 @@ which Flake8 error‐codes autopep8 knows how to fix.
 Returns a set like {"E101","E111", ...}.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L440)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L330)
 
 </details>
 
@@ -3410,7 +3412,7 @@ Returns:
     False if the user chose to quit during any replacement prompts, True otherwise.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L674)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L564)
 
 </details>
 
@@ -3444,7 +3446,7 @@ Raises:
     KeyboardInterrupt:  If the user presses Ctrl-C at a prompt (logged, then re-raised).
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L615)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L505)
 
 </details>
 
@@ -3474,7 +3476,7 @@ Raises:
     FileNotFoundError: If the specified file does not exist.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L331)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L221)
 
 </details>
 
@@ -3497,7 +3499,7 @@ Returns:
     None.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L732)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L622)
 
 </details>
 
@@ -3702,7 +3704,7 @@ Raises:
     None.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/system.py#L175)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/system.py#L187)
 
 </details>
 
@@ -3732,6 +3734,15 @@ is_process_running(process_name: 'str') -> 'bool'
 
 ```text
 Check if a process with the given name is running.
+
+Args:
+    process_name: The pattern passed to `pgrep -f`.
+
+Returns:
+    True if at least one process matches, False if none does.
+
+Raises:
+    ValueError: If pgrep itself fails, for example because the name is no valid pattern.
 ```
 
 [source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/system.py#L124)
@@ -3767,7 +3778,7 @@ Open the file manager with the specified directories.
 Note: Most file managers don't support multiple tabs via command line, so open separate windows.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/system.py#L147)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/system.py#L159)
 
 </details>
 
@@ -3801,7 +3812,7 @@ start_only_one_instance(process_name: 'str') -> 'None'
 Start a process, but only if it's not already running.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/system.py#L134)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/system.py#L146)
 
 </details>
 
@@ -4414,7 +4425,7 @@ Attributes:
 
 **Fields:** `text`, `model`, `host`, `finish_reason`, `tokens_in`, `tokens_out`, `cost`, `seconds`, `attempts`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L502)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L504)
 
 </details>
 
@@ -4455,7 +4466,7 @@ Choose an LLM by cost, skill and availability, and send it prompts.
 
 **Public methods:** `alternative_model`, `apply_config`, `complete`, `describe_selection`, `get_config`, `list_candidates`, `refresh_selection`, `register_strategy`, `send_prompt`, `tokenize`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L656)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L658)
 
 </details>
 
@@ -4472,7 +4483,7 @@ Information about a candidate Large Language Model (LLM).
 
 **Public methods:** `estimate_cost`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L453)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L455)
 
 </details>
 
@@ -4490,7 +4501,7 @@ Context passed to strategy functions; extras["config"] is the LLMConfig being se
 
 **Fields:** `tokens_in`, `tokens_out`, `min_context_tokens`, `require_local`, `require_cleared`, `extras`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L490)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L492)
 
 </details>
 
@@ -4520,7 +4531,7 @@ Enumeration of selection strategies for model selection.
 StrategyFn: TypeAlias = collections.abc.Callable[[collections.abc.Sequence[emmykit.llm.ModelInfo], emmykit.llm.SelectionContext], emmykit.llm.ModelInfo]
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L499)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/llm/__init__.py#L501)
 
 </details>
 

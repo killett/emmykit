@@ -386,7 +386,9 @@ class LLMConfig:
     request_timeout: float | None = None  # seconds to wait for one answer; None = by its length, see _time_limit()
 
     availability_probe:                    bool = True
-    availability_probe_ttl_sec:           float = 60.0   # cache window
+    # How long an answer is kept. 0 asks local servers every time, but counts as 60 for the billed probe below,
+    # which is looked up once per model and would be sent again for each.
+    availability_probe_ttl_sec:           float = 60.0
     availability_probe_timeout:           float =  1.0   # seconds; keep short
     availability_probe_allow_costly:       bool = False  # if True, send each remote host a billed 1-token request
 
@@ -752,10 +754,12 @@ class LLMs:
             PolicyConflictError: only_cleared_models is set and the cleared policy contradicts itself.
             RuntimeError:        No candidate is left.
             TypeError:           rate_limits is not a mapping of names to RateLimits. The earlier config stays in force.
-            ValueError:          Two local endpoints have the same name, or a bare
-                model id in the config is offered by several active hosts.
+            ValueError:          selection_strategy is unknown, and the earlier config stays in force; or two
+                local endpoints have the same name, or a bare model id in the config is offered by several
+                active hosts.
         """
         _check_rate_limits(config)
+        strategy_name = self._strategy_name(config.selection_strategy)
         # Keep the user-provided config so we can re-apply it later on failure
         self._base_config = replace(config)
         try:
@@ -781,11 +785,6 @@ class LLMs:
         eff, ctx, reasons_map = self._selection_pool(cfg)
 
         # Choose strategy
-        if isinstance(cfg.selection_strategy, SelectionStrategy):
-            strategy_name = cfg.selection_strategy.value
-        else:
-            strategy_name = str(cfg.selection_strategy)
-
         wants_multi = any([
             cfg.prefer_code,
             cfg.prefer_low_TTFT, cfg.prefer_local,
@@ -800,11 +799,9 @@ class LLMs:
         if wants_multi and strategy_name == SelectionStrategy.CHEAPEST.value:
             strategy_name = "multi_objective"
 
-        strategy_fn         = self._strategies.get(strategy_name) or \
-                              self._strategies[SelectionStrategy.CHEAPEST.value]
         self._last_strategy = strategy_name
 
-        winner              = strategy_fn(eff, ctx)
+        winner              = self._strategies[strategy_name](eff, ctx)
         self._selected      = winner
         self._candidates_after_filter = eff
         for mi in self._candidates_after_filter:
@@ -829,6 +826,21 @@ class LLMs:
     def register_strategy(self, name: str, fn: StrategyFn) -> None:
         """Register a custom strategy for model selection."""
         self._strategies[name] = fn
+
+    def _strategy_name(self, strategy: SelectionStrategy | str) -> str:
+        """
+        Return the name that a strategy is registered under.
+
+        Args:
+            strategy: The strategy, or its name.
+
+        Raises:
+            ValueError: If none is registered under the name.
+        """
+        name = strategy.value if isinstance(strategy, SelectionStrategy) else str(strategy)
+        if name not in self._strategies:
+            raise ValueError(f"Unknown strategy: {name}")
+        return name
 
     def _register_builtin_strategies(self) -> None:
         """Define built-in strategies for model selection."""
@@ -1121,12 +1133,7 @@ class LLMs:
             # The temporary config may have loaded other models, such as uncleared ones, or another catalogue.
             for attribute, value in before.items():
                 setattr(self, attribute, value)
-        # Pick strategy
-        name = strategy.value if isinstance(strategy, SelectionStrategy) else str(strategy)
-        fn = self._strategies.get(name)
-        if fn is None:
-            raise ValueError(f"Unknown strategy: {name}")
-        winner = fn(eff, ctx)
+        winner = self._strategies[self._strategy_name(strategy)](eff, ctx)
         return (winner, reasons_map) if return_reasons else winner
 
     def describe_selection(self) -> dict[str, Any]:
@@ -2280,7 +2287,8 @@ class LLMs:
 
         It obeys strict mode if either config is strict. Then it can go to another
         address than outside strict mode, so an answer counts for one of the two
-        only. Answers are cached for availability_probe_ttl_sec.
+        only. Answers are cached for availability_probe_ttl_sec, or for 60 seconds if
+        that is 0: this is called for each model, and would bill each of them.
 
         Args:
             host:      The host's id.
@@ -2660,11 +2668,13 @@ class LLMs:
         if not is_openai:
             return self._rough_token_count(text)
         try:
+            import re
             import tiktoken  # type: ignore
 
-            # Use o200k_base for OpenAI's o*/4o/4.1/5 families (long-context tokenization)
-            newer    = any(x in m for x in ("gpt-4.1", "gpt-4o", "gpt-5", "o1", "o3", "o4", "4.1", "4o"))
-            enc_name = "o200k_base" if newer else "cl100k_base"
+            # GPT-3.5, the first GPT-4 models and the embeddings use cl100k_base. All later ones, and those
+            # that are newer than tiktoken, get o200k_base, the newest encoding.
+            older    = re.search(r"gpt-3|gpt-4(?![.\do])|embedding", m)
+            enc_name = "cl100k_base" if older else "o200k_base"
             try:
                 enc = tiktoken.get_encoding(enc_name)
             except Exception as e:

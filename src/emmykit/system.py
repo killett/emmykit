@@ -122,14 +122,26 @@ def kill_process(pname: str) -> None:
             print(f"{pname} is still running. Retrying...")
 
 def is_process_running(process_name: str) -> bool:
-    """Check if a process with the given name is running."""
+    """
+    Check if a process with the given name is running.
+
+    Args:
+        process_name: The pattern passed to `pgrep -f`.
+
+    Returns:
+        True if at least one process matches, False if none does.
+
+    Raises:
+        ValueError: If pgrep itself fails, for example because the name is no valid pattern.
+    """
     import subprocess
     fallback_logging_config()
     the_command = ["pgrep", "-f", process_name]
     results = subprocess.run(the_command, capture_output=True, text=True)
-    if results.returncode != 0:
-        return False
-    return True
+    if results.returncode not in (0, 1):  # 1 is pgrep's "no process matched"
+        raise ValueError(f"Failed to look for a process with name {process_name}: "
+                         f"pgrep exited with {results.returncode}: {results.stderr.strip()}")
+    return results.returncode == 0
 
 def start_only_one_instance(process_name: str) -> None:
     """Start a process, but only if it's not already running."""
@@ -190,6 +202,7 @@ def detect_country(force_wtfismyip: bool = False) -> str | None:
         None.
     """
     import requests
+    fallback_logging_config()
     thecountryname = None
     if not force_wtfismyip:
         if logging.getLogger().isEnabledFor(logging.DEBUG): logging.debug("force_wtfismyip=%s.", force_wtfismyip)
@@ -200,13 +213,6 @@ def detect_country(force_wtfismyip: bool = False) -> str | None:
                 raise ValueError("IPINFO_API_TOKEN environment variable is not set. If you don't have one, you can sign up for a free account here: https://ipinfo.io/signup")
 
             logging.info("Attempting to detect country using IPinfo...")
-            # Uncomment the following lines if you want to use the ipinfo library instead of curl
-            # import ipinfo
-            # handler = ipinfo.getHandler(ipinfo_access_token,
-            #                             request_options={"timeout": ipinfo_timeout_seconds})
-            # details = handler.getDetails()
-            # if logging.getLogger().isEnabledFor(logging.DEBUG): logging.debug("IPinfo DETAILS:\n%s", details)
-            # thecountryname = details.country
             # "me" is the caller's own address. The token goes in a header, so it
             # appears in no URL, log line or process list.
             resp = requests.get("https://api.ipinfo.io/lite/me",

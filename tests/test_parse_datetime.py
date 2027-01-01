@@ -347,3 +347,73 @@ def test_an_epoch_that_datetime_cannot_hold_is_named_as_the_epoch() -> None:
 def test_the_first_and_last_second_of_datetime_are_read(seconds: int, expected: str) -> None:
     """Fails if a range check refuses a date that `datetime` can hold."""
     assert parse_datetime(seconds, format_str="seconds").isoformat() == expected
+
+
+@pytest.mark.parametrize("format_str", [None, "JD"])
+@pytest.mark.parametrize("kind", ["datetime64", "datetime64[ns]", "pandas"])
+def test_a_missing_date_is_a_value_error(kind: str, format_str: str | None) -> None:
+    """Fails if NaT is read as a date: its bits stand for 21 September 1677."""
+    given: object
+    if kind == "pandas":
+        given = pytest.importorskip("pandas").NaT
+    else:
+        given = pytest.importorskip("numpy").array(["NaT"], dtype="datetime64[ns]" if "ns" in kind else "datetime64[D]")[0]
+    with pytest.raises(ValueError, match="^The date is missing: NaT can't be converted to a datetime$"):
+        parse_datetime(given, format_str=format_str)
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("0001-01-01", "0001-01-01T00:00:00+00:00"),
+        ("1600-02-29T12:00", "1600-02-29T12:00:00+00:00"),
+        ("2300-01-01T00:00:00.123456", "2300-01-01T00:00:00.123456+00:00"),
+        ("9999-12-31T23:59:59.999999", "9999-12-31T23:59:59.999999+00:00"),
+    ],
+)
+def test_numpy_datetime64_of_any_year_of_datetime(text: str, expected: str) -> None:
+    """Fails if only the years 1677 to 2262, which fit in nanoseconds, are read."""
+    given = pytest.importorskip("numpy").datetime64(text)
+    assert parse_datetime(given).isoformat() == expected
+
+
+@pytest.mark.parametrize("text", ["10000-01-01", "0000-12-31", "-4712-01-01"])
+def test_numpy_datetime64_outside_datetime_is_a_value_error(text: str) -> None:
+    """Fails if a year that `datetime` cannot hold comes back as a number or another year."""
+    given = pytest.importorskip("numpy").datetime64(text)
+    with pytest.raises(ValueError, match="years 1 to 9999"):
+        parse_datetime(given)
+
+
+class _Moment(dt.datetime):
+    """A datetime of another package, such as pendulum or freezegun."""
+
+
+@pytest.mark.parametrize(
+    ("tz", "expected"),
+    [(None, "2002-10-18T07:00:00-04:00"), (UTC, "2002-10-18T03:00:00-04:00")],
+)
+def test_a_subclass_of_datetime_is_read_like_a_datetime(tz: dt.tzinfo | None, expected: str) -> None:
+    """Fails if only `datetime` itself is accepted, or the subclass is cut to a date at midnight."""
+    assert parse_datetime(_Moment(2002, 10, 18, 7, tzinfo=tz), timezone=NY).isoformat() == expected
+
+
+def test_each_failed_attempt_has_its_own_line() -> None:
+    """Fails if the first attempt runs on from the sentence before it, as "(UTC).Failed"."""
+    with pytest.raises(ValueError) as raised:
+        parse_datetime("banana")
+    lines = str(raised.value).splitlines()
+    assert lines[0].endswith("in the specified timezone (UTC).")
+    assert [line.split(":")[0] for line in lines[1:]] == [
+        "Failed to parse 'banana' as an RFC 2822 date",
+        "Failed to parse 'banana' as an ISO8601 date",
+        "Failed to parse 'banana' as a free-form date string",
+        "Please check the input format and try again.",
+    ]
+
+
+@pytest.mark.parametrize("format_str", ["days since 1990", "%Y"])
+def test_a_date_object_needs_no_format(format_str: str) -> None:
+    """Fails if a column that mixes dates and numbers can't be read with one format."""
+    given = dt.datetime(2002, 10, 18, 7)
+    assert parse_datetime(given, format_str=format_str).isoformat() == "2002-10-18T07:00:00+00:00"

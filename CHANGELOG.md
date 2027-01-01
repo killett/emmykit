@@ -30,6 +30,41 @@ All notable changes to `emmykit` are documented here. Format follows
   catches `OverflowError` from it has to catch `ValueError` now.
 - `adaptive_date_labels` labels NumPy integers and floats of every size too. It
   also only took `float64`, and raised `TypeError` for the others.
+- `parse_datetime` raises `ValueError` for a missing date, `NaT`. It turned that of
+  NumPy into 21 September 1677, without an error, and raised `TypeError` for that
+  of pandas. Code that read data with missing dates can now meet the error.
+- `parse_datetime` reads a `numpy.datetime64` of every year from 1 to 9999. It
+  refused those before September 1677 or after April 2262. Digits below a
+  microsecond are now cut off, as pandas does, and no longer rounded.
+- `parse_datetime` accepts subclasses of `datetime`, such as those of pendulum and
+  freezegun. It raised `TypeError`.
+- The error of `parse_datetime` for text that is no date has a line for each
+  attempt. The first one ran on from the sentence before it.
+- `my_diff` shows a change of the newline at the end of a file, as `diff` does:
+  "\ No newline at end of file". If nothing else changed it showed nothing, and
+  `diff_and_confirm` asked "Apply these changes?" below an empty diff.
+- On Python 3.14, `safe_exists` no longer calls a file missing that lies in a
+  folder you may not open. `Path.exists()` gives False for every error there, so
+  `ensure_file` raised `FileNotFoundError` for such a file.
+- `ensure_file`, `verify_script`, `detect_country`, `run_mypy` and `run_flake8` no
+  longer hide later INFO messages if one of them is the first to log in a program
+  that has not set up logging. 0.11.0 fixed this for `my_fopen` and `my_popen`.
+- `filename_format` with `max_length` keeps a last word that just fits, and leaves
+  no separator at the end. "abc def ghi" gave `abc` for 7 and `abc_def_` for 8, and
+  now gives `abc_def` for both, so some names come out differently than before.
+- `if_filepath_then_read` no longer logs the error "Could not read file" for an
+  empty file.
+- `is_process_running` raises `ValueError` if `pgrep` itself fails, such as for a
+  name that is no valid pattern, as `kill_process` does. It answered False, and
+  `start_only_one_instance` then started another instance.
+- `LLMs.tokenize` estimates GPT-6 and GPT-4.5 models with tiktoken's newest
+  encoding, where the transport can't count. It used that of GPT-4 for them.
+- `LLMs.apply_config` raises `ValueError` for an unknown `selection_strategy`, as
+  `alternative_model` does, and the earlier config stays in force. It silently
+  took the cheapest model. Register a strategy of your own before you apply a
+  config that names it.
+- The type hint of `adaptive_date_labels` allows a NumPy array, which the function
+  always took. Type checkers rejected one.
 
 ## [0.12.0] - 2026-12-28
 

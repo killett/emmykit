@@ -294,8 +294,13 @@ def test_llm_section_carries_the_module_docstring() -> None:
     another module's section.
     """
     text = build_readme()
-    section = text.split('<a id="m-llm"></a>')[1].split('<a id="m-llm.local"></a>')[0]
+    section = text.split('<a id="m-llm"></a>')[1].split('<a id="m-')[0]
     docstring = importlib.import_module("emmykit.llm").__doc__
     assert docstring is not None
     doc = inspect.cleandoc(docstring)
     assert f"```text\n{doc.rstrip()}\n```" in section
+
+
+def test_a_text_that_cannot_be_split_into_tokens_has_no_comment() -> None:
+    """Fails if the error is caught by a name that `tokenize` does not have."""
+    assert generate_readme._inline_comment_for_lineno("x = (  # open\n", 1) is None

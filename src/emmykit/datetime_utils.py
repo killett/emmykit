@@ -313,6 +313,8 @@ _JD_MJD_CAPTURE_RE: re.Pattern = re.compile(r"\s*(?P<prefix>JD|MJD)?\s*(?P<value
 
 _JD_UNIX_EPOCH: float = 2_440_587.5
 
+_MISSING_DATE: str = "The date is missing: NaT can't be converted to a datetime"
+
 AnyDateTimeType: TypeAlias = "str | float | int | np.integer | np.floating | np.datetime64 | pd.Timestamp | dt.datetime"
 
 def _finalize_datetime(parsed_dt: dt.datetime, tz_arg: str | dt.tzinfo | None,
@@ -364,6 +366,8 @@ def parse_datetime(given_date: AnyDateTimeType, timezone: str | dt.tzinfo | None
      - "YYYY-MM-DD" or similar ISO8601 formats such as "YYYY-MM-DDTHH:MM:SS", "MM/DD/YYYY", etc.
      - A custom string following this pattern: "units (optional: since/after epoch)", where "units" can be anything that the function seconds_in_unit() accepts (e.g. "days", "weeks", "months", etc.). The optional epoch time can be a string, float, int, numpy.datetime64, pandas.Timestamp, or datetime.datetime object. Example: "days since 1990", "milliseconds after J2000", "sidereal days since 2000-01-01", etc. If the epoch is not specified, it defaults to the Unix epoch (1970-01-01T00:00:00Z)
 
+    The format is ignored if given_date is a date already (a datetime.datetime, datetime.date, pandas.Timestamp or numpy.datetime64), except that "JD" and "MJD" then raise a ValueError.
+
     If a boolean "should_convert" is provided, it will override the default behavior of whether to convert the datetime to the specified timezone by shifting the clock or just attaching the timezone without shifting. If None, a date that carries its own timezone or offset (an aware datetime, "...Z", "...+02:00", "... EST") is converted, and one without is given the target timezone; a naive date that must be converted is read as UTC.
 
     If a given_date starts with "JD" or "MJD", it will be treated as a Julian Date or Modified Julian Date, respectively.
@@ -406,7 +410,7 @@ def parse_datetime(given_date: AnyDateTimeType, timezone: str | dt.tzinfo | None
         So dates outside this range will raise a ValueError.
 
     Raises:
-        ValueError:  If the given_date cannot be parsed into a datetime object, or if the timezone is invalid.
+        ValueError:  If the given_date cannot be parsed into a datetime object or is missing (NaT or NaN), or if the timezone is invalid.
         TypeError:   If the given_date is not a string, float, int, NumPy number, numpy.datetime64, pandas.Timestamp, or datetime.datetime object.
     """
     try:
@@ -544,21 +548,27 @@ def _parse_datetime(given_date: AnyDateTimeType, timezone: str | dt.tzinfo | Non
         except ImportError:
             np = None
         if np is not None and isinstance(given_date, np.datetime64):
-            ts_ns     = given_date.astype("datetime64[ns]").astype("int64")
-            parsed_dt = dt.datetime.fromtimestamp(
-                ts_ns / 1e9,
-                # UTC, never None, which would give the host's local time; the
-                # finalizer converts to the target zone or, for "Naive", drops it.
-                tz=dt.timezone.utc,
-            )
+            if np.isnat(given_date):
+                raise ValueError(_MISSING_DATE)
+            # Microseconds, as in a datetime: nanoseconds only reach from 1677 to 2262.
+            converted = given_date.astype("datetime64[us]").item()
+            if not isinstance(converted, dt.datetime):  # NumPy gives a number for a year that datetime can't hold.
+                raise OverflowError("date value out of range")
+            # A datetime64 is in UTC; the finalizer converts to the target zone or, for "Naive", drops it.
+            parsed_dt = converted.replace(tzinfo=dt.timezone.utc)
 
     if parsed_dt is None:
         try:
             import pandas as pd
         except ImportError:
             pd = None
+        if pd is not None and given_date is pd.NaT:
+            raise ValueError(_MISSING_DATE)
         if pd is not None and isinstance(given_date, pd.Timestamp):
             parsed_dt = given_date.to_pydatetime()
+
+    if parsed_dt is None and isinstance(given_date, dt.datetime):  # Another subclass, such as that of pendulum
+        parsed_dt = given_date
 
     error_message: str = f"The date '{given_date}' is type {type(given_date).__name__!r} in an unknown format. Please use NOW, YYYY, YYYY-MM, YYYY-MM-DD, YYYY-MM-DDTHH:MM:SS, other ISO8601 strings, or a decimal year like 2002.291. Datetimes in pandas.Timestamp, numpy.datetime64, or datetime.datetime formats are also accepted and will be converted to datetime.datetime objects in the specified timezone ({parsed_tz})."
 
@@ -618,7 +628,7 @@ def _parse_datetime(given_date: AnyDateTimeType, timezone: str | dt.tzinfo | Non
         # Finalize the datetime object by converting it to the target timezone or just attaching the timezone without shifting the clock
         return _finalize_datetime(parsed_dt, parsed_tz, should_convert)
 
-    raise ValueError(error_message + "\n".join(map(str, errors)) + "\nPlease check the input format and try again.")
+    raise ValueError("\n".join([error_message, *errors, "Please check the input format and try again."]))
 
 class Precision:
     """Integer constants representing date-formatting precision levels.
@@ -674,7 +684,7 @@ def _normalize_to_datetime(date: AnyDateTimeType) -> "dt.datetime | None":
     raise TypeError(msg)
 
 def adaptive_date_labels(
-    dates: "Sequence[AnyDateTimeType]",
+    dates: "Sequence[AnyDateTimeType] | np.ndarray",
     *,
     min_precision: int = Precision.YEAR,
     max_precision: int = Precision.SECOND,
@@ -686,8 +696,8 @@ def adaptive_date_labels(
     refines until all labels are unique or max_precision is reached.
 
     Args:
-        dates: Sequence of date values (datetime.datetime, numpy.datetime64,
-            or matplotlib date numbers, plain or NumPy's).
+        dates: Sequence or NumPy array of date values (datetime.datetime,
+            numpy.datetime64, or matplotlib date numbers, plain or NumPy's).
         min_precision: Minimum precision level (default: Precision.YEAR).
             The formatter will never produce labels coarser than this.
         max_precision: Maximum precision level (default: Precision.SECOND).

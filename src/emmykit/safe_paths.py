@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 
 from emmykit.constants import IGNORE_THESE_ERRORS
-from emmykit.logging_utils import return_method_name
+from emmykit.logging_utils import fallback_logging_config, return_method_name
 from emmykit.paths_ensure import _IS_PY_3_13, ensure_path
 
 def ensure_file(path: str | os.PathLike[str],
@@ -52,11 +52,13 @@ def ensure_file(path: str | os.PathLike[str],
         if raise_on_empty and p_size == 0:
             raise ValueError(f"File is empty: {os.fspath(p)}")
         elif verbose and p_size == 0:
+            fallback_logging_config()  # Only here: a check that says nothing leaves logging alone
             logging.warning("File is empty: %s", os.fspath(p))
     else:
         if raise_on_empty:
             raise ValueError(f"File size is unknown (permissions?): {os.fspath(p)}")
         elif verbose:
+            fallback_logging_config()
             logging.warning("File size is unknown (permissions?): %s", os.fspath(p))
     return p
 
@@ -141,7 +143,10 @@ def safe_exists(path: str | os.PathLike[str],
         return os.path.lexists(os.fspath(p))
 
     try:
-        return p.exists()
+        p.stat()  # Not p.exists(), which from Python 3.14 on gives False for every OSError
+        return True
+    except ValueError:  # No file can have a null byte in its name
+        return False
     except PermissionError:
         # Treat as 'exists but inaccessible' to avoid raising FileNotFoundError upstream
         if logging.getLogger().isEnabledFor(logging.DEBUG): logging.debug(
@@ -150,14 +155,15 @@ def safe_exists(path: str | os.PathLike[str],
         return True
     except OSError as e:
         # Fine-grained handling: missing vs. other transient/loop errors
-        if e.errno in (errno.ENOENT, errno.ENOTDIR):
+        # (the four that Path.exists() takes for missing before Python 3.14; macOS can give EBADF)
+        if e.errno in (errno.ENOENT, errno.ENOTDIR, errno.ELOOP, errno.EBADF):
             return False
         if e.errno in IGNORE_THESE_ERRORS:
             if logging.getLogger().isEnabledFor(logging.DEBUG): logging.debug(
                 "%s: suppressed errno=%s (%s): %s", return_method_name(),
                 e.errno, getattr(errno, "errorcode", {}).get(e.errno, "?"), os.fspath(p)
             )
-            # assume it exists but is problematic (loop, access, stale handle)
+            # assume it exists but is problematic (access, stale handle)
             return True
         raise
 

@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from emmykit.system import is_process_running, kill_process
+from emmykit.system import is_process_running, kill_process, start_only_one_instance
 
 
 def _fake_pgrep(monkeypatch: pytest.MonkeyPatch, results: list[str | int]) -> None:
@@ -164,3 +164,24 @@ def test_check_if_command_exists_without_a_which_command(
     from emmykit.system import check_if_command_exists
     assert check_if_command_exists("mytool") is True
     assert check_if_command_exists("no-such-tool-xyz") is False
+
+
+@pytest.mark.parametrize("exit_status", [2, 3, -9])
+def test_a_failure_of_pgrep_is_not_taken_for_an_answer(
+    monkeypatch: pytest.MonkeyPatch, exit_status: int
+) -> None:
+    """Fails if "not running" is the answer when nobody knows, and a second instance is started."""
+    started: list[object] = []
+
+    def run(cmd: list[str], *args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(cmd, exit_status, stdout="", stderr="pgrep: bad regex\n")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(subprocess, "Popen", lambda *args, **kwargs: started.append(args))
+    monkeypatch.setattr(time, "sleep", lambda seconds: None)
+
+    with pytest.raises(ValueError, match=rf"^Failed to look for a process with name \[my: pgrep exited with {exit_status}: pgrep: bad regex$"):
+        is_process_running("[my")
+    with pytest.raises(ValueError, match="^Failed to look for a process"):
+        start_only_one_instance("[my")
+    assert started == []
