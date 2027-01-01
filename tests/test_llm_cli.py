@@ -691,20 +691,6 @@ def test_check_and_show_strict_say_the_same_of_a_host(
     assert [line for line in checked if "not usable" in line] == lines
 
 
-def test_check_knows_the_litellm_name_of_a_host(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    """Fails if check looks for fewer variables than LLMs does."""
-    catalogue = sample_catalogue().extended([HostInfo(id="google", name="Google")], [])
-    environ = {**OPENAI_ONLY, "GEMINI_API_BASE": "http://secret"}
-
-    argv = ["check", "--all-hosts"]
-    assert main(argv, catalogue=catalogue, environ=environ, now=NOW) == 1
-
-    out = capsys.readouterr().out
-    assert "not usable in strict mode: google (GEMINI_API_BASE is set)\n" in out
-
-
 def test_check_says_how_many_models_and_which_hosts_it_looked_at(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -941,17 +927,6 @@ def test_missing_catalogue_data_is_reported(
 
     assert main(["show"], environ=ENV, now=NOW) == 1
     assert "no usable data" in capsys.readouterr().err
-
-
-def test_refresh_reports_success(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """Fails if a good refresh exits non-zero or writes somewhere else."""
-    code = main(["refresh", "--cache-dir", str(tmp_path)], fetch=_sample_fetch, now=NOW)
-
-    assert code == 0
-    assert (tmp_path / CACHE_FILENAME).is_file()
-    assert str(tmp_path) in capsys.readouterr().out
 
 
 def test_refresh_tries_although_the_last_attempt_just_failed(

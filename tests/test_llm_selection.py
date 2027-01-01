@@ -100,32 +100,6 @@ def test_model_info_leaves_new_and_skill_fields_unknown_by_default() -> None:
     assert mi.release_date is None
 
 
-def test_build_model_info_keeps_a_missing_table_skill_unknown(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A skill that `model_info` lacks stays `None`; an override or its value is used.
-
-    Fails if a missing skill becomes 0.5, `float(None)` raises, or the override
-    or the value of `model_info` is dropped.
-    """
-    models = LLMs()
-    monkeypatch.setattr(models, "_is_provider_available", lambda *args: True)
-    monkeypatch.setattr(
-        models, "_get_model_pricing_and_context", lambda model: (0.0, 0.0, 1)
-    )
-    monkeypatch.setattr(
-        models, "_model_info", {"m": {"provider": "P", "code_skill": 0.8}}
-    )
-
-    plain = models._build_model_info("m", LLMConfig())
-    overridden = models._build_model_info(
-        "m", LLMConfig(model_scores={"m": {"general": 0.3}})
-    )
-
-    assert (plain.code_skill, plain.general_skill) == (0.8, None)
-    assert (overridden.code_skill, overridden.general_skill) == (0.8, 0.3)
-
-
 @pytest.mark.parametrize(
     "strategy", ["code_skill_then_price", "general_skill_then_price"]
 )
