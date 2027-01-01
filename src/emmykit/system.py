@@ -190,6 +190,7 @@ def detect_country(force_wtfismyip: bool = False) -> str | None:
         None.
     """
     import requests
+    fallback_logging_config()
     thecountryname = None
     if not force_wtfismyip:
         if logging.getLogger().isEnabledFor(logging.DEBUG): logging.debug("force_wtfismyip=%s.", force_wtfismyip)

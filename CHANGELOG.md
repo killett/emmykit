@@ -46,6 +46,9 @@ All notable changes to `emmykit` are documented here. Format follows
 - On Python 3.14, `safe_exists` no longer calls a file missing that lies in a
   folder you may not open. `Path.exists()` gives False for every error there, so
   `ensure_file` raised `FileNotFoundError` for such a file.
+- `ensure_file`, `verify_script`, `detect_country`, `run_mypy` and `run_flake8` no
+  longer hide later INFO messages if one of them is the first to log in a program
+  that has not set up logging. 0.11.0 fixed this for `my_fopen` and `my_popen`.
 
 ## [0.12.0] - 2026-12-28
 

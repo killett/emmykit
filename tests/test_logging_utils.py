@@ -6,10 +6,13 @@ import datetime
 import logging
 import os
 import re
+import sys
 from pathlib import Path
 
 import pytest
 
+from emmykit.files import verify_script
+from emmykit.lint import run_flake8, run_mypy
 from emmykit.logging_utils import (
     MaxLevelFilter,
     MemoryHandler,
@@ -18,6 +21,9 @@ from emmykit.logging_utils import (
     print_all_errors,
     return_method_name,
 )
+from emmykit.options import Options
+from emmykit.safe_paths import ensure_file
+from emmykit.system import detect_country
 from tests._helpers import run_python, unconfigured_logging
 
 
@@ -403,3 +409,52 @@ def test_a_second_call_that_asks_for_nothing_new_is_silent(
             assert configure_logging("other", rawlog=True, logdir=logdir) is first
 
     assert capsys.readouterr() == ("", "")
+
+
+# --- a first call of a program that never set up logging ----------------------
+
+
+@pytest.mark.parametrize(
+    "function", ["ensure_file", "verify_script", "detect_country", "run_mypy", "run_flake8"]
+)
+def test_a_first_call_that_logs_leaves_later_info_visible(
+    function: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fails if the function's own message makes Python set up logging at WARNING first.
+
+    `fallback_logging_config` then finds a handler, and every later INFO message is lost.
+    """
+    path = tmp_path / "file.py"
+    path.write_text("" if function == "ensure_file" else "x = 1\n")
+    if function == "detect_country":
+        requests = pytest.importorskip("requests")
+
+        def refuse(*args: object, **kwargs: object) -> None:
+            raise requests.exceptions.ConnectionError("no network in tests")
+
+        monkeypatch.setattr(requests, "get", refuse)
+    elif function == "run_flake8":
+        pytest.importorskip("flake8")
+    monkeypatch.setitem(sys.modules, "mypy.api", None)  # run_mypy says so and returns
+
+    with unconfigured_logging() as root:
+        if function == "ensure_file":
+            ensure_file(path)
+        elif function == "verify_script":
+            verify_script(Options(), path, "x = 2\n")
+        elif function == "detect_country":
+            detect_country()
+        elif function == "run_mypy":
+            run_mypy(Options(), path)
+        else:
+            run_flake8(Options(), path)
+        assert logging.getLevelName(root.getEffectiveLevel()) == "INFO"
+
+
+def test_ensure_file_without_a_message_sets_up_no_logging(tmp_path: Path) -> None:
+    """Fails if checking a path, which many programs do first, takes over their logging."""
+    path = tmp_path / "file.txt"
+    path.write_text("text")
+    with unconfigured_logging() as root:
+        ensure_file(path)
+        assert root.handlers == []

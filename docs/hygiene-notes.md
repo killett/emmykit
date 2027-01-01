@@ -322,12 +322,6 @@ Confirmed by reading:
 
 Unchecked:
 
-- **Logging before `fallback_logging_config()`**: `lint.run_flake8` logs
-  before it calls it, and `lint.run_mypy`, `safe_paths.ensure_file`,
-  `files.verify_script` and `system.detect_country` log without calling it.
-  As the first emmykit call of a program without logging, they leave the root
-  logger at WARNING and later INFO lines are lost: the failure that 0.11.0
-  fixed for `my_fopen` and `my_popen`.
 - **`files.filename_format("abc def ghi", max_length=7)`** gives `abc`, and
   `max_length=8` gives `abc_def_`; a comment there describes a check that the
   code does not make.

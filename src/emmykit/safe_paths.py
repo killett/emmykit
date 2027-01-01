@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 
 from emmykit.constants import IGNORE_THESE_ERRORS
-from emmykit.logging_utils import return_method_name
+from emmykit.logging_utils import fallback_logging_config, return_method_name
 from emmykit.paths_ensure import _IS_PY_3_13, ensure_path
 
 def ensure_file(path: str | os.PathLike[str],
@@ -52,11 +52,13 @@ def ensure_file(path: str | os.PathLike[str],
         if raise_on_empty and p_size == 0:
             raise ValueError(f"File is empty: {os.fspath(p)}")
         elif verbose and p_size == 0:
+            fallback_logging_config()  # Only here: a check that says nothing leaves logging alone
             logging.warning("File is empty: %s", os.fspath(p))
     else:
         if raise_on_empty:
             raise ValueError(f"File size is unknown (permissions?): {os.fspath(p)}")
         elif verbose:
+            fallback_logging_config()
             logging.warning("File size is unknown (permissions?): %s", os.fspath(p))
     return p
 

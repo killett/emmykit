@@ -298,6 +298,7 @@ def verify_script(options: Options, thepath: str | os.PathLike[str], thescript: 
     - If it exists but its contents differ, it will be overwritten.
     - Otherwise, nothing happens.
     """
+    fallback_logging_config()
     # Check if it exists and is a file
     thepath = ensure_path(thepath)
     if not safe_is_file(thepath):

@@ -349,6 +349,7 @@ def run_flake8(options: Options, path: str | os.PathLike[str],
         FileNotFoundError: If the specified file does not exist.
     """
     from flake8.api import legacy as flake8
+    fallback_logging_config()
     # Ensures our env manager installs the plugin; no runtime effect on Flake8.
     try:  # Flake8: "no quality assurance": F401 = Pyflakes code for "module imported but unused"
         import bugbear  # noqa: F401
@@ -358,7 +359,6 @@ def run_flake8(options: Options, path: str | os.PathLike[str],
     except ImportError:
         logging.error("flake8-bugbear is not installed, so no Bugbear checks will be performed.")
         options.bugbear_choice = None
-    fallback_logging_config()
     if ignore_codes is None:
         ignore_codes = []
     if not isinstance(ignore_codes, list):
@@ -741,6 +741,7 @@ def run_mypy(options: Options,
     Returns:
         None.
     """
+    fallback_logging_config()
     try:
         from importlib import import_module
         mypy_api = import_module("mypy.api")

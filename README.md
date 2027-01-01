@@ -1025,7 +1025,7 @@ Raises:
     ValueError:         If allow_symlink is False and the path is a symlink.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L63)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L65)
 
 </details>
 
@@ -1087,7 +1087,7 @@ Returns:
     The ctime of the file in seconds or nanoseconds, or None if an error occurred.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L302)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L304)
 
 </details>
 
@@ -1112,7 +1112,7 @@ Returns:
     returns True to avoid misclassifying the path as missing. A symlink loop counts as missing.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L123)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L125)
 
 </details>
 
@@ -1140,7 +1140,7 @@ Raises:
     some OSError variations. But not all.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L200)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L202)
 
 </details>
 
@@ -1168,7 +1168,7 @@ Raises:
     some OSError variations. But not all.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L168)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L170)
 
 </details>
 
@@ -1193,7 +1193,7 @@ Returns:
     The mtime of the file in seconds or nanoseconds, or None if an error occurred.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L282)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L284)
 
 </details>
 
@@ -1217,7 +1217,7 @@ Returns:
     The size of the file in bytes or None if an error occurred.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L266)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L268)
 
 </details>
 
@@ -1245,7 +1245,7 @@ Raises:
     some OSError variations. But not all.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L232)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L234)
 
 </details>
 
@@ -3126,7 +3126,7 @@ calculate_checksum(file_path: 'str | os.PathLike[str]') -> 'str'
 Calculate the SHA256 checksum of a file.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/files.py#L323)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/files.py#L324)
 
 </details>
 
