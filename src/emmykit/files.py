@@ -316,7 +316,7 @@ def verify_script(options: Options, thepath: str | os.PathLike[str], thescript: 
     # Overwrite if different
     if existing != thescript:
         if not options.rawlog:
-            logging.info("Contents of %s differ from the specified script in %s as follows:", os.fspath(thepath), __file__)
+            logging.info("Contents of %s differ from the specified script as follows:", os.fspath(thepath))
             my_diff(existing, thescript, thepath, diff_choice=1)
             logging.info("Overwriting %s with the specified script.", os.fspath(thepath))
         thepath.write_text(thescript, encoding=DEFAULT_ENCODING)

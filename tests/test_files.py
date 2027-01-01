@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import errno
 import io
+import logging
 import os
 import time
 import urllib.request
@@ -14,6 +15,8 @@ from urllib.error import URLError
 import pytest
 
 from emmykit import files
+from emmykit.files import verify_script
+from emmykit.options import Options
 
 URL = "https://example.invalid/data.bin"
 
@@ -181,3 +184,13 @@ def test_download_replaces_a_stale_file_with_the_served_body(
 def test_filename_format_cuts_after_the_last_whole_word_that_fits(max_length: int, expected: str) -> None:
     """Fails if a word that just fits is dropped, or a separator is left at the end."""
     assert files.filename_format("abc def ghi", max_length=max_length) == expected
+
+
+def test_verify_script_names_only_the_file_that_differs(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    """Fails if the message says that the script is in emmykit's files.py, which the caller never named."""
+    caplog.set_level(logging.INFO)
+    path = tmp_path / "run.sh"
+    path.write_text("old\n")
+    verify_script(Options(), path, "new\n")
+    assert f"Contents of {path} differ from the specified script as follows:" in caplog.messages
+    assert path.read_text() == "new\n"

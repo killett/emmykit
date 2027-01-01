@@ -74,6 +74,8 @@ All notable changes to `emmykit` are documented here. Format follows
   process. It said nothing.
 - `treeview_new_files` no longer leaves emmykit's own `treeview.py` out of a tree,
   which hid changes to it.
+- The message of `verify_script` about a file that differs no longer says that the
+  script is in emmykit's `files.py`.
 
 ## [0.12.0] - 2026-12-28
 
