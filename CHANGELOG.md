@@ -76,6 +76,9 @@ All notable changes to `emmykit` are documented here. Format follows
   which hid changes to it.
 - The message of `verify_script` about a file that differs no longer says that the
   script is in emmykit's `files.py`.
+- The estimate of a prompt's tokens, where the transport can't count, adds the few
+  tokens around each chat message for OpenAI models on other hosts too, and for
+  those that are newer than the catalogue.
 
 ## [0.12.0] - 2026-12-28
 
