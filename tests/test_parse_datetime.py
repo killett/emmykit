@@ -410,3 +410,10 @@ def test_each_failed_attempt_has_its_own_line() -> None:
         "Failed to parse 'banana' as a free-form date string",
         "Please check the input format and try again.",
     ]
+
+
+@pytest.mark.parametrize("format_str", ["days since 1990", "%Y"])
+def test_a_date_object_needs_no_format(format_str: str) -> None:
+    """Fails if a column that mixes dates and numbers can't be read with one format."""
+    given = dt.datetime(2002, 10, 18, 7)
+    assert parse_datetime(given, format_str=format_str).isoformat() == "2002-10-18T07:00:00+00:00"
