@@ -2548,6 +2548,40 @@ def test_tiktoken_counts_for_openai_only(
     assert models.tokenize("Hello, world", model) == count
 
 
+@pytest.mark.parametrize(
+    ("model", "encoding"),
+    [
+        ("gpt-3.5-turbo", "cl100k_base"),
+        ("gpt-4", "cl100k_base"),
+        ("gpt-4-turbo", "cl100k_base"),
+        ("gpt-4o-mini", "o200k_base"),
+        ("gpt-4.1", "o200k_base"),
+        ("gpt-4.5-preview", "o200k_base"),
+        ("o3-mini", "o200k_base"),
+        (MINI, "o200k_base"),
+        (SOL, "o200k_base"),
+        ("gpt-7", "o200k_base"),
+    ],
+)
+def test_tiktoken_encoding_of_each_openai_family(
+    monkeypatch: pytest.MonkeyPatch, model: str, encoding: str
+) -> None:
+    """Fails if a new family is counted with the encoding of GPT-4, as it is not in a list.
+
+    The families up to GPT-5 are those of tiktoken's own table. It has none after them,
+    so the newest encoding is the best guess.
+    """
+    asked: list[str] = []
+
+    def get_encoding(name: str) -> Any:
+        asked.append(name)
+        return types.SimpleNamespace(encode=lambda text: [0])
+
+    monkeypatch.setitem(sys.modules, "tiktoken", types.SimpleNamespace(get_encoding=get_encoding))  # type: ignore[arg-type]
+    applied(ScriptedTransport(tokens=None)).tokenize("Hello", model)
+    assert asked == [encoding]
+
+
 def test_counting_that_fails_shows_no_prompt(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:

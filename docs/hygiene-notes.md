@@ -309,9 +309,6 @@ Confirmed by reading:
 - **`LLMs._probe_provider_available`**: `availability_probe_ttl_sec=0`
   becomes 60 s through `float(… or 60.0)`. The reviewer adds that 0 means
   "ask every time" where the same setting is used elsewhere (*unchecked*).
-- **`LLMs._count_text`**: when no transport can count, a `gpt-6` name gets
-  `cl100k_base`, because the list of newer families stops at `gpt-5`. It
-  affects an estimate only.
 
 Unchecked:
 

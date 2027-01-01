@@ -2660,11 +2660,13 @@ class LLMs:
         if not is_openai:
             return self._rough_token_count(text)
         try:
+            import re
             import tiktoken  # type: ignore
 
-            # Use o200k_base for OpenAI's o*/4o/4.1/5 families (long-context tokenization)
-            newer    = any(x in m for x in ("gpt-4.1", "gpt-4o", "gpt-5", "o1", "o3", "o4", "4.1", "4o"))
-            enc_name = "o200k_base" if newer else "cl100k_base"
+            # GPT-3.5, the first GPT-4 models and the embeddings use cl100k_base. All later ones, and those
+            # that are newer than tiktoken, get o200k_base, the newest encoding.
+            older    = re.search(r"gpt-3|gpt-4(?![.\do])|embedding", m)
+            enc_name = "cl100k_base" if older else "o200k_base"
             try:
                 enc = tiktoken.get_encoding(enc_name)
             except Exception as e:

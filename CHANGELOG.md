@@ -57,6 +57,8 @@ All notable changes to `emmykit` are documented here. Format follows
 - `is_process_running` raises `ValueError` if `pgrep` itself fails, such as for a
   name that is no valid pattern, as `kill_process` does. It answered False, and
   `start_only_one_instance` then started another instance.
+- `LLMs.tokenize` estimates GPT-6 and GPT-4.5 models with tiktoken's newest
+  encoding, where the transport can't count. It used that of GPT-4 for them.
 
 ## [0.12.0] - 2026-12-28
 
