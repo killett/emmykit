@@ -386,7 +386,9 @@ class LLMConfig:
     request_timeout: float | None = None  # seconds to wait for one answer; None = by its length, see _time_limit()
 
     availability_probe:                    bool = True
-    availability_probe_ttl_sec:           float = 60.0   # cache window
+    # How long an answer is kept. 0 asks local servers every time, but counts as 60 for the billed probe below,
+    # which is looked up once per model and would be sent again for each.
+    availability_probe_ttl_sec:           float = 60.0
     availability_probe_timeout:           float =  1.0   # seconds; keep short
     availability_probe_allow_costly:       bool = False  # if True, send each remote host a billed 1-token request
 
@@ -2285,7 +2287,8 @@ class LLMs:
 
         It obeys strict mode if either config is strict. Then it can go to another
         address than outside strict mode, so an answer counts for one of the two
-        only. Answers are cached for availability_probe_ttl_sec.
+        only. Answers are cached for availability_probe_ttl_sec, or for 60 seconds if
+        that is 0: this is called for each model, and would bill each of them.
 
         Args:
             host:      The host's id.
