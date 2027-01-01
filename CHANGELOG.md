@@ -54,6 +54,9 @@ All notable changes to `emmykit` are documented here. Format follows
   now gives `abc_def` for both, so some names come out differently than before.
 - `if_filepath_then_read` no longer logs the error "Could not read file" for an
   empty file.
+- `is_process_running` raises `ValueError` if `pgrep` itself fails, such as for a
+  name that is no valid pattern, as `kill_process` does. It answered False, and
+  `start_only_one_instance` then started another instance.
 
 ## [0.12.0] - 2026-12-28
 

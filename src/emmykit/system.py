@@ -122,14 +122,26 @@ def kill_process(pname: str) -> None:
             print(f"{pname} is still running. Retrying...")
 
 def is_process_running(process_name: str) -> bool:
-    """Check if a process with the given name is running."""
+    """
+    Check if a process with the given name is running.
+
+    Args:
+        process_name: The pattern passed to `pgrep -f`.
+
+    Returns:
+        True if at least one process matches, False if none does.
+
+    Raises:
+        ValueError: If pgrep itself fails, for example because the name is no valid pattern.
+    """
     import subprocess
     fallback_logging_config()
     the_command = ["pgrep", "-f", process_name]
     results = subprocess.run(the_command, capture_output=True, text=True)
-    if results.returncode != 0:
-        return False
-    return True
+    if results.returncode not in (0, 1):  # 1 is pgrep's "no process matched"
+        raise ValueError(f"Failed to look for a process with name {process_name}: "
+                         f"pgrep exited with {results.returncode}: {results.stderr.strip()}")
+    return results.returncode == 0
 
 def start_only_one_instance(process_name: str) -> None:
     """Start a process, but only if it's not already running."""

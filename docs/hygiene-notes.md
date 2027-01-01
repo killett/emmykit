@@ -315,8 +315,6 @@ Confirmed by reading:
 - **`logging_utils.return_method_name`** calls `frame.clear()` on a frame
   that is still running, which always raises; a DEBUG line "Failed to clear
   frame" follows each time. The reviewer ran it.
-- **`system.is_process_running`**: a failure of `pgrep` itself returns False
-  without a word.
 
 Unchecked:
 

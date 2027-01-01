@@ -3703,7 +3703,7 @@ Raises:
     None.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/system.py#L175)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/system.py#L187)
 
 </details>
 
@@ -3733,6 +3733,15 @@ is_process_running(process_name: 'str') -> 'bool'
 
 ```text
 Check if a process with the given name is running.
+
+Args:
+    process_name: The pattern passed to `pgrep -f`.
+
+Returns:
+    True if at least one process matches, False if none does.
+
+Raises:
+    ValueError: If pgrep itself fails, for example because the name is no valid pattern.
 ```
 
 [source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/system.py#L124)
@@ -3768,7 +3777,7 @@ Open the file manager with the specified directories.
 Note: Most file managers don't support multiple tabs via command line, so open separate windows.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/system.py#L147)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/system.py#L159)
 
 </details>
 
@@ -3802,7 +3811,7 @@ start_only_one_instance(process_name: 'str') -> 'None'
 Start a process, but only if it's not already running.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/system.py#L134)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/system.py#L146)
 
 </details>
 
