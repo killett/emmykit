@@ -626,7 +626,7 @@ def _parse_datetime(given_date: AnyDateTimeType, timezone: str | dt.tzinfo | Non
         # Finalize the datetime object by converting it to the target timezone or just attaching the timezone without shifting the clock
         return _finalize_datetime(parsed_dt, parsed_tz, should_convert)
 
-    raise ValueError(error_message + "\n".join(map(str, errors)) + "\nPlease check the input format and try again.")
+    raise ValueError("\n".join([error_message, *errors, "Please check the input format and try again."]))
 
 class Precision:
     """Integer constants representing date-formatting precision levels.

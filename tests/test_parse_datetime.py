@@ -396,3 +396,17 @@ class _Moment(dt.datetime):
 def test_a_subclass_of_datetime_is_read_like_a_datetime(tz: dt.tzinfo | None, expected: str) -> None:
     """Fails if only `datetime` itself is accepted, or the subclass is cut to a date at midnight."""
     assert parse_datetime(_Moment(2002, 10, 18, 7, tzinfo=tz), timezone=NY).isoformat() == expected
+
+
+def test_each_failed_attempt_has_its_own_line() -> None:
+    """Fails if the first attempt runs on from the sentence before it, as "(UTC).Failed"."""
+    with pytest.raises(ValueError) as raised:
+        parse_datetime("banana")
+    lines = str(raised.value).splitlines()
+    assert lines[0].endswith("in the specified timezone (UTC).")
+    assert [line.split(":")[0] for line in lines[1:]] == [
+        "Failed to parse 'banana' as an RFC 2822 date",
+        "Failed to parse 'banana' as an ISO8601 date",
+        "Failed to parse 'banana' as a free-form date string",
+        "Please check the input format and try again.",
+    ]

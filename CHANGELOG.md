@@ -38,6 +38,8 @@ All notable changes to `emmykit` are documented here. Format follows
   microsecond are now cut off, as pandas does, and no longer rounded.
 - `parse_datetime` accepts subclasses of `datetime`, such as those of pendulum and
   freezegun. It raised `TypeError`.
+- The error of `parse_datetime` for text that is no date has a line for each
+  attempt. The first one ran on from the sentence before it.
 
 ## [0.12.0] - 2026-12-28
 
