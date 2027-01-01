@@ -304,9 +304,10 @@ Confirmed by running:
 - **`datetime_utils.parse_datetime`** raises `OverflowError` for a number that
   gives a date before the year 1 or after 9999, such as 2002 with "JD". The
   docstring says `ValueError`. Found on 2026-12-31.
-- **`datetime_utils.adaptive_date_labels`** raises `TypeError` ("Unsupported
-  date type") for NumPy integers and `float32`, although NumPy's `float64`
-  works. `parse_datetime` had the same gap. Found on 2026-12-31.
+- **`datetime_utils.adaptive_date_labels`** takes a NumPy array, but its
+  annotation is `Sequence[AnyDateTimeType]`, so a type checker rejects one.
+  `tests/_baseline_signatures.json` freezes the signature. It also names `str`,
+  which raises `TypeError`. Found on 2026-12-31.
 - **`datetime_utils.parse_datetime`** ignores `format_str` for a date object:
   a `datetime` with "days since 1990" or "%Y" comes back as it is. Only "JD"
   and "MJD" raise `ValueError`. Possibly intended. Found on 2026-12-31.

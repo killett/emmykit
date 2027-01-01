@@ -24,6 +24,8 @@ All notable changes to `emmykit` are documented here. Format follows
 - `parse_datetime` reads NumPy integers and floats of every size like plain
   numbers. Of these it only took `float64`, and raised `TypeError` for the others.
   A `float32` is too coarse for a Julian Date: near today it can be 3 hours off.
+- `adaptive_date_labels` labels NumPy integers and floats of every size too. It
+  also only took `float64`, and raised `TypeError` for the others.
 
 ## [0.12.0] - 2026-12-28
 

@@ -2026,7 +2026,7 @@ refines until all labels are unique or max_precision is reached.
 
 Args:
     dates: Sequence of date values (datetime.datetime, numpy.datetime64,
-        or matplotlib date floats).
+        or matplotlib date numbers, plain or NumPy's).
     min_precision: Minimum precision level (default: Precision.YEAR).
         The formatter will never produce labels coarser than this.
     max_precision: Maximum precision level (default: Precision.SECOND).
@@ -2039,7 +2039,7 @@ Returns:
     for NaT/NaN values.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/datetime_utils.py#L648)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/datetime_utils.py#L651)
 
 </details>
 
@@ -2089,7 +2089,7 @@ Example:
 
 **Public methods:** `format_ticks`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/datetime_utils.py#L759)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/datetime_utils.py#L762)
 
 </details>
 
