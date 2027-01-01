@@ -548,13 +548,12 @@ def _parse_datetime(given_date: AnyDateTimeType, timezone: str | dt.tzinfo | Non
         if np is not None and isinstance(given_date, np.datetime64):
             if np.isnat(given_date):
                 raise ValueError(_MISSING_DATE)
-            ts_ns     = given_date.astype("datetime64[ns]").astype("int64")
-            parsed_dt = dt.datetime.fromtimestamp(
-                ts_ns / 1e9,
-                # UTC, never None, which would give the host's local time; the
-                # finalizer converts to the target zone or, for "Naive", drops it.
-                tz=dt.timezone.utc,
-            )
+            # Microseconds, as in a datetime: nanoseconds only reach from 1677 to 2262.
+            converted = given_date.astype("datetime64[us]").item()
+            if not isinstance(converted, dt.datetime):  # NumPy gives a number for a year that datetime can't hold.
+                raise OverflowError("date value out of range")
+            # A datetime64 is in UTC; the finalizer converts to the target zone or, for "Naive", drops it.
+            parsed_dt = converted.replace(tzinfo=dt.timezone.utc)
 
     if parsed_dt is None:
         try:

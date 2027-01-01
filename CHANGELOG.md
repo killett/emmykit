@@ -33,6 +33,9 @@ All notable changes to `emmykit` are documented here. Format follows
 - `parse_datetime` raises `ValueError` for a missing date, `NaT`. It turned that of
   NumPy into 21 September 1677, without an error, and raised `TypeError` for that
   of pandas. Code that read data with missing dates can now meet the error.
+- `parse_datetime` reads a `numpy.datetime64` of every year from 1 to 9999. It
+  refused those before September 1677 or after April 2262. Digits below a
+  microsecond are now cut off, as pandas does, and no longer rounded.
 
 ## [0.12.0] - 2026-12-28
 

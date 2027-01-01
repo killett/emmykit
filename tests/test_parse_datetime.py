@@ -360,3 +360,26 @@ def test_a_missing_date_is_a_value_error(kind: str, format_str: str | None) -> N
         given = pytest.importorskip("numpy").array(["NaT"], dtype="datetime64[ns]" if "ns" in kind else "datetime64[D]")[0]
     with pytest.raises(ValueError, match="^The date is missing: NaT can't be converted to a datetime$"):
         parse_datetime(given, format_str=format_str)
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("0001-01-01", "0001-01-01T00:00:00+00:00"),
+        ("1600-02-29T12:00", "1600-02-29T12:00:00+00:00"),
+        ("2300-01-01T00:00:00.123456", "2300-01-01T00:00:00.123456+00:00"),
+        ("9999-12-31T23:59:59.999999", "9999-12-31T23:59:59.999999+00:00"),
+    ],
+)
+def test_numpy_datetime64_of_any_year_of_datetime(text: str, expected: str) -> None:
+    """Fails if only the years 1677 to 2262, which fit in nanoseconds, are read."""
+    given = pytest.importorskip("numpy").datetime64(text)
+    assert parse_datetime(given).isoformat() == expected
+
+
+@pytest.mark.parametrize("text", ["10000-01-01", "0000-12-31", "-4712-01-01"])
+def test_numpy_datetime64_outside_datetime_is_a_value_error(text: str) -> None:
+    """Fails if a year that `datetime` cannot hold comes back as a number or another year."""
+    given = pytest.importorskip("numpy").datetime64(text)
+    with pytest.raises(ValueError, match="years 1 to 9999"):
+        parse_datetime(given)

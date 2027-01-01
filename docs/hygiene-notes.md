@@ -301,9 +301,6 @@ Confirmed by running:
   parsed runs two sentences together ("…timezone (UTC).Failed to parse…").
 - **`datetime_utils.parse_datetime`** raises `TypeError` ("unknown format")
   for an instance of a subclass of `datetime.datetime`. Possibly intended.
-- **`datetime_utils.parse_datetime`** refuses a `datetime64` after 11 April 2262
-  or before September 1677, which `datetime` could hold, as it converts to
-  nanoseconds first. Found on 2027-01-01.
 - **`datetime_utils.adaptive_date_labels`** takes a NumPy array, but its
   annotation is `Sequence[AnyDateTimeType]`, so a type checker rejects one.
   `tests/_baseline_signatures.json` freezes the signature. It also names `str`,
