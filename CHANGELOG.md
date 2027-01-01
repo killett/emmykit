@@ -6,8 +6,47 @@ All notable changes to `emmykit` are documented here. Format follows
 
 ## [Unreleased]
 
+## [0.13.0] - 2027-01-01
+
+Dates, file checks and video cutting no longer go wrong without a word: several
+functions that returned a wrong answer, or left something out, now do it right or
+raise an error.
+
+To upgrade, look at these if you use them. The details come first below:
+
+- `parse_datetime` raises `ValueError` for a missing date (`NaT`), and for a date out of
+  range, where it could raise `OverflowError`.
+- `LLMs.apply_config` raises `ValueError` for an unknown `selection_strategy`.
+- `is_process_running` raises `ValueError` if the check itself fails.
+- `filename_format` with `max_length` gives some names differently.
+- `extract_and_concatenate_segments` adds the subtitles that you pass. Leave out
+  `subtitle_file` for a video without them.
+
 ### Fixed
 
+- `parse_datetime` raises `ValueError` for a missing date, `NaT`. It turned that of
+  NumPy into 21 September 1677, without an error, and raised `TypeError` for that
+  of pandas. Code that read data with missing dates can now meet the error.
+- `parse_datetime` raises `ValueError` for every date before the year 1 or after
+  9999, as documented. It raised `OverflowError` for many of them: with JD, MJD or
+  units such as "days", or if the change of timezone crossed the limit. Code that
+  catches `OverflowError` from it has to catch `ValueError` now.
+- `LLMs.apply_config` raises `ValueError` for an unknown `selection_strategy`, as
+  `alternative_model` does, and the earlier config stays in force. It silently
+  took the cheapest model. Register a strategy of your own before you apply a
+  config that names it.
+- `is_process_running` raises `ValueError` if `pgrep` itself fails, such as for a
+  name that is no valid pattern, as `kill_process` does. It answered False, and
+  `start_only_one_instance` then started another instance.
+- `filename_format` with `max_length` keeps a last word that just fits, and leaves
+  no separator at the end. "abc def ghi" gave `abc` for 7 and `abc_def_` for 8, and
+  now gives `abc_def` for both, so some names come out differently than before.
+- `extract_and_concatenate_segments` adds the subtitles of `subtitle_file` to the new
+  video, as a track that you can turn on and off in the player. It required the file
+  and never used it. The new file must be an `.mkv`, `.mp4`, `.m4v` or `.mov`; for
+  another type it raises `ValueError`, and for a missing file `FileNotFoundError`. The
+  argument is now optional: leave it out for a video without subtitles, as you got
+  before.
 - `my_diff` no longer leaves out a deleted line that starts with `--`, such as an
   SQL comment or a `---` rule, or an added line that starts with `++`. It also
   numbered the lines after them too low. Only `diff_choice=0` was right. The
@@ -24,15 +63,8 @@ All notable changes to `emmykit` are documented here. Format follows
 - `parse_datetime` reads NumPy integers and floats of every size like plain
   numbers. Of these it only took `float64`, and raised `TypeError` for the others.
   A `float32` is too coarse for a Julian Date: near today it can be 3 hours off.
-- `parse_datetime` raises `ValueError` for every date before the year 1 or after
-  9999, as documented. It raised `OverflowError` for many of them: with JD, MJD or
-  units such as "days", or if the change of timezone crossed the limit. Code that
-  catches `OverflowError` from it has to catch `ValueError` now.
 - `adaptive_date_labels` labels NumPy integers and floats of every size too. It
   also only took `float64`, and raised `TypeError` for the others.
-- `parse_datetime` raises `ValueError` for a missing date, `NaT`. It turned that of
-  NumPy into 21 September 1677, without an error, and raised `TypeError` for that
-  of pandas. Code that read data with missing dates can now meet the error.
 - `parse_datetime` reads a `numpy.datetime64` of every year from 1 to 9999. It
   refused those before September 1677 or after April 2262. Digits below a
   microsecond are now cut off, as pandas does, and no longer rounded.
@@ -49,28 +81,12 @@ All notable changes to `emmykit` are documented here. Format follows
 - `ensure_file`, `verify_script`, `detect_country`, `run_mypy` and `run_flake8` no
   longer hide later INFO messages if one of them is the first to log in a program
   that has not set up logging. 0.11.0 fixed this for `my_fopen` and `my_popen`.
-- `filename_format` with `max_length` keeps a last word that just fits, and leaves
-  no separator at the end. "abc def ghi" gave `abc` for 7 and `abc_def_` for 8, and
-  now gives `abc_def` for both, so some names come out differently than before.
 - `if_filepath_then_read` no longer logs the error "Could not read file" for an
   empty file.
-- `is_process_running` raises `ValueError` if `pgrep` itself fails, such as for a
-  name that is no valid pattern, as `kill_process` does. It answered False, and
-  `start_only_one_instance` then started another instance.
 - `LLMs.tokenize` estimates GPT-6 and GPT-4.5 models with tiktoken's newest
   encoding, where the transport can't count. It used that of GPT-4 for them.
-- `LLMs.apply_config` raises `ValueError` for an unknown `selection_strategy`, as
-  `alternative_model` does, and the earlier config stays in force. It silently
-  took the cheapest model. Register a strategy of your own before you apply a
-  config that names it.
 - The type hint of `adaptive_date_labels` allows a NumPy array, which the function
   always took. Type checkers rejected one.
-- `extract_and_concatenate_segments` adds the subtitles of `subtitle_file` to the new
-  video, as a track that you can turn on and off in the player. It required the file
-  and never used it. The new file must be an `.mkv`, `.mp4`, `.m4v` or `.mov`; for
-  another type it raises `ValueError`, and for a missing file `FileNotFoundError`. The
-  argument is now optional: leave it out for a video without subtitles, as you got
-  before.
 - `multireplace` with `verbose=False` logs an error for a file that it could not
   process. It said nothing.
 - `treeview_new_files` no longer leaves emmykit's own `treeview.py` out of a tree,

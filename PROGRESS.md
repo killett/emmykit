@@ -71,10 +71,9 @@ What it kept and what it left open is in `docs/hygiene-notes.md`, under "Pass
 of 2026-12-29". Its safe fixes were made on 2026-12-29 and 30 on the branch
 `refactor/hygiene-2026-12-29` (behavior-preserving) and merged on 2026-12-30
 (pull request #7). The possible bugs are all fixed since: in pull requests #8 to
-#16, merged. What the owner decided on 2027-01-01 is done in #17, merged, and on
-the branch `feat/subtitles-and-cleanups`, which also settles the last entries of
-the notes. Nothing is open there. None of this is released yet; CHANGELOG.md lists
-what changed. Next action: a release, when the owner wants one.
+#16, merged. What the owner decided on 2027-01-01 is done in #17 and #18, merged,
+which also settle the last entries of the notes. Nothing is open there. All of it is
+in 0.13.0; CHANGELOG.md lists what changed.
 
 ## Deferred items
 
@@ -414,6 +413,9 @@ Deferred by the limiter plan (stage 4) and its reviews:
   gets 1.112.0 or later. Two tests of the connect limit skip on 1.73.6.
   `RELEASING.md` step 1 has the commands that run `tests/test_llm*.py` with
   1.112.0 and with the current release.
+  Last done for 0.13.0 with 1.116.0, whose code was compared with that of 1.114.2:
+  one new address variable, `ANTHROPIC_GOOGLE_CLOUD_BASE_URL`, which does not reach
+  the cleared hosts. It is in the decoy test.
   Measured with 1.73.6 and 1.114.2 against a local server, with the 60
   current models:
   - `num_retries=0` or `max_retries=0` gives exactly one request; the default
