@@ -63,6 +63,7 @@ class Server(ThreadingHTTPServer):
 
     Attributes:
         answer: What to send back; may be changed between requests.
+        at: What to send back instead for some paths.
         received: The requests so far.
         stopping: Set when the server stops, to release silent answers.
     """
@@ -77,6 +78,7 @@ class Server(ThreadingHTTPServer):
         """
         super().__init__(("127.0.0.1", 0), _Handler)
         self.answer = answer
+        self.at: dict[str, Answer] = {}
         self.received: list[Received] = []
         self.stopping = threading.Event()
 
@@ -117,7 +119,7 @@ class _Handler(BaseHTTPRequestHandler):
         self.server.received.append(
             Received(self.command, self.path, headers, json.loads(raw) if raw else None)
         )
-        answer = self.server.answer
+        answer = self.server.at.get(self.path, self.server.answer)
         self.close_connection = True
         if answer.silent or answer.delay:
             self.server.stopping.wait(None if answer.silent else answer.delay)
@@ -233,6 +235,52 @@ def reply(provider: str, text: str = "pong", *, finish: str = "stop") -> Answer:
             "usage": {"prompt_tokens": 3, "completion_tokens": 2, "total_tokens": 5},
         },
         headers={f"X-RateLimit-Remaining-{name}": "41"},
+    )
+
+
+def responses_reply(text: str = "pong") -> Answer:
+    """Build a successful answer of OpenAI's Responses API: 3 tokens in, 2 out.
+
+    Args:
+        text: The reply text.
+
+    Returns:
+        The answer. OpenAI gives it at ``/v1/responses``.
+    """
+    part = {"type": "output_text", "text": text, "annotations": []}
+    return Answer(
+        body={
+            "id": "resp_1",
+            "object": "response",
+            "created_at": 1,
+            "status": "completed",
+            "error": None,
+            "incomplete_details": None,
+            "instructions": None,
+            "metadata": {},
+            "model": "m",
+            "output": [
+                {
+                    "id": "msg_1",
+                    "type": "message",
+                    "role": "assistant",
+                    "status": "completed",
+                    "content": [part],
+                }
+            ],
+            "parallel_tool_calls": True,
+            "temperature": 1.0,
+            "tool_choice": "auto",
+            "tools": [],
+            "top_p": 1.0,
+            "usage": {
+                "input_tokens": 3,
+                "input_tokens_details": {"cached_tokens": 0},
+                "output_tokens": 2,
+                "output_tokens_details": {"reasoning_tokens": 0},
+                "total_tokens": 5,
+            },
+        }
     )
 
 

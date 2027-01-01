@@ -6,7 +6,6 @@ and that nobody here knows yet is found by adding it to `REDIRECTS` or `SETTINGS
 
 from __future__ import annotations
 
-import contextlib
 import socket
 from collections import Counter
 from pathlib import Path
@@ -19,7 +18,7 @@ from emmykit.llm import LLMConfig, LLMs
 from emmykit.llm.failover import FailoverError
 from emmykit.llm.litellm_transport import LiteLLMTransport
 from tests._helpers import clear_llm_settings
-from tests._llm_server import reply, serve
+from tests._llm_server import reply, responses_reply, serve
 
 HOSTS = ("openai", "anthropic", "mistral")
 
@@ -29,6 +28,7 @@ REDIRECTS = (
     "OPENAI_API_BASE",
     "ANTHROPIC_BASE_URL",
     "ANTHROPIC_API_BASE",
+    "ANTHROPIC_GOOGLE_CLOUD_BASE_URL",
     "MISTRAL_BASE_URL",
     "MISTRAL_API_BASE",
     "MISTRAL_AZURE_API_BASE",
@@ -56,8 +56,9 @@ def test_every_cleared_model_is_asked_at_its_own_host_with_its_own_key(
     """Fails if any model's prompt, or a key, goes to an address that a redirect names.
 
     The models are those of the bundled catalogue. Three servers stand in for the
-    hosts, and the decoy answers whoever asks it. Newer versions of LiteLLM ask for a
-    few OpenAI models in another way, and cannot read the stand-in's answer then.
+    hosts, and the decoy answers whoever asks it. LiteLLM asks for some OpenAI models
+    through the Responses API, and newer versions for more of them, so the stand-in
+    answers there too. Fails as well if the reply of any model cannot be read.
     """
     monkeypatch.setenv("LITELLM_LOCAL_MODEL_COST_MAP", "True")
     monkeypatch.setenv("LITELLM_LOCAL_ANTHROPIC_BETA_HEADERS", "True")
@@ -80,6 +81,7 @@ def test_every_cleared_model_is_asked_at_its_own_host_with_its_own_key(
         serve(reply("mistral")) as mistral,
         serve(reply("openai", "DECOY")) as decoy,
     ):
+        openai.at["/v1/responses"] = responses_reply()
         servers = dict(zip(HOSTS, (openai, anthropic, mistral), strict=True))
         for host in HOSTS:
             monkeypatch.setenv(f"{host.upper()}_API_KEY", f"own-key-of-{host}")
@@ -105,17 +107,18 @@ def test_every_cleared_model_is_asked_at_its_own_host_with_its_own_key(
         )
         names = [candidate.name for candidate in models.list_candidates()]
         asked = Counter(name.partition("/")[0] for name in names)
-        answered: Counter[str] = Counter()
+        unanswered = []
         for name in names:
-            with contextlib.suppress(FailoverError):
+            try:
                 done = models.complete("ping", model=name)
+            except FailoverError as error:
+                unanswered.append(str(error))
+            else:
                 assert (done.text, done.model) == ("pong", name)
-                answered[done.host] += 1
 
     assert decoy.received == []
     assert set(asked) == set(HOSTS)
-    assert asked["openai"] - answered["openai"] < 10
-    assert all(answered[host] == asked[host] for host in ("anthropic", "mistral"))
+    assert unanswered == []
     for host, server in servers.items():
         assert len(server.received) == asked[host]
         for request in server.received:
