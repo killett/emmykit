@@ -3292,7 +3292,7 @@ Raises:
     ValueError: If the file is empty.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L468)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L359)
 
 </details>
 
@@ -3329,7 +3329,7 @@ Raises:
     PermissionError: If the file is not accessible due to permission issues.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L535)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L426)
 
 </details>
 
@@ -3358,7 +3358,7 @@ Raises:
     FileNotFoundError: If the specified file does not exist.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L250)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L141)
 
 </details>
 
@@ -3376,7 +3376,7 @@ which Flake8 error‐codes autopep8 knows how to fix.
 Returns a set like {"E101","E111", ...}.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L440)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L331)
 
 </details>
 
@@ -3411,7 +3411,7 @@ Returns:
     False if the user chose to quit during any replacement prompts, True otherwise.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L674)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L565)
 
 </details>
 
@@ -3445,7 +3445,7 @@ Raises:
     KeyboardInterrupt:  If the user presses Ctrl-C at a prompt (logged, then re-raised).
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L615)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L506)
 
 </details>
 
@@ -3475,7 +3475,7 @@ Raises:
     FileNotFoundError: If the specified file does not exist.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L331)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L222)
 
 </details>
 
@@ -3498,7 +3498,7 @@ Returns:
     None.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L732)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/lint.py#L623)
 
 </details>
 

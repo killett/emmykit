@@ -206,10 +206,6 @@ The work left two things that the lists below do not say:
   count: by the host's display name in `LLMs._count_chat_tokens`, and by host,
   lab or name prefix in `LLMs._count_text`. Making them agree changes
   estimates.
-- **About 100 lines of docstring-style checking in `lint` cannot run.**
-  `_FormatChecker` is only ever built with the default `doc_style="None"`, so
-  `_check_docstring_style` returns at once. A note-to-self `logging.warning`
-  sits in the dead part.
 - **`introspection.if_filepath_then_read`.** Its `except` clauses for
   `FileNotFoundError`, `PermissionError` and `UnicodeDecodeError` are
   unreachable, since `my_fopen` returns `None` for all three, and the

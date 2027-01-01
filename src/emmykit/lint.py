@@ -36,10 +36,9 @@ def _make_format_checker() -> Type[Any]:
 
         _DocNode = ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef
 
-        def __init__(self, source: str, doc_style: str = "None") -> None:
+        def __init__(self, source: str) -> None:
             """Initialize the _FormatChecker with the source code string."""
             self.source = source
-            self.doc_style = doc_style  # "None", "NumPy", "Google", "reStructuredText"
             self.errors: list[tuple[str, str, str, int]] = []
             self._seen_funcs: set[int] = set()  # keep track of which FunctionDef/AsyncFunctionDef nodes we've already checked
 
@@ -134,114 +133,6 @@ def _make_format_checker() -> Type[Any]:
                     if first.startswith(('"""', "'''")):
                         self.errors.append((node.__class__.__name__.casefold(),
                                             who, "extra docstring", extra.lineno))
-
-            # Check the docstring style
-            self._check_docstring_style(node, who)
-
-        def _check_docstring_style(self, node: _DocNode, who: str) -> None:
-            """Dispatch to the style‑specific docstring checker."""
-            if not self.doc_style or self.doc_style.casefold() == "none":
-                return
-            checker = {
-                "Google"           : self._check_google_docstring,
-                # "NumPy"              : self._check_numpy_docstring,
-                # "reStructuredText" : self._check_rst_docstring,
-            }.get(self.doc_style)
-            logging.warning("Consider adding an exception to the docstring checker: if the function is less than 5(?) lines, allow a single line docstring without the required sections. Also, if there are no args or no return value or it doesn't raise exceptions.")
-            if checker is not None:
-                checker(node, who)
-
-        def _check_google_docstring(self, node: _DocNode, who: str) -> None:
-            """
-            Very basic Google‑style docstring validator:
-            - must have a 'Args:' and 'Returns:' section header
-            - every non‑self arg must be listed under Parameters
-            """
-            doctype = "Google"
-            # Get the cleaned docstring
-            doc = ast.get_docstring(node)
-            if not doc:
-                return  # already flagged as missing
-
-            lines = doc.splitlines()
-            # Locate the section headers
-            try:
-                args_idx = next(i for i, L in enumerate(lines) if L.strip() == "Args:")
-            except StopIteration:
-                self.errors.append((node.__class__.__name__.casefold(), who,
-                                    f"{doctype} docstring missing 'Args' section",
-                                    node.lineno))
-                return
-
-            if not any(L.strip() == "Returns:" for L in lines):
-                self.errors.append((node.__class__.__name__.casefold(), who,
-                                    f"{doctype} docstring missing 'Returns' section",
-                                    node.lineno))
-
-            # Collect documented params: lines immediately under 'Parameters'
-            documented = set()
-            for line in lines[args_idx+1:]:
-                if not line.strip():
-                    break
-                m = re.match(r'^(\w+)\s*:\s*(.+)$', line)
-                if m:
-                    documented.add(m.group(1))
-
-            # Get function args (excluding self)
-            sig_args = []
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                sig_args = [a.arg for a in node.args.args if a.arg != "self"]
-
-            missing = [a for a in sig_args if a not in documented]
-            if missing:
-                self.errors.append((node.__class__.__name__.casefold(), who,
-                                    f"{doctype} docstring missing parameter(s): " + ", ".join(missing), node.lineno))
-
-        def _check_numpy_docstring(self, node: _DocNode, who: str) -> None:
-            """
-            Very basic NumPy‑style docstring validator:
-            - must have a 'Parameters' and 'Returns' section header
-            - every non‑self arg must be listed under Parameters
-            """
-            doctype = "NumPy"
-            # Get the cleaned docstring
-            doc = ast.get_docstring(node)
-            if not doc:
-                return  # already flagged as missing
-
-            lines = doc.splitlines()
-            # Locate the section headers
-            try:
-                params_idx = next(i for i, L in enumerate(lines) if L.strip() == "Parameters")
-            except StopIteration:
-                self.errors.append((node.__class__.__name__.casefold(), who,
-                                    f"{doctype} docstring missing 'Parameters' section",
-                                    node.lineno))
-                return
-
-            if not any(L.strip() == "Returns:" for L in lines):
-                self.errors.append((node.__class__.__name__.casefold(), who,
-                                    f"{doctype} docstring missing 'Returns' section",
-                                    node.lineno))
-
-            # Collect documented params: lines immediately under 'Parameters'
-            documented = set()
-            for line in lines[params_idx+1:]:
-                if not line.strip():
-                    break
-                m = re.match(r'^(\w+)\s*:\s*(.+)$', line)
-                if m:
-                    documented.add(m.group(1))
-
-            # Get function args (excluding self)
-            sig_args = []
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                sig_args = [a.arg for a in node.args.args if a.arg != "self"]
-
-            missing = [a for a in sig_args if a not in documented]
-            if missing:
-                self.errors.append((node.__class__.__name__.casefold(), who,
-                                    f"{doctype} docstring missing parameter(s): " + ", ".join(missing), node.lineno))
 
     return _FormatChecker
 
