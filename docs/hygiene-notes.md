@@ -222,11 +222,6 @@ The work left two things that the lists below do not say:
   The lists of variables had drifted; since 2026-12-31 the five files that
   missed some clear them with `clear_llm_settings` of `tests/_helpers.py`.
   `tests/test_llm.py` and `tests/test_llm_cli.py` keep lists of their own.
-- **Tests that check less than they say.**
-  `test_llm_section_carries_the_module_docstring`
-  (`tests/test_readme_generator.py`) takes a slice that now also spans the
-  `llm.failover` section. `test_shifting_stops_as_soon_as_the_threshold_is_met`
-  (`tests/test_palette.py`) would pass for a result of `#FFFFFF`.
 - **`OPENAI` in `tests/test_llm_rate_limits.py`** equals `OPENAI_LIMITS` of
   `tests/_llm_fakes.py`, beside `ANTHROPIC` and `MISTRAL` samples that exist
   only there. Import the shared one, or move all three.

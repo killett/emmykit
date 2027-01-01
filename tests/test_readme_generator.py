@@ -294,7 +294,7 @@ def test_llm_section_carries_the_module_docstring() -> None:
     another module's section.
     """
     text = build_readme()
-    section = text.split('<a id="m-llm"></a>')[1].split('<a id="m-llm.local"></a>')[0]
+    section = text.split('<a id="m-llm"></a>')[1].split('<a id="m-')[0]
     docstring = importlib.import_module("emmykit.llm").__doc__
     assert docstring is not None
     doc = inspect.cleandoc(docstring)

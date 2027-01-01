@@ -220,9 +220,12 @@ def test_shifting_stops_as_soon_as_the_threshold_is_met() -> None:
     toward white or black further than readability requires.
     """
     shifted = _shift_to_contrast("#0072B2", "#000000", "#FFFFFF", 4.5)
-    assert shifted != "#0072B2"
     assert contrast_ratio(shifted, "#000000") >= 4.5
-    assert contrast_ratio("#0072B2", "#000000") < 4.5
+    # A step moves each channel by 1/255 of its way to 255. Red starts at 0, so it counts the steps.
+    steps = int(shifted[1:3], 16)
+    assert steps > 0
+    before = [round(channel + (255 - channel) * (steps - 1) / 255) for channel in (0x00, 0x72, 0xB2)]
+    assert contrast_ratio("#{:02X}{:02X}{:02X}".format(*before), "#000000") < 4.5
 
 
 def test_an_unreachable_threshold_raises_rather_than_returning_a_faint_color() -> None:
