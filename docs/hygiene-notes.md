@@ -286,13 +286,10 @@ The work left two things that the lists below do not say:
   `ensure_file()` has raised for the same condition. Moved here from "Safe to
   fix" on 2026-12-30: a file that vanishes between the two still reaches it,
   so without it the error that is logged is another one.
-
-#### Possible bugs
-
-Not hygiene: each needs its own fix, with a test.
-
-Confirmed by running:
-
+- **`LLMs._probe_provider_available`**: `availability_probe_ttl_sec=0` becomes
+  60 s through `float(… or 60.0)`. For local servers 0 means "ask every time",
+  but this probe is a paid request, and it is asked for once per model. Taking 0
+  at its word would bill each of them. Moved here on 2027-01-01.
 - **`datetime_utils.adaptive_date_labels`** takes a NumPy array, but its
   annotation is `Sequence[AnyDateTimeType]`, so a type checker rejects one.
   `tests/_baseline_signatures.json` freezes the signature. It also names `str`,
@@ -300,17 +297,13 @@ Confirmed by running:
 - **`datetime_utils.parse_datetime`** ignores `format_str` for a date object:
   a `datetime` with "days since 1990" or "%Y" comes back as it is. Only "JD"
   and "MJD" raise `ValueError`. Possibly intended. Found on 2026-12-31.
+- **`llm.litellm_transport.classify`** (*unchecked*): a connection that the
+  provider resets after the request went out is classed as "could not connect"
+  (`_is_no_connection`), with `sent=False`. The host then rests as unreachable
+  and the rate-log reservation is released. The stage 3 plan and a test ask for
+  this mapping, so it may be intended.
 
-Confirmed by reading:
+#### Possible bugs
 
-- **`LLMs._probe_provider_available`**: `availability_probe_ttl_sec=0`
-  becomes 60 s through `float(… or 60.0)`. The reviewer adds that 0 means
-  "ask every time" where the same setting is used elsewhere (*unchecked*).
-
-Unchecked:
-
-- **`llm.litellm_transport.classify`**: a connection that the provider resets
-  after the request went out is classed as "could not connect"
-  (`_is_no_connection`), with `sent=False`. The host then rests as
-  unreachable and the rate-log reservation is released. The stage 3 plan and
-  a test ask for this mapping, so it may be intended.
+None left. The last ones were fixed on 2027-01-01, except for the four that
+were moved to the end of the section above.
