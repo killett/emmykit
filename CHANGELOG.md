@@ -65,11 +65,12 @@ All notable changes to `emmykit` are documented here. Format follows
   config that names it.
 - The type hint of `adaptive_date_labels` allows a NumPy array, which the function
   always took. Type checkers rejected one.
-- `extract_and_concatenate_segments` draws the subtitles of `subtitle_file` into the
-  video, each at its time in the original. It required the file and never used it.
-  The argument is now optional: leave it out for a video without subtitles, as you
-  got before. A missing file raises `FileNotFoundError`, and an ffmpeg that was
-  built without libass raises `RuntimeError`.
+- `extract_and_concatenate_segments` adds the subtitles of `subtitle_file` to the new
+  video, as a track that you can turn on and off in the player. It required the file
+  and never used it. The new file must be an `.mkv`, `.mp4`, `.m4v` or `.mov`; for
+  another type it raises `ValueError`, and for a missing file `FileNotFoundError`. The
+  argument is now optional: leave it out for a video without subtitles, as you got
+  before.
 - `multireplace` with `verbose=False` logs an error for a file that it could not
   process. It said nothing.
 - `treeview_new_files` no longer leaves emmykit's own `treeview.py` out of a tree,

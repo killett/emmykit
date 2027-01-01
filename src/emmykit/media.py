@@ -16,6 +16,7 @@ from emmykit.safe_paths import (
     ensure_dir, ensure_file, safe_exists, safe_is_dir, safe_is_file, safe_mtime,
 )
 from emmykit.files import filename_format
+from emmykit.io_subprocess import my_fopen
 
 
 def ensure_even_dimensions(image_path: str | os.PathLike[str]) -> None:
@@ -477,30 +478,65 @@ def get_video_duration_seconds(path: str | os.PathLike[str],
     raise RuntimeError("Unable to determine video duration. "
                        "Install FFmpeg (`ffprobe`) or MediaInfo (`mediainfo`) for best results.")
 
-def _subtitle_filter(ffmpeg: str, subtitle_file: Path) -> str:
+def _retime_subtitles(script: str, timestamps: list, begins: dict[int, float]) -> str:
     """
-    Return the ffmpeg filter that draws a subtitle file onto a video.
+    Fit the subtitles of a video to a new one that was cut from it.
 
     Args:
-        ffmpeg:        The path of the ffmpeg program.
-        subtitle_file: The subtitle file.
+        script:     The subtitles of the original, in the ASS format as ffmpeg writes it.
+        timestamps: The (start, end) of each segment in the original, in seconds.
+        begins:     Where each segment begins in the new video, in seconds, by its place in timestamps.
 
     Returns:
-        The filter, ready for a filter graph.
+        The subtitles of the new video, in the same format; an empty string if none falls within a segment.
+    """
+    def seconds(time: str) -> float:
+        """Read a time such as 0:00:04.50."""
+        hours, minutes, rest = time.split(":")
+        return int(hours) * 3600 + int(minutes) * 60 + float(rest)
+
+    def stamp(hundredths: int) -> str:
+        """Write a time, given in hundredths of a second."""
+        return f"{hundredths // 360000}:{hundredths // 6000 % 60:02}:{hundredths // 100 % 60:02}.{hundredths % 100:02}"
+
+    lines    = script.splitlines()
+    original = [line.split(",", 3) for line in lines if line.startswith("Dialogue:")]
+    retimed  = []
+    for i, begin in begins.items():
+        start, end = (float(time) for time in timestamps[i])
+        for layer, appears, vanishes, rest in original:
+            first = round((max(seconds(appears),  start) - start + begin) * 100)
+            last  = round((min(seconds(vanishes), end)   - start + begin) * 100)
+            if first < last:
+                retimed.append(f"{layer},{stamp(first)},{stamp(last)},{rest}")
+    if not retimed:
+        return ""
+    place = next(i for i, line in enumerate(lines) if line.startswith("Dialogue:"))
+    after = [line for line in lines[place:] if not line.startswith("Dialogue:")]
+    return "\n".join([*lines[:place], *retimed, *after]) + "\n"
+
+def _add_subtitle_track(ffmpeg: str, video: Path, script: str, track: str) -> None:
+    """
+    Add subtitles to a video as a track that a player can turn on and off. Picture and sound are copied as they are.
+
+    Args:
+        ffmpeg: The path of the ffmpeg program.
+        video:  The video. It is replaced once the new file is complete.
+        script: The subtitles, in the ASS format.
+        track:  ffmpeg's name for the kind of track.
 
     Raises:
-        RuntimeError: This ffmpeg has no such filter.
+        subprocess.CalledProcessError: ffmpeg failed. The video is left as it was.
     """
-    import re
     import subprocess
-    filters = subprocess.run([ffmpeg, "-hide_banner", "-filters"], check=True, capture_output=True, text=True).stdout
-    if not re.search(r"^\s*\S+\s+subtitles\s", filters, re.MULTILINE):
-        raise RuntimeError(f"{ffmpeg} can't draw subtitles, because it was built without libass. Please install an ffmpeg "
-                           "that has it, such as that of conda-forge, or name one in the FFMPEG environment variable.")
-    # ffmpeg reads the name twice: as part of the filter graph, then as the value of an option.
-    name = re.sub(r"([\\':])", r"\\\1", os.fspath(subtitle_file))
-    name = re.sub(r"([\\'\[\],;])", r"\\\1", name)
-    return f"subtitles=filename={name}"
+    import tempfile
+    with tempfile.TemporaryDirectory(dir=video.parent) as folder:
+        complete = Path(folder) / video.name
+        subprocess.run([ffmpeg, "-v", "error", "-i", os.fspath(video), "-f", "ass", "-i", "-",
+                        "-map", "0", "-map", "1", "-c", "copy", "-c:s", track,
+                        "-disposition:s:0", "default",  # shown until someone turns it off
+                        os.fspath(complete)], input=script.encode(), check=True)
+        os.replace(complete, video)
 
 def extract_and_concatenate_segments(input_file: str | os.PathLike[str],
                                      timestamps: list,
@@ -513,15 +549,20 @@ def extract_and_concatenate_segments(input_file: str | os.PathLike[str],
         input_file:          The video.
         timestamps:          The (start, end) of each segment, in seconds.
         output_name_or_path: The new file. A string is taken relative to the folder of the video.
-        subtitle_file:       Subtitles for input_file, such as an .srt or .ass file in UTF-8. They are drawn
-                             into the picture, so they can't be turned off. None for no subtitles.
+        subtitle_file:       Subtitles for input_file, such as an .srt or .ass file. The new file gets those of the
+                             segments as a track that a player can turn on and off, which takes an .mkv, .mp4, .m4v
+                             or .mov file. Only .mkv keeps all the styling of an .ass file. None for no subtitles.
 
     Raises:
         FileNotFoundError:             The subtitle file does not exist.
-        RuntimeError:                  There is no ffmpeg, or it can't draw subtitles.
+        RuntimeError:                  ffmpeg was not found.
+        ValueError:                    The subtitle file is empty or can't be read, or the new file is of a type that
+                                       gets no subtitle track.
         subprocess.CalledProcessError: ffmpeg failed.
     """
+    import re
     import subprocess
+    fallback_logging_config()
     input_file      = ensure_path(input_file)
     if subtitle_file is not None:
         subtitle_file = ensure_file(subtitle_file)
@@ -535,21 +576,35 @@ def extract_and_concatenate_segments(input_file: str | os.PathLike[str],
         raise RuntimeError("ffmpeg is not installed or not found in PATH. Please install ffmpeg to use this function.")
 
     message = f"Extracting segments from:\n{input_file} and saving to:\n{os.fspath(output_path)}"
-    draw    = ""
+    track   = None  # the kind of subtitle track, by ffmpeg's name
+    script  = ""
     if subtitle_file is not None:
-        draw     = _subtitle_filter(ffmpeg_path_str, subtitle_file) + ","
         message += f" with subtitles from:\n{subtitle_file}"
+        styled   = subtitle_file.suffix.casefold() in (".ass", ".ssa")
+        track    = {".mkv": "ass" if styled else "srt", ".mp4": "mov_text", ".m4v": "mov_text",
+                    ".mov": "mov_text"}.get(output_path.suffix.casefold())
+        if track is None:
+            raise ValueError(f"Can't add a subtitle track to a {output_path.suffix} file. Use .mkv, .mp4, .m4v or .mov, "
+                             f"or leave out the subtitles: {output_path}")
+        # Not read by ffmpeg, which leaves out every line that is not UTF-8.
+        text = my_fopen(subtitle_file, verbose=False)
+        if not text:
+            raise ValueError(f"Could not read subtitles from {subtitle_file}")
+        script = subprocess.run([ffmpeg_path_str, "-v", "error", "-i", "-", "-f", "ass", "-"],
+                                input=text.encode(), stdout=subprocess.PIPE, check=True).stdout.decode()
     print(message)
     # Create filter complex command for extracting and concatenating segments
     filter_complex = ""
     inputs = ""
     for i, (start, end) in enumerate(timestamps):
-        # Draw before setpts, while a frame still has its time in the input, which the subtitles go by.
-        filter_complex += f"[0:v]trim=start={start}:end={end},{draw}setpts=PTS-STARTPTS[v{i}];"
-        filter_complex += f"[0:a]atrim=start={start}:end={end},asetpts=PTS-STARTPTS[a{i}];"
+        # A segment can run over by part of a frame, which adds up. So have ffmpeg say where each one begins.
+        mark = f",ametadata=mode=add:key=segment:value={i}:enable='eq(n,0)'" if track else ""
+        filter_complex += f"[0:v]trim=start={start}:end={end},setpts=PTS-STARTPTS[v{i}];"
+        filter_complex += f"[0:a]atrim=start={start}:end={end},asetpts=PTS-STARTPTS{mark}[a{i}];"
         inputs += f"[v{i}][a{i}]"
 
-    filter_complex += f"{inputs}concat=n={len(timestamps)}:v=1:a=1[outv][outa]"
+    filter_complex += f"{inputs}concat=n={len(timestamps)}:v=1:a=1[outv]"
+    filter_complex += "[joined];[joined]ametadata=mode=print:key=segment:file=-[outa]" if track else "[outa]"
 
     # Command to extract segments and concatenate them
     command = [
@@ -562,4 +617,13 @@ def extract_and_concatenate_segments(input_file: str | os.PathLike[str],
         "-c:a", "aac",
         os.fspath(output_path)
     ]
-    subprocess.run(command, check=True)
+    if track is None:
+        subprocess.run(command, check=True)
+        return
+    said   = subprocess.run(command, check=True, stdout=subprocess.PIPE, text=True).stdout
+    begins = {int(i): float(time) for time, i in re.findall(r"pts_time:(\S+)\s+segment=(\d+)", said)}
+    script = _retime_subtitles(script, timestamps, begins)
+    if script:
+        _add_subtitle_track(ffmpeg_path_str, output_path, script, track)
+    else:
+        logging.warning("No subtitle of %s falls within the segments.", subtitle_file)
