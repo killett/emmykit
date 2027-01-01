@@ -75,9 +75,10 @@ the possible bugs. Fixed since and not released yet: lines that `my_diff` left
 out (pull request #8), debug messages of the rate log that set up logging (#9),
 two faults of `scripts/llm_live_check.py` (#10), settings of the shell that
 reached the LLM tests (#11), the `AttributeError` of `parse_datetime` for a
-date object with "JD" (#12) and the NumPy numbers that `parse_datetime` refused
-(#13), all merged; and those that `adaptive_date_labels` refused (branch
-`fix/adaptive-date-labels-numpy-numbers`).
+date object with "JD" (#12) and the NumPy numbers that `parse_datetime` (#13) and
+`adaptive_date_labels` (#14) refused, all merged; and the `OverflowError` of
+`parse_datetime` for a date out of range (branch
+`fix/parse-datetime-out-of-range`).
 
 ## Deferred items
 

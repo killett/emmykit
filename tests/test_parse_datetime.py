@@ -304,3 +304,46 @@ def test_unsupported_type_raises_type_error() -> None:
     """An object that isn't a date of any kind is a TypeError."""
     with pytest.raises(TypeError):
         parse_datetime(object())  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    ("given", "timezone", "format_str"),
+    [
+        (2002, None, "JD"),  # 2002 days after 4713 BC
+        (3e6, None, "MJD"),  # 8213 years after 1858
+        ("JD 2002", None, None),
+        (1e10, None, "days since 1990"),
+        (float("-inf"), None, "days"),
+        pytest.param(10**400, None, None, id="too large for a float"),
+        (dt.datetime(9999, 12, 31, 23, tzinfo=UTC), "Asia/Tokyo", None),
+        ("0001-01-01T00:00:00+05:00", None, None),
+        ("25 Jun 99999999999999999999", None, None),
+    ],
+)
+def test_a_date_that_datetime_cannot_hold_is_a_value_error(
+    given: object, timezone: str | None, format_str: str | None
+) -> None:
+    """Fails if Python's OverflowError comes through, which `except ValueError` does not catch."""
+    with pytest.raises(ValueError) as raised:
+        parse_datetime(given, timezone=timezone, format_str=format_str)
+    named = repr(given) if format_str is None else f"{given!r} with format {format_str!r}"
+    assert str(raised.value).startswith(f"Failed to convert {named} to a datetime")
+    assert "years 1 to 9999" in str(raised.value)
+
+
+def test_an_epoch_that_datetime_cannot_hold_is_named_as_the_epoch() -> None:
+    """Fails if the message blames the number, which is fine, or nothing at all."""
+    with pytest.raises(ValueError, match="^Invalid epoch 'JD 2002' in format string 'days since JD 2002': "):
+        parse_datetime(1, format_str="days since JD 2002")
+
+
+@pytest.mark.parametrize(
+    ("seconds", "expected"),
+    [
+        (-62135596800, "0001-01-01T00:00:00+00:00"),
+        (253402300799, "9999-12-31T23:59:59+00:00"),
+    ],
+)
+def test_the_first_and_last_second_of_datetime_are_read(seconds: int, expected: str) -> None:
+    """Fails if a range check refuses a date that `datetime` can hold."""
+    assert parse_datetime(seconds, format_str="seconds").isoformat() == expected

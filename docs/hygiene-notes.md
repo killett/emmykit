@@ -301,9 +301,12 @@ Confirmed by running:
   parsed runs two sentences together ("…timezone (UTC).Failed to parse…").
 - **`datetime_utils.parse_datetime`** raises `TypeError` ("unknown format")
   for an instance of a subclass of `datetime.datetime`. Possibly intended.
-- **`datetime_utils.parse_datetime`** raises `OverflowError` for a number that
-  gives a date before the year 1 or after 9999, such as 2002 with "JD". The
-  docstring says `ValueError`. Found on 2026-12-31.
+- **`datetime_utils.parse_datetime`** turns `numpy.datetime64("NaT")`, a missing
+  date, into 21 September 1677, without an error. `pandas.NaT` raises
+  `TypeError` and a NaN raises `ValueError`. Found on 2027-01-01.
+- **`datetime_utils.parse_datetime`** refuses a `datetime64` after 11 April 2262
+  or before September 1677, which `datetime` could hold, as it converts to
+  nanoseconds first. Found on 2027-01-01.
 - **`datetime_utils.adaptive_date_labels`** takes a NumPy array, but its
   annotation is `Sequence[AnyDateTimeType]`, so a type checker rejects one.
   `tests/_baseline_signatures.json` freezes the signature. It also names `str`,
