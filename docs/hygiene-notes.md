@@ -300,9 +300,6 @@ Confirmed by running:
 - **`datetime_utils.parse_datetime`** ignores `format_str` for a date object:
   a `datetime` with "days since 1990" or "%Y" comes back as it is. Only "JD"
   and "MJD" raise `ValueError`. Possibly intended. Found on 2026-12-31.
-- **`_inline_comment_for_lineno` in `tools/generate_readme.py`** catches
-  `tokenize.TokenizeError`, which does not exist; the name is `TokenError`.
-  Unreachable in practice, as the text has just passed `ast.parse`.
 
 Confirmed by reading:
 
