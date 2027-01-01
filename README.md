@@ -2039,7 +2039,7 @@ Returns:
     for NaT/NaN values.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/datetime_utils.py#L676)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/datetime_utils.py#L682)
 
 </details>
 
@@ -2089,7 +2089,7 @@ Example:
 
 **Public methods:** `format_ticks`.
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/datetime_utils.py#L787)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/datetime_utils.py#L793)
 
 </details>
 
@@ -2101,7 +2101,7 @@ Example:
 AnyDateTimeType: TypeAlias = 'str | float | int | np.integer | np.floating | np.datetime64 | pd.Timestamp | dt.datetime'
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/datetime_utils.py#L316)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/datetime_utils.py#L318)
 
 </details>
 
@@ -2256,11 +2256,11 @@ Returns:
     So dates outside this range will raise a ValueError.
 
 Raises:
-    ValueError:  If the given_date cannot be parsed into a datetime object, or if the timezone is invalid.
+    ValueError:  If the given_date cannot be parsed into a datetime object or is missing (NaT or NaN), or if the timezone is invalid.
     TypeError:   If the given_date is not a string, float, int, NumPy number, numpy.datetime64, pandas.Timestamp, or datetime.datetime object.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/datetime_utils.py#L355)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/datetime_utils.py#L357)
 
 </details>
 
@@ -2313,7 +2313,7 @@ Integer constants representing date-formatting precision levels.
 Levels are ordered from coarsest (YEAR=0) to finest (SECOND=4).
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/datetime_utils.py#L623)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/datetime_utils.py#L629)
 
 </details>
 

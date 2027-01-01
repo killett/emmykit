@@ -30,6 +30,9 @@ All notable changes to `emmykit` are documented here. Format follows
   catches `OverflowError` from it has to catch `ValueError` now.
 - `adaptive_date_labels` labels NumPy integers and floats of every size too. It
   also only took `float64`, and raised `TypeError` for the others.
+- `parse_datetime` raises `ValueError` for a missing date, `NaT`. It turned that of
+  NumPy into 21 September 1677, without an error, and raised `TypeError` for that
+  of pandas. Code that read data with missing dates can now meet the error.
 
 ## [0.12.0] - 2026-12-28
 

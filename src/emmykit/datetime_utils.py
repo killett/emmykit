@@ -313,6 +313,8 @@ _JD_MJD_CAPTURE_RE: re.Pattern = re.compile(r"\s*(?P<prefix>JD|MJD)?\s*(?P<value
 
 _JD_UNIX_EPOCH: float = 2_440_587.5
 
+_MISSING_DATE: str = "The date is missing: NaT can't be converted to a datetime"
+
 AnyDateTimeType: TypeAlias = "str | float | int | np.integer | np.floating | np.datetime64 | pd.Timestamp | dt.datetime"
 
 def _finalize_datetime(parsed_dt: dt.datetime, tz_arg: str | dt.tzinfo | None,
@@ -406,7 +408,7 @@ def parse_datetime(given_date: AnyDateTimeType, timezone: str | dt.tzinfo | None
         So dates outside this range will raise a ValueError.
 
     Raises:
-        ValueError:  If the given_date cannot be parsed into a datetime object, or if the timezone is invalid.
+        ValueError:  If the given_date cannot be parsed into a datetime object or is missing (NaT or NaN), or if the timezone is invalid.
         TypeError:   If the given_date is not a string, float, int, NumPy number, numpy.datetime64, pandas.Timestamp, or datetime.datetime object.
     """
     try:
@@ -544,6 +546,8 @@ def _parse_datetime(given_date: AnyDateTimeType, timezone: str | dt.tzinfo | Non
         except ImportError:
             np = None
         if np is not None and isinstance(given_date, np.datetime64):
+            if np.isnat(given_date):
+                raise ValueError(_MISSING_DATE)
             ts_ns     = given_date.astype("datetime64[ns]").astype("int64")
             parsed_dt = dt.datetime.fromtimestamp(
                 ts_ns / 1e9,
@@ -557,6 +561,8 @@ def _parse_datetime(given_date: AnyDateTimeType, timezone: str | dt.tzinfo | Non
             import pandas as pd
         except ImportError:
             pd = None
+        if pd is not None and given_date is pd.NaT:
+            raise ValueError(_MISSING_DATE)
         if pd is not None and isinstance(given_date, pd.Timestamp):
             parsed_dt = given_date.to_pydatetime()
 

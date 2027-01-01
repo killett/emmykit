@@ -347,3 +347,16 @@ def test_an_epoch_that_datetime_cannot_hold_is_named_as_the_epoch() -> None:
 def test_the_first_and_last_second_of_datetime_are_read(seconds: int, expected: str) -> None:
     """Fails if a range check refuses a date that `datetime` can hold."""
     assert parse_datetime(seconds, format_str="seconds").isoformat() == expected
+
+
+@pytest.mark.parametrize("format_str", [None, "JD"])
+@pytest.mark.parametrize("kind", ["datetime64", "datetime64[ns]", "pandas"])
+def test_a_missing_date_is_a_value_error(kind: str, format_str: str | None) -> None:
+    """Fails if NaT is read as a date: its bits stand for 21 September 1677."""
+    given: object
+    if kind == "pandas":
+        given = pytest.importorskip("pandas").NaT
+    else:
+        given = pytest.importorskip("numpy").array(["NaT"], dtype="datetime64[ns]" if "ns" in kind else "datetime64[D]")[0]
+    with pytest.raises(ValueError, match="^The date is missing: NaT can't be converted to a datetime$"):
+        parse_datetime(given, format_str=format_str)
