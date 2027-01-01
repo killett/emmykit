@@ -141,7 +141,10 @@ def safe_exists(path: str | os.PathLike[str],
         return os.path.lexists(os.fspath(p))
 
     try:
-        return p.exists()
+        p.stat()  # Not p.exists(), which from Python 3.14 on gives False for every OSError
+        return True
+    except ValueError:  # No file can have a null byte in its name
+        return False
     except PermissionError:
         # Treat as 'exists but inaccessible' to avoid raising FileNotFoundError upstream
         if logging.getLogger().isEnabledFor(logging.DEBUG): logging.debug(
@@ -150,14 +153,15 @@ def safe_exists(path: str | os.PathLike[str],
         return True
     except OSError as e:
         # Fine-grained handling: missing vs. other transient/loop errors
-        if e.errno in (errno.ENOENT, errno.ENOTDIR):
+        # (the four that Path.exists() takes for missing before Python 3.14; macOS can give EBADF)
+        if e.errno in (errno.ENOENT, errno.ENOTDIR, errno.ELOOP, errno.EBADF):
             return False
         if e.errno in IGNORE_THESE_ERRORS:
             if logging.getLogger().isEnabledFor(logging.DEBUG): logging.debug(
                 "%s: suppressed errno=%s (%s): %s", return_method_name(),
                 e.errno, getattr(errno, "errorcode", {}).get(e.errno, "?"), os.fspath(p)
             )
-            # assume it exists but is problematic (loop, access, stale handle)
+            # assume it exists but is problematic (access, stale handle)
             return True
         raise
 

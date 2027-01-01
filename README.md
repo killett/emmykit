@@ -1087,7 +1087,7 @@ Returns:
     The ctime of the file in seconds or nanoseconds, or None if an error occurred.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L298)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L302)
 
 </details>
 
@@ -1140,7 +1140,7 @@ Raises:
     some OSError variations. But not all.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L196)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L200)
 
 </details>
 
@@ -1168,7 +1168,7 @@ Raises:
     some OSError variations. But not all.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L164)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L168)
 
 </details>
 
@@ -1193,7 +1193,7 @@ Returns:
     The mtime of the file in seconds or nanoseconds, or None if an error occurred.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L278)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L282)
 
 </details>
 
@@ -1217,7 +1217,7 @@ Returns:
     The size of the file in bytes or None if an error occurred.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L262)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L266)
 
 </details>
 
@@ -1245,7 +1245,7 @@ Raises:
     some OSError variations. But not all.
 ```
 
-[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L228)
+[source ↗](https://github.com/killett/emmykit/blob/main/src/emmykit/safe_paths.py#L232)
 
 </details>
 

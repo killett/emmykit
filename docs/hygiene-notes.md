@@ -336,6 +336,3 @@ Unchecked:
   (`_is_no_connection`), with `sent=False`. The host then rests as
   unreachable and the rate-log reservation is released. The stage 3 plan and
   a test ask for this mapping, so it may be intended.
-- **`safe_paths.safe_exists`** may answer differently on Python 3.14, if
-  `Path.exists()` there returns False for any `OSError`. Not run: it is from a
-  reviewer's memory of the documentation.

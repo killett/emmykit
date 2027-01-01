@@ -43,6 +43,9 @@ All notable changes to `emmykit` are documented here. Format follows
 - `my_diff` shows a change of the newline at the end of a file, as `diff` does:
   "\ No newline at end of file". If nothing else changed it showed nothing, and
   `diff_and_confirm` asked "Apply these changes?" below an empty diff.
+- On Python 3.14, `safe_exists` no longer calls a file missing that lies in a
+  folder you may not open. `Path.exists()` gives False for every error there, so
+  `ensure_file` raised `FileNotFoundError` for such a file.
 
 ## [0.12.0] - 2026-12-28
 
