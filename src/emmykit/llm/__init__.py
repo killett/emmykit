@@ -329,7 +329,7 @@ from emmykit.llm.policy import (
     ClearedPolicy,
     NotClearedError,
     PolicyConflictError,
-    PolicyError,
+    PolicyError,  # not used here: for callers that catch every problem with a policy
     Verdict,
     _unknown_hosts_error,
     judge,

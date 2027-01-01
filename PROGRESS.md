@@ -333,8 +333,6 @@ Deferred by the limiter plan (stage 4) and its reviews:
   they share. So a refusal for the account is classed otherwise if the prompt
   holds the provider's wording, and a prompt with literal double backslashes
   next to "credit balance", quoted as it is, still rests the host.
-- In `rate_log.py`, `RateLog._open()`, the condition
-  `new or wait >= _SEND_WAIT` is no longer needed and is not tested.
 - The headroom rounds down, so 3 requests a minute become 2.
 - No index of the requests table starts with `ts`, so deleting old rows reads
   the whole table under the write lock; it matters near 1,000 requests a minute.
