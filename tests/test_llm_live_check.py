@@ -18,7 +18,7 @@ import pytest
 
 from emmykit import llm
 from emmykit.llm import LLMs
-from emmykit.llm.catalogue import PriceTier
+from emmykit.llm.catalogue import HostInfo, PriceTier
 from emmykit.llm.rate_log import Grant, RateLog
 from tests._helpers import clear_llm_settings
 from tests._llm_samples import sample_catalogue
@@ -164,6 +164,28 @@ def test_a_provider_without_a_key_is_left_alone(sent: list[dict[str, Any]]) -> N
     """Fails if the default list of hosts is called whatever keys are set."""
     _run()
     assert not [r for r in sent if r["model"].startswith("mistral/")]
+
+
+def test_google_is_asked_by_default_if_it_has_a_key(
+    sent: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fails if a cleared provider is checked only when somebody names it."""
+    monkeypatch.setenv("GEMINI_API_KEY", "Rz5Kq8Wd3Tn7Yb2Lm6Xc")
+    whole = sample_catalogue()
+    host = HostInfo(id="google", name="Google", env=("GEMINI_API_KEY",))
+    row = replace(
+        whole.entries[MINI],
+        host="google",
+        model_id="gemini-3.5-flash-lite",
+        canonical="google/gemini-3.5-flash-lite",
+        lab="google",
+    )
+    live.main(
+        [],
+        ask=lambda _: "y",
+        make_llms=lambda: LLMs(catalogue=whole.extended([host], [row])),
+    )
+    assert [r for r in sent if r["model"] == "gemini/gemini-3.5-flash-lite"]
 
 
 @pytest.mark.parametrize("answer", ["", "n", "no", "maybe"])

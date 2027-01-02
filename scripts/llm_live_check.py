@@ -54,7 +54,7 @@ from emmykit.llm.litellm_transport import request_arguments
 from emmykit.llm.rate_log import MIN_SPEED_TOKENS, RateLog
 from emmykit.llm.transport import Request
 
-HOSTS: Final = ("openai", "anthropic", "mistral")
+HOSTS: Final = ("openai", "anthropic", "mistral", "google")
 DEFAULT_OUT: Final = "llm_live_fixtures.json"
 PROMPT: Final = "ping"
 SPEED_PROMPT: Final = "Write the numbers from one to sixty as words."

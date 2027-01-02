@@ -93,10 +93,14 @@ which also settle the last entries of the notes. Nothing is open there. All of i
 in 0.13.0; CHANGELOG.md lists what changed.
 
 **Google's API** — tried live and cleared on 2027-01-01, merged the same day (pull
-request #19) and released as 0.14.0. Then, on the branch `feat/pin-google-address`:
-Google's address is pinned in strict mode, and two messages about the policy are
-clearer. Tried live on 2027-01-01, see above. Next action: merge it, and release it
-when the owner wants to.
+request #19) and released as 0.14.0. Then Google's address was pinned in strict mode,
+and two messages about the policy made clearer: tried live on 2027-01-01, see above, and
+merged (pull request #20).
+
+**Before the next release** — on the branch `fix/long-prompt-prices`: the prices of long
+prompts count (catalogue format 3), Google's research agents are not chat models, and
+the live check asks Google by default. Next action: merge it, and release it all as
+0.15.0 when the owner wants to.
 
 ## Deferred items
 
