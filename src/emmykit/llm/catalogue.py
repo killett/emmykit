@@ -103,6 +103,10 @@ class CatalogueEntry:
     @property
     def is_chat(self) -> bool:
         """Whether this is a chat model that produces text."""
+        # Google's research agents have no type in the source, and answer only
+        # through its Interactions API.
+        if self.host == "google" and self.model_id.startswith("deep-research-"):
+            return False
         return self.type in (None, "chat") and "text" in self.output_modalities
 
     @property

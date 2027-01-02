@@ -16,6 +16,9 @@ All notable changes to `emmykit` are documented here. Format follows
 
 ### Fixed
 
+- Google's two research agents, `deep-research-preview-04-2026` and
+  `deep-research-max-preview-04-2026`, are no longer offered as chat models. Google
+  answers them only through another API, which `emmykit` does not use.
 - If the cleared policy leaves no model, as with a key for xAI alone, the error now
   names the policy file and the hosts. It only said that no candidates were available.
 - `python -m emmykit.llm check` no longer blames a variable such as `XAI_API_BASE` for a

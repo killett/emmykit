@@ -245,6 +245,27 @@ def test_price_is_unknown_when_missing_or_zero_on_a_remote_host(
 
 
 @pytest.mark.parametrize(
+    ("host", "model_id", "chat"),
+    [
+        ("google", "deep-research-preview-04-2026", False),
+        ("google", "deep-research-max-preview-04-2026", False),
+        ("google", "gemini-3.5-flash-lite", True),
+        ("elsewhere", "deep-research-preview-04-2026", True),
+        ("elsewhere", "sonar-deep-research", True),
+    ],
+)
+def test_googles_research_agents_are_no_chat_models(
+    host: str, model_id: str, chat: bool
+) -> None:
+    """Fails if an agent that Google's chat API refuses can be picked for a prompt.
+
+    Another host can offer a research model that does chat.
+    """
+    row = CatalogueEntry(host=host, model_id=model_id, display_name=model_id)
+    assert row.is_chat is chat
+
+
+@pytest.mark.parametrize(
     ("kwargs", "chat"),
     [
         ({}, True),
