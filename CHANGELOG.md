@@ -6,6 +6,11 @@ All notable changes to `emmykit` are documented here. Format follows
 
 ## [Unreleased]
 
+## [0.15.0] - 2027-01-02
+
+The cost of a long prompt is now right, and where only cleared models are allowed,
+requests to Google always go to Google's own address.
+
 ### Changed
 
 - With `only_cleared_models`, a request to Google carries Google's own address and key,
@@ -13,7 +18,6 @@ All notable changes to `emmykit` are documented here. Format follows
   `litellm.api_base` have no effect on it, where they made `LLMs` leave Google out.
   This needs LiteLLM 1.112.0 or later, as the `llm` extra does; with an older one,
   Google is still left out if it is redirected.
-
 - The catalogue file has a new format, which holds the prices of long prompts. A file
   cached by an earlier version is downloaded again; without internet, the bundled one
   is used until then.

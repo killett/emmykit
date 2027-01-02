@@ -97,10 +97,9 @@ request #19) and released as 0.14.0. Then Google's address was pinned in strict 
 and two messages about the policy made clearer: tried live on 2027-01-01, see above, and
 merged (pull request #20).
 
-**Before the next release** — on the branch `fix/long-prompt-prices`: the prices of long
-prompts count (catalogue format 3), Google's research agents are not chat models, and
-the live check asks Google by default. Next action: merge it, and release it all as
-0.15.0 when the owner wants to.
+**Long prompts** — their higher prices count (catalogue format 3), Google's research
+agents are not chat models, and the live check asks Google by default: merged on
+2027-01-02 (pull request #21). Released with #20 as 0.15.0. Nothing is open.
 
 ## Deferred items
 
@@ -394,7 +393,7 @@ Deferred by the limiter plan (stage 4) and its reviews:
 - **Google's API is cleared (owner, 2027-01-01):** "yes it's cleared" — the reply to
   whether it is cleared for NASA work and `google` should join `cleared_hosts` of the
   bundled policy. It covers the host `google` only, not Vertex AI or a reseller.
-  In 0.14.0 a redirect made strict mode refuse Google. Since then its address is pinned
+  In 0.14.0 a redirect made strict mode refuse Google. Since 0.15.0 its address is pinned
   like the others (owner, 2027-01-01: "yes, lock Google's address and fix the two
   messages"), and the decoy test covers it. The address ends in `/v1beta`, as in
   Google's documentation. Left to itself, LiteLLM 1.112.0 and 1.116.0 ask for 19 of the
@@ -464,7 +463,7 @@ Deferred by the limiter plan (stage 4) and its reviews:
   gets 1.112.0 or later. Two tests of the connect limit skip on 1.73.6.
   `RELEASING.md` step 1 has the commands that run `tests/test_llm*.py` with
   1.112.0 and with the current release.
-  Last done for 0.14.0 with 1.116.0, the same as for 0.13.0. Its code was compared with
+  Last done for 0.15.0 with 1.116.0, the same as for 0.13.0. Its code was compared with
   that of 1.114.2: one new address variable, `ANTHROPIC_GOOGLE_CLOUD_BASE_URL`, which does not reach
   the cleared hosts. It is in the decoy test.
   Measured with 1.73.6 and 1.114.2 against a local server, with the 60
