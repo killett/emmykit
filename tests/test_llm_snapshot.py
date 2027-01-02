@@ -71,6 +71,13 @@ def test_strict_policy_leaves_only_cleared_rows_in_the_snapshot() -> None:
         assert judge(entry, policy).cleared
 
 
+def test_the_bundled_rows_have_the_prices_of_long_prompts() -> None:
+    """Fails if the source renames its tiers, and long prompts cost too little again."""
+    rows = parse_catalogue_file(_snapshot(), layer="snapshot").entries.values()
+    priced = {row.host for row in rows if row.price_tiers and not row.is_deprecated}
+    assert {"openai", "google"} <= priced
+
+
 def test_the_snapshot_is_loadable_as_the_last_layer(tmp_path: Path) -> None:
     """Fails if a first run with no cache and no network finds no usable models."""
     cat = load_catalogue(

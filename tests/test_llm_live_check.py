@@ -18,6 +18,7 @@ import pytest
 
 from emmykit import llm
 from emmykit.llm import LLMs
+from emmykit.llm.catalogue import PriceTier
 from emmykit.llm.rate_log import Grant, RateLog
 from tests._helpers import clear_llm_settings
 from tests._llm_samples import sample_catalogue
@@ -572,6 +573,27 @@ def test_a_reply_without_a_limit_is_priced_at_the_longest_one() -> None:
     [case] = [c for c in live.choose_cases([row]) if c.name == "too many tokens"]
     # 102 tokens in at $0.25 per million, and 128,000 out at $1.
     assert live.most_it_can_cost([case]) == pytest.approx(25.5e-6 + 0.128)
+
+
+def test_a_prompt_that_is_too_long_is_priced_as_a_long_one() -> None:
+    """Fails if the longest prompt goes to a model that is cheap only for short ones.
+
+    Or if the cost shown before the question is that of a short prompt. Both models
+    take 1,000 tokens, so 1,100 words are sent, counted as 2,300 tokens.
+    """
+    rows = sample_catalogue().entries
+    steep = replace(
+        rows[MINI], context=1_000, price_tiers=(PriceTier(500, 50e-6, 100e-6),)
+    )
+    flat = replace(rows[HAIKU], context=1_000)  # $1 and $5 per million at any length
+    [case] = [
+        c
+        for c in live.choose_cases([steep, flat], long_prompt=True)
+        if c.name == "prompt too long"
+    ]
+    assert case.row.name == HAIKU
+    steep_case = replace(case, row=steep, max_tokens=10)
+    assert live.most_it_can_cost([steep_case]) == pytest.approx(0.115 + 0.001)
 
 
 def test_no_case_is_sent_twice_if_every_model_refuses_a_temperature() -> None:

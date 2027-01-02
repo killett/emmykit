@@ -32,7 +32,7 @@ from emmykit.llm import (
     NotClearedError,
     SelectionContext,
 )
-from emmykit.llm.catalogue import Catalogue, HostInfo
+from emmykit.llm.catalogue import Catalogue, HostInfo, PriceTier
 from emmykit.llm.failover import Cooldowns, FailoverError, NotReadyError
 from emmykit.llm.litellm_transport import LiteLLMTransport
 from emmykit.llm.local_transport import LocalTransport
@@ -190,6 +190,61 @@ def _query(log: Path, query: str) -> list[Any]:
 
 
 # ---- the result ----
+
+
+def _mini_dear_when_long() -> Catalogue:
+    """Return the sample with a gpt-5-mini that costs ten times as much beyond 1,000 tokens."""
+    whole = sample_catalogue()
+    tier = PriceTier(1_000, 2.5e-6, 10e-6)
+    return whole.extended([], [replace(whole.entries[MINI], price_tiers=(tier,))])
+
+
+@pytest.mark.parametrize(("tokens_in", "cost"), [(1000, 0.00075), (2000, 0.01)])
+def test_the_cost_of_a_long_prompt_is_at_its_own_price(
+    tokens_in: int, cost: float
+) -> None:
+    """Fails if a long prompt is reported at the price of a short one.
+
+    2,000 tokens at $2.50 a million are $0.005, and 500 at $10 are $0.005.
+    """
+    fake = ScriptedTransport(Reply("x", "stop", tokens_in=tokens_in, tokens_out=500))
+    models = applied(fake, catalogue=_mini_dear_when_long(), candidate_models=[MINI])
+    assert models.complete(PROMPT).cost == pytest.approx(cost)
+
+
+@pytest.mark.parametrize(("assumed", "chosen"), [(1000, MINI), (2000, LUNA)])
+def test_the_cheapest_model_is_the_cheapest_for_that_length(
+    assumed: int, chosen: str
+) -> None:
+    """Fails if a model is picked for a price that the expected prompt does not get.
+
+    gpt-6-luna costs $0.50 and $2.00 a million at any length.
+    """
+    models = applied(
+        ScriptedTransport(),
+        catalogue=_mini_dear_when_long(),
+        candidate_models=[MINI, LUNA],
+        assumed_prompt_tokens=assumed,
+    )
+    assert models.alternative_model(strategy="cheapest").name == chosen
+
+
+@pytest.mark.parametrize("unpriced", [[], ["openai/gpt-free"]])
+def test_a_cost_limit_counts_the_price_of_a_long_prompt(unpriced: list[str]) -> None:
+    """Fails if a model passes max_estimated_cost at a price it will not have.
+
+    For 2,000 tokens in and 10 out it costs $0.0051, and $0.00051 at the base price.
+    A model without a price is costed as the dearest one, so it does not pass either.
+    """
+    with pytest.raises(RuntimeError, match=r"Cheapest is .* at ~\$0\.0051 "):
+        applied(
+            ScriptedTransport(),
+            catalogue=_mini_dear_when_long(),
+            candidate_models=[MINI, *unpriced],
+            allow_unknown_price=True,
+            assumed_prompt_tokens=2000,
+            max_estimated_cost=0.001,
+        )
 
 
 def test_complete_reports_who_answered_and_what_it_cost() -> None:

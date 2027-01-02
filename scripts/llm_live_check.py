@@ -216,7 +216,7 @@ def choose_cases(
         ]
     known = [row for row in priced if row.context]
     if long_prompt and known:
-        row = min(known, key=lambda row: (row.context or 0) * (row.price_input or 0))
+        row = min(known, key=lambda row: row.cost_of(row.context or 0, 0))
         words = (row.context or 0) * 11 // 10
         cases.append(Case("prompt too long", row, words=words))
     return cases
@@ -227,8 +227,7 @@ def most_it_can_cost(cases: Iterable[Case]) -> float:
     # With a wrong key only the model behind is billed.
     billed = ((case, case.behind or case.row) for case in cases)
     return sum(
-        (100 + TOKENS_PER_WORD * case.words) * (row.price_input or 0)
-        + case.max_tokens * (row.price_output or 0)
+        row.cost_of(100 + TOKENS_PER_WORD * case.words, case.max_tokens)
         for case, row in billed
     )
 

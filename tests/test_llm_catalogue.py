@@ -12,6 +12,7 @@ from emmykit.llm.catalogue import (
     Catalogue,
     CatalogueEntry,
     HostInfo,
+    PriceTier,
     active_hosts,
     credentials_present,
     redirect_variables,
@@ -242,6 +243,44 @@ def test_price_is_unknown_when_missing_or_zero_on_a_remote_host(
         CatalogueEntry(host="h", model_id="m", display_name="m", **kwargs).price_known
         is known
     )
+
+
+@pytest.mark.parametrize(
+    ("tokens_in", "dollars"),
+    [(1_000, 0.0006), (100_000, 0.0105), (100_001, 0.0525005), (150_000, 0.0775)],
+)
+def test_a_long_prompt_raises_the_price_of_the_whole_request(
+    tokens_in: int, dollars: float
+) -> None:
+    """Fails if the limit is off by one, or only the tokens beyond it cost more.
+
+    Anthropic's prices for Claude Haiku 5.5: $0.10 and $0.50 a million up to 100,000
+    tokens of prompt, and $0.50 and $2.50 for a request with more. 1,000 tokens out.
+    """
+    row = CatalogueEntry(
+        host="h",
+        model_id="m",
+        display_name="m",
+        price_input=0.1e-6,
+        price_output=0.5e-6,
+        price_tiers=(PriceTier(100_000, 0.5e-6, 2.5e-6),),
+    )
+    assert row.cost_of(tokens_in, 1_000) == pytest.approx(dollars)
+
+
+@pytest.mark.parametrize("order", [1, -1])
+@pytest.mark.parametrize(
+    ("tokens_in", "dollars"), [(10, 10.0), (11, 22.0), (20, 40.0), (21, 63.0)]
+)
+def test_the_highest_limit_that_is_passed_counts(
+    tokens_in: int, dollars: float, order: int
+) -> None:
+    """Fails if the first tier that fits wins, or their order in the source matters."""
+    tiers = (PriceTier(10, 2.0, 0.0), PriceTier(20, 3.0, 0.0))[::order]
+    row = CatalogueEntry(
+        host="h", model_id="m", display_name="m", price_input=1.0, price_tiers=tiers
+    )
+    assert row.cost_of(tokens_in, 5) == dollars
 
 
 @pytest.mark.parametrize(

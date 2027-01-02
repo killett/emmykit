@@ -32,11 +32,11 @@ def _keep_rows(data: dict[str, Any], count: int) -> None:
     assert total == count
 
 
-def test_the_file_has_the_version_2_layout() -> None:
+def test_the_file_has_the_version_3_layout() -> None:
     """Fails if a key is renamed or dropped, which would break cache and snapshot."""
     data = reduce_models_dev(models_dev_sample(), fetched_at=FETCHED, etag='"abc"')
     assert {key: data[key] for key in ("format", "source", "fetched_at", "etag")} == {
-        "format": 2,
+        "format": 3,
         "source": "models.dev",
         "fetched_at": "2026-12-24T12:00:00+00:00",
         "etag": '"abc"',
@@ -58,12 +58,70 @@ def test_the_file_has_the_version_2_layout() -> None:
         "max_output": 64_000,
         "price_input": pytest.approx(5e-06),
         "price_output": pytest.approx(2e-05),
+        "price_tiers": [],
         "type": None,
         "status": None,
         "temperature": True,
         "open_weights": False,
         "output": ["text"],
     }
+
+
+def _tier(size: object, **prices: object) -> dict[str, Any]:
+    """Word a price tier as models.dev does, in USD per million tokens."""
+    return {**prices, "cache_read": 0.1, "tier": {"type": "context", "size": size}}
+
+
+def _with_tiers(tiers: object) -> dict[str, Any]:
+    """Reduce the sample with these tiers for gpt-6-sol."""
+    sample = models_dev_sample()
+    sample["openai"]["models"]["gpt-6-sol"]["cost"]["tiers"] = tiers
+    return reduce_models_dev(sample, fetched_at=FETCHED)
+
+
+def test_the_prices_of_long_prompts_survive_the_file() -> None:
+    """Fails if tiers are dropped, stay per million, or come back from a cache changed."""
+    data = _with_tiers([_tier(272_000, input=10, output=30)])
+    stored = json.loads(json.dumps(data))
+    row = parse_catalogue_file(stored, layer="cache").resolve("openai/gpt-6-sol")
+    [tier] = row.price_tiers
+    assert tier.above == 272_000
+    assert (tier.input, tier.output) == pytest.approx((1e-05, 3e-05))
+
+
+@pytest.mark.parametrize(
+    "tiers",
+    [
+        None,
+        "tiers",
+        {"input": 10},
+        [None],
+        [_tier(None, input=10, output=30)],
+        [_tier(True, input=10, output=30)],
+        [_tier(0, input=10, output=30)],
+        [_tier(272_000, input=10)],
+        [_tier(272_000, input=-1, output=30)],
+        [_tier(272_000, input=0, output=30)],
+        [{"input": 10, "output": 30}],
+        [{"input": 10, "output": 30, "tier": {"type": "hour", "size": 20}}],
+    ],
+)
+def test_a_tier_that_cannot_be_read_is_left_out(tiers: object) -> None:
+    """Fails if a broken tier stops the download, or prices a request at nothing."""
+    row = parse_catalogue_file(_with_tiers(tiers), layer="memory").resolve(
+        "openai/gpt-6-sol"
+    )
+    assert row.price_tiers == ()
+    assert row.price_known
+
+
+@pytest.mark.parametrize("tiers", [None, 4, [4], [{"above": 9}], [{"input": 1}]])
+def test_a_cache_file_with_a_broken_tier_is_still_read(tiers: object) -> None:
+    """Fails if the parser trusts the tiers of a cache file."""
+    data = _reduced()
+    data["hosts"]["openai"]["models"]["gpt-6-sol"]["price_tiers"] = tiers
+    row = parse_catalogue_file(data, layer="cache").resolve("openai/gpt-6-sol")
+    assert row.price_tiers == ()
 
 
 def test_prices_become_dollars_per_token_and_a_missing_cost_is_none() -> None:
@@ -218,11 +276,14 @@ def test_a_row_without_an_input_limit_has_none(stated: dict[str, Any]) -> None:
     assert row.max_input is None
 
 
-def test_a_file_of_the_earlier_format_is_refused() -> None:
-    """Fails if a format 1 cache, which has no input limits, stays in use."""
+@pytest.mark.parametrize("earlier", [1, 2])
+def test_a_file_of_an_earlier_format_is_refused(earlier: int) -> None:
+    """Fails if a cache without input limits, or prices of long prompts, stays in use."""
     data = _reduced()
-    data["format"] = 1
-    with pytest.raises(CatalogueDataError, match="Unsupported catalogue format: 1"):
+    data["format"] = earlier
+    with pytest.raises(
+        CatalogueDataError, match=f"Unsupported catalogue format: {earlier}"
+    ):
         validate_catalogue_file(data)
 
 
@@ -313,7 +374,7 @@ def test_validation_rejects_a_damaged_file(damage: str, message: str) -> None:
     """Fails if that check is missing and a damaged file would replace a good one."""
     data = _reduced()
     if damage == "format":
-        data["format"] = 3
+        data["format"] = 99
     elif damage == "no_mistral":
         del data["hosts"]["mistral"]
     elif damage == "empty_openai":
