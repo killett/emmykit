@@ -86,6 +86,9 @@ of 2026-12-29". Its safe fixes were made on 2026-12-29 and 30 on the branch
 which also settle the last entries of the notes. Nothing is open there. All of it is
 in 0.13.0; CHANGELOG.md lists what changed.
 
+**Google's API** — tried live and cleared on 2027-01-01, merged the same day (pull
+request #19) and released as 0.14.0. Nothing is open.
+
 ## Deferred items
 
 - **Logging, left as it is (Claude's recommendation, 2026-12-27; the owner
@@ -188,7 +191,8 @@ Found in the live check of Google (2027-01-01):
 - The catalogue cannot tell that a provider has closed a model to new users, as
   Google has `gemini-2.5-flash-lite`, its cheapest. Such a model can be chosen first
   and costs a refused request before the next one is asked. An override of `false` in
-  the policy file leaves it out, in cleared-only mode.
+  the policy file leaves it out, in cleared-only mode. Left as it is (owner,
+  2027-01-01): "We can ignore it". An `LLMs` object asks such a model only once.
 - If the cleared policy leaves out every model of the hosts that have a key, the
   error ("No candidates available after filtering. candidates=0") does not name the
   policy; only an INFO message does. `scripts/llm_live_check.py` then asks whether the
@@ -385,7 +389,7 @@ Deferred by the limiter plan (stage 4) and its reviews:
   bundled policy. It covers the host `google` only, not Vertex AI or a reseller.
   Google's address is not pinned, as those of OpenAI, Anthropic and Mistral are: in
   strict mode a redirect makes emmykit refuse Google instead. For Gemini, LiteLLM
-  1.73.6 and 1.114.2 read an address only from `GEMINI_API_BASE` and
+  1.73.6, 1.112.0, 1.114.2 and 1.116.0 read an address only from `GEMINI_API_BASE` and
   `litellm.api_base`, and both are noticed. Look again with each new LiteLLM: the
   decoy test does not cover Google.
 
@@ -452,8 +456,8 @@ Deferred by the limiter plan (stage 4) and its reviews:
   gets 1.112.0 or later. Two tests of the connect limit skip on 1.73.6.
   `RELEASING.md` step 1 has the commands that run `tests/test_llm*.py` with
   1.112.0 and with the current release.
-  Last done for 0.13.0 with 1.116.0, whose code was compared with that of 1.114.2:
-  one new address variable, `ANTHROPIC_GOOGLE_CLOUD_BASE_URL`, which does not reach
+  Last done for 0.14.0 with 1.116.0, the same as for 0.13.0. Its code was compared with
+  that of 1.114.2: one new address variable, `ANTHROPIC_GOOGLE_CLOUD_BASE_URL`, which does not reach
   the cleared hosts. It is in the decoy test.
   Measured with 1.73.6 and 1.114.2 against a local server, with the 60
   current models:

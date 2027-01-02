@@ -6,6 +6,10 @@ All notable changes to `emmykit` are documented here. Format follows
 
 ## [Unreleased]
 
+## [0.14.0] - 2027-01-01
+
+Google's own API can now be used where only cleared models are allowed.
+
 ### Changed
 
 - The bundled cleared policy clears Google's own API, so `only_cleared_models`, the
