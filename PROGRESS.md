@@ -58,6 +58,12 @@ was merged on 2026-12-27 (pull request #4) and released as 0.10.0.
   "model unavailable". Not seen: a real rate limit, the Gemini 4 models, a long
   prompt. The results are in the git-ignored `llm_live_google.json` and
   `llm_live_google2.json`; the same care applies.
+- **Live check of Google's pinned address (owner, 2027-01-01):** the code of the branch
+  `feat/pin-google-address`, in the same surroundings. `gemini-3.5-flash-lite` answered
+  through `LLMs` at `/v1beta`: its tokens were counted, a speed was measured, and
+  failover with a wrong key worked from Google to Mistral and back. The requests that
+  the script sends without `LLMs` still went to `/v1alpha`. Not seen: as above. The
+  results are in the git-ignored `llm_live_google3.json`; the same care applies.
 - Inputs: `src/emmykit/llm/`; `old_conversation/` (untracked, the owner's
   material — read, do not commit or edit without being asked).
 - Plan for stage 3 (transport and client), approved by the owner on
@@ -89,8 +95,8 @@ in 0.13.0; CHANGELOG.md lists what changed.
 **Google's API** — tried live and cleared on 2027-01-01, merged the same day (pull
 request #19) and released as 0.14.0. Then, on the branch `feat/pin-google-address`:
 Google's address is pinned in strict mode, and two messages about the policy are
-clearer. **Next action:** the owner repeats the live check of Google, as its requests
-now go to `/v1beta`, where LiteLLM asks for most of its models at `/v1alpha`.
+clearer. Tried live on 2027-01-01, see above. Next action: merge it, and release it
+when the owner wants to.
 
 ## Deferred items
 
