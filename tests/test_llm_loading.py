@@ -185,33 +185,54 @@ def test_only_the_named_hosts_are_used() -> None:
     assert set(_load(environ, hosts=["mirror"]).catalogue.hosts) == {"mirror"}
 
 
-def _with_google() -> tuple[Catalogue, ClearedPolicy]:
-    """Return the sample with a cleared model on Google, a host with no known address."""
-    host = HostInfo(id="google", name="Google", env=("GEMINI_API_KEY",))
+def _with_xai() -> tuple[Catalogue, ClearedPolicy]:
+    """Return the sample with a cleared model on xAI, a host with no known address."""
+    host = HostInfo(id="xai", name="xAI", env=("XAI_API_KEY",))
     row = CatalogueEntry(
-        host="google", model_id="gemini-x", display_name="Gemini X", lab="google"
+        host="xai", model_id="grok-x", display_name="Grok X", lab="xai"
     )
     policy = _policy()
-    cleared = replace(policy, cleared_hosts=policy.cleared_hosts | {"google"})
+    cleared = replace(
+        policy,
+        cleared_hosts=policy.cleared_hosts | {"xai"},
+        cleared_labs=policy.cleared_labs | {"xai"},
+    )
     return sample_catalogue().extended([host], [row]), cleared
 
 
 def test_strict_mode_leaves_out_a_redirected_host_and_reports_it() -> None:
     """Fails if rows that would be sent elsewhere are kept, scored or not reported."""
-    catalogue, policy = _with_google()
-    environ = {**KEYS, "GEMINI_API_KEY": "k"}
-    assert (
-        "google" in _load(environ, catalogue=catalogue, policy=policy).catalogue.hosts
-    )
+    catalogue, policy = _with_xai()
+    environ = {**KEYS, "XAI_API_KEY": "k"}
+    assert "xai" in _load(environ, catalogue=catalogue, policy=policy).catalogue.hosts
 
-    environ["GEMINI_API_BASE"] = "http://elsewhere"
+    environ["XAI_API_BASE"] = "http://elsewhere"
     loaded = _load(environ, catalogue=catalogue, policy=policy)
 
     assert set(loaded.catalogue.hosts) == {"openai", "mistral"}
     assert set(loaded.catalogue.entries) == CLEARED
     assert set(loaded.verdicts) == set(loaded.scores) == CLEARED
-    assert loaded.left_out == {"google": ["GEMINI_API_BASE"]}
+    assert loaded.left_out == {"xai": ["XAI_API_BASE"]}
     assert loaded.redirected == {}
+
+
+def test_strict_mode_names_the_hosts_of_which_no_row_is_cleared() -> None:
+    """Fails if a host the policy empties is missed, or one it only thins is named.
+
+    The sample's Mistral also serves models of uncleared labs.
+    """
+    catalogue, _ = _with_xai()
+    environ = {**KEYS, "XAI_API_KEY": "k"}
+    assert _load(environ, catalogue=catalogue).uncleared == ["xai"]
+    assert _load(environ, catalogue=catalogue, strict=False).uncleared == []
+
+
+def test_a_redirected_host_is_not_blamed_on_the_policy() -> None:
+    """Fails if a cleared host left out for a variable also counts as uncleared."""
+    catalogue, policy = _with_xai()
+    environ = {**KEYS, "XAI_API_KEY": "k", "XAI_API_BASE": "http://elsewhere"}
+    loaded = _load(environ, catalogue=catalogue, policy=policy)
+    assert (list(loaded.left_out), loaded.uncleared) == (["xai"], [])
 
 
 def test_strict_mode_keeps_a_host_whose_own_address_is_known() -> None:

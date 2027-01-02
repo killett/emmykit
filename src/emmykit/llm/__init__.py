@@ -68,10 +68,11 @@ matches it. Every local server is listed as "local", not under its own name.
 An override decides for one model. true cannot lift a denial: with
 only_cleared_models it then raises PolicyConflictError.
 
-With only_cleared_models, a request to OpenAI, Anthropic or Mistral carries
-that host's own address and key, so a variable or setting that only redirects
-it, such as $OPENAI_BASE_URL or litellm.api_base, has no effect. Another remote
-host that is redirected is not used. No remote host is used while LiteLLM's
+With only_cleared_models, a request to OpenAI, Anthropic, Mistral or Google
+carries that host's own address and key, so a variable or setting that only
+redirects it, such as $OPENAI_BASE_URL or litellm.api_base, has no effect.
+Another remote host that is redirected is not used, nor is Google with a
+LiteLLM older than 1.112.0. No remote host is used while LiteLLM's
 proxy switch is on, or while it is set to use other models or to add headers
 (litellm.model_fallbacks, model_alias_map, headers or proxy_auth, or
 $OPENAI_CUSTOM_HEADERS). NotClearedError names what is in the way.
@@ -653,7 +654,7 @@ def _old_shapes(entries: Mapping[str, CatalogueEntry], hosts: Mapping[str, HostI
 # The attributes of LLMs that loading a config's models replaces. alternative_model() puts them back, and so does
 # _find_late_servers() when what a server offers cannot be loaded.
 _SET_BY_LOADING = ("_catalogue", "_scores", "_refresh_held_back", "_policy", "_policy_cache", "_entries", "_hosts",
-                   "_verdicts", "_endpoints", "_silent", "_left_out", "_found_late", "_speeds", "_model_info")
+                   "_verdicts", "_endpoints", "_silent", "_left_out", "_uncleared", "_found_late", "_speeds", "_model_info")
 
 class LLMs:
     """
@@ -712,6 +713,7 @@ class LLMs:
         self._speeds:                  Mapping[str, float] = {}  # tokens/sec by model, as read when models were loaded
         self._policy:                         ClearedPolicy | None = None
         self._left_out:                  Mapping[str, Sequence[str]] = {}  # host id -> what is in strict mode's way
+        self._uncleared:                 Sequence[str] = ()  # hosts in use of which the policy clears no model
         self._applied_cleared:                      frozenset[str] = frozenset()  # unlike the above, never a temporary config's
         self._model_info:   Mapping[str, Mapping[str, Any]] = MappingProxyType({})
         self._redirects_warned:                         set[str] = set()  # host ids; see _warn_redirected()
@@ -1067,8 +1069,12 @@ class LLMs:
                 eff = tmp
         if not eff:
             sample = dict(list(reasons_map.items())[:5])
+            by_policy = ""
+            if self._uncleared and not self._entries and self._policy is not None:
+                by_policy = (f"The cleared policy in {self._policy.source} clears no model of "
+                             f"{', '.join(self._uncleared)}, and only_cleared_models is set. ")
             raise RuntimeError(
-                "No candidates available after filtering. "
+                f"No candidates available after filtering. {by_policy}"
                 f"candidates={len(raw_candidates)}; reasons_sample={sample}. "
                 "Check allow_local_models, min_context_tokens, assumed_prompt_tokens, assumed_output_tokens, candidate_models, and provider availability."
             )
@@ -2043,6 +2049,7 @@ class LLMs:
                          self._limits_of(loaded.catalogue.entries, cfg), loaded.left_out,
                          rate_log.RateLog(cfg.rate_db_path).speeds() if cfg.rate_throttle else {})
         self._silent = tuple(endpoints[host.id] for host, rows in local if not rows)
+        self._uncleared = loaded.uncleared
 
     def _servers_without_models(self) -> list[LocalEndpoint]:
         """Return the declared local servers of which no model is loaded."""
@@ -2132,6 +2139,7 @@ class LLMs:
         self._verdicts   = verdicts
         self._endpoints  = endpoints
         self._left_out   = left_out
+        self._uncleared  = ()
         self._found_late = frozenset()
         self._silent     = ()
         self._speeds     = speeds

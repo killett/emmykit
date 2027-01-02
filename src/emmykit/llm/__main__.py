@@ -356,15 +356,17 @@ def _stale(document: str, fetched_at: datetime | None, now: datetime) -> list[st
 
 
 def _address_lines(
-    view: Catalogue, environ: Mapping[str, str]
+    view: Catalogue, cleared: Collection[str], environ: Mapping[str, str]
 ) -> tuple[list[str], list[str]]:
     """Report what changes where or how the requests of the hosts in view go.
 
     There is at most one line for a host. For one that strict mode cannot use, it
-    is the line of ``show --strict``, which names only what is in the way.
+    is the line of ``show --strict``, which names only what is in the way. There is
+    none for a host that is not cleared: strict mode never uses it, whatever is set.
 
     Args:
         view: The hosts in view.
+        cleared: The hosts that are cleared, or have a model that is.
         environ: Environment variables, which may redirect a host.
 
     Returns:
@@ -373,6 +375,8 @@ def _address_lines(
     """
     ignored, problems = [], []
     for host_id, host in sorted(view.hosts.items()):
+        if host_id not in cleared:
+            continue
         if in_the_way := obstacles(host, environ):
             problems.append(_not_usable(host_id, in_the_way))
         elif variables := redirects(host, environ):
@@ -420,7 +424,12 @@ def _check(
     general = sum(row.general.value is not None for row in loaded.scores.values())
     code = sum(row.code.value is not None for row in loaded.scores.values())
     print(f"skills: general known for {general} of {count}, code for {code} of {count}")
-    ignored, address_problems = _address_lines(view, environ)
+    cleared = policy.cleared_hosts | {
+        view.entries[name].host
+        for name, verdict in loaded.verdicts.items()
+        if verdict.cleared
+    }
+    ignored, address_problems = _address_lines(view, cleared, environ)
     for line in ignored:
         print(line)
     problems = [] if view.entries else [f"nothing checked: {_NOTHING_IN_VIEW}"]

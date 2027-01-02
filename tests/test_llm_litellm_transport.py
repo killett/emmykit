@@ -76,6 +76,7 @@ ADDRESS_VARIABLES = {
     "anthropic": ("ANTHROPIC_BASE_URL",),
     # LiteLLM 1.73.6 reads only the second for a chat.
     "mistral": ("MISTRAL_API_BASE", "MISTRAL_AZURE_API_BASE"),
+    "google": ("GEMINI_API_BASE",),
 }
 KEY = "sk-test-0123456789abcdef"
 PROMPT = "Why do the zonal jets in the abyssal Pacific\nalternate with latitude?"
@@ -141,6 +142,11 @@ def elsewhere() -> Iterator[Server]:
     """Run a second server, which must see nothing."""
     with serve(reply("openai")) as server:
         yield server
+
+
+def is_old_litellm() -> bool:
+    """Say whether the LiteLLM here is older than the `llm` extra allows."""
+    return tuple(int(n) for n in version("litellm").split(".")[:3]) < (1, 112, 0)
 
 
 def make_host(host: str) -> HostInfo:
@@ -243,8 +249,7 @@ def test_connecting_has_a_limit_of_its_own(
     provider: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Fails if a host that ignores us is waited for as long as an answer."""
-    release = tuple(int(part) for part in version("litellm").split(".")[:3])
-    if provider != "openai" and release < (1, 112, 0):
+    if provider != "openai" and is_old_litellm():
         pytest.skip("before 1.112.0, LiteLLM keeps the limit for OpenAI only")
     monkeypatch.setattr(litellm_transport, "CONNECT_TIMEOUT", 0.2)
     with unreachable() as url:
@@ -1177,8 +1182,8 @@ def test_can_pin_knows_the_providers_and_local_servers(
     [
         ("openai", [SWITCH, "litellm.headers", CUSTOM]),
         (
-            "google",
-            ["GEMINI_API_BASE", SWITCH, "litellm.api_base", "litellm.headers", CUSTOM],
+            "xai",
+            ["XAI_API_BASE", SWITCH, "litellm.api_base", "litellm.headers", CUSTOM],
         ),
     ],
 )
@@ -1190,14 +1195,14 @@ def test_obstacles_are_named_unless_the_known_address_overrules_them(
     monkeypatch.setitem(sys.modules, "litellm", module)  # type: ignore[arg-type]
     environ = {
         "OPENAI_BASE_URL": "http://x",
-        "GEMINI_API_BASE": "http://x",
+        "XAI_API_BASE": "http://x",
         SWITCH: "True",
         CUSTOM: "X-Any: x",
     }
     assert sorted(obstacles(make_host(host), environ)) == sorted(expected)
 
 
-@pytest.mark.parametrize("host", ["openai", "google"])
+@pytest.mark.parametrize("host", ["openai", "xai"])
 def test_a_setting_that_nobody_knows_to_be_harmless_is_an_obstacle(
     host: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1219,6 +1224,7 @@ def test_a_setting_that_nobody_knows_to_be_harmless_is_an_obstacle(
         ("openai", "api.openai.com"),
         ("anthropic", "api.anthropic.com"),
         ("mistral", "api.mistral.ai"),
+        ("google", "generativelanguage.googleapis.com"),
     ],
 )
 def test_the_default_addresses_are_the_providers_own(
@@ -1229,6 +1235,8 @@ def test_the_default_addresses_are_the_providers_own(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Fails if a transport made without addresses does not pin the real ones."""
+    if provider == "google" and is_old_litellm():
+        pytest.skip("before 1.112.0, LiteLLM gets Google's address wrong")
     set_address(monkeypatch, provider, elsewhere)
     with pytest.raises(TransientError) as caught:
         LiteLLMTransport().send(make_request(provider))
@@ -1243,12 +1251,78 @@ def test_host_addresses() -> None:
         "openai": "https://api.openai.com/v1",
         "anthropic": "https://api.anthropic.com",
         "mistral": "https://api.mistral.ai/v1",
+        "google": "https://generativelanguage.googleapis.com/v1beta",
     }
+
+
+def test_google_is_asked_at_its_own_address_with_its_own_key(
+    litellm: Any, elsewhere: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fails if a redirect wins, or the model or the key ends up in the wrong place.
+
+    The path and the header are those of Google's own documentation.
+    """
+    if is_old_litellm():
+        pytest.skip("before 1.112.0, LiteLLM gets Google's address wrong")
+    monkeypatch.setenv("GEMINI_API_BASE", elsewhere.url)
+    monkeypatch.setattr(litellm, "api_base", elsewhere.url)
+    monkeypatch.setattr(litellm, "api_key", "the-programs-key")
+    with serve(reply("google")) as server:
+        answer = transport_to(server).send(make_request("google"))
+    (request,) = server.received
+    assert answer.text == "pong"
+    assert request.path == "/v1beta/models/gemini-3-pro:generateContent"
+    assert {n: v for n, v in request.headers.items() if n in CREDENTIAL_HEADERS} == {
+        "x-goog-api-key": KEY
+    }
+    assert elsewhere.received == []
+
+
+@pytest.mark.parametrize(
+    ("release", "given"),
+    [
+        ("1.73.6", False),
+        ("1.111.99", False),
+        ("1.112.0", True),
+        ("2.0", True),
+        (None, True),
+        ("unknown", True),
+    ],
+)
+def test_only_a_new_enough_litellm_is_given_googles_address(
+    release: str | None,
+    given: bool,
+    pretended: Callable[[str | None], Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Fails if an old LiteLLM, which garbles it, gets it, or a redirect then counts less.
+
+    Before 1.112.0 LiteLLM loses the model's name and sends the key as a token.
+    """
+    pretended(release)
+    asked: list[dict[str, Any]] = []
+
+    def completion(**arguments: Any) -> Any:
+        asked.append(arguments)
+        return PONG
+
+    monkeypatch.setattr(sys.modules["litellm"], "completion", completion)
+
+    LiteLLMTransport().send(make_request("google"))
+
+    own = "https://generativelanguage.googleapis.com/v1beta"
+    assert [(kw.get("api_base"), kw["api_key"]) for kw in asked] == [
+        (own if given else None, KEY)
+    ]
+    redirect = {"GEMINI_API_BASE": "http://x"}
+    assert can_pin(make_host("google"), {})
+    assert can_pin(make_host("google"), redirect) is given
+    assert can_pin(make_host("openai"), {"OPENAI_BASE_URL": "http://x"})
 
 
 @pytest.mark.parametrize(
     "how",
-    ["GEMINI_API_BASE", "litellm.api_base", *STRONGER],
+    ["XAI_API_BASE", "litellm.api_base", *STRONGER],
 )
 def test_a_redirected_host_without_an_address_is_refused(
     how: str,
@@ -1260,7 +1334,7 @@ def test_a_redirected_host_without_an_address_is_refused(
     """Fails if strict mode sends where a redirect points, or does not say why not."""
     redirect_everything(monkeypatch, litellm, how, elsewhere.url)
     with pytest.raises(RequestRejectedError) as caught:
-        LiteLLMTransport().send(make_request("google"))
+        LiteLLMTransport().send(make_request("xai"))
     assert how in str(caught.value)
     assert elsewhere.url not in str(caught.value)
     assert elsewhere.received == []
@@ -1526,6 +1600,7 @@ def test_a_useless_count_is_none(
 
 
 # ---- a quoted prompt is not the refusal's own words ----
+
 
 def _asking(prompt: str) -> Request:
     """Build an OpenAI request with a prompt."""

@@ -62,10 +62,12 @@ MINIMUM_LITELLM: Final = "1.112.0"
 PROVIDER_PREFIX: Final[dict[str, str]] = {"google": "gemini"}
 
 # Where a request goes in strict mode. LiteLLM adds "/v1" for Anthropic itself.
+# Which of them LiteLLM can be given depends on its version: see host_addresses().
 HOST_ADDRESS: Final[dict[str, str]] = {
     "openai": "https://api.openai.com/v1",
     "anthropic": "https://api.anthropic.com",
     "mistral": "https://api.mistral.ai/v1",
+    "google": "https://generativelanguage.googleapis.com/v1beta",
 }
 
 # The OpenAI library adds the headers named here to its requests.
@@ -110,13 +112,14 @@ _SHORT_QUOTA: Final = re.compile(r"per[\s_-]?(?:minute|second)")
 class LiteLLMTransport:
     """Sends to every host that is not local, and to a host that is not known."""
 
-    def __init__(self, *, addresses: Mapping[str, str] = HOST_ADDRESS) -> None:
+    def __init__(self, *, addresses: Mapping[str, str] | None = None) -> None:
         """Set the addresses used in strict mode.
 
         Args:
-            addresses: Host id -> the host's own address.
+            addresses: Host id -> the host's own address, by default those of
+                ``host_addresses()``.
         """
-        self._addresses = dict(addresses)
+        self._addresses = dict(host_addresses() if addresses is None else addresses)
 
     def handles(self, host: HostInfo | None) -> bool:
         """Say whether this transport sends to a host.
@@ -249,15 +252,38 @@ def _import_litellm() -> Any:
     return litellm
 
 
-@functools.cache  # so once per process
-def _warn_if_too_old() -> None:
-    """Warn if the LiteLLM that is installed is older than what the extra asks for."""
+def _too_old() -> str | None:
+    """Return the version of LiteLLM if it is older than what the extra asks for.
+
+    Returns:
+        The version; ``None`` if it is new enough, unreadable or not installed.
+    """
     try:
         installed = version("litellm")
     except PackageNotFoundError:
-        return
+        return None
     release = _release(installed)
-    if release and release < _release(MINIMUM_LITELLM):
+    return installed if release and release < _release(MINIMUM_LITELLM) else None
+
+
+def host_addresses() -> dict[str, str]:
+    """Return the hosts' own addresses that the installed LiteLLM can be given.
+
+    Given Google's, a LiteLLM older than what the extra asks for loses the model's
+    name and sends the key as a token. So Google has none there, and strict mode
+    refuses it if anything redirects it.
+
+    Returns:
+        Host id -> the host's own address.
+    """
+    left_out = {"google"} if _too_old() else set()
+    return {host: at for host, at in HOST_ADDRESS.items() if host not in left_out}
+
+
+@functools.cache  # so once per process
+def _warn_if_too_old() -> None:
+    """Warn if the LiteLLM that is installed is older than what the extra asks for."""
+    if installed := _too_old():
         _log.warning(
             "LiteLLM %s is older than %s: a request to a host that does not let us "
             "connect can take as long as one that is answered slowly, except to "
@@ -362,14 +388,15 @@ def library_redirects() -> list[str]:
 def can_pin(
     host: HostInfo,
     environ: Mapping[str, str],
-    addresses: Mapping[str, str] = HOST_ADDRESS,
+    addresses: Mapping[str, str] | None = None,
 ) -> bool:
     """Say whether requests can be kept at a host's own address.
 
     Args:
         host: The host.
         environ: Environment variables, such as ``os.environ``.
-        addresses: Host id -> the host's own address.
+        addresses: Host id -> the host's own address, by default those of
+            ``host_addresses()``.
 
     Returns:
         ``True`` if nothing redirects the host or adds headers, or if its address is
@@ -381,7 +408,7 @@ def can_pin(
 def obstacles(
     host: HostInfo,
     environ: Mapping[str, str],
-    addresses: Mapping[str, str] = HOST_ADDRESS,
+    addresses: Mapping[str, str] | None = None,
 ) -> list[str]:
     """List what keeps requests from a host's own address and key alone.
 
@@ -391,7 +418,8 @@ def obstacles(
     Args:
         host: The host.
         environ: Environment variables, such as ``os.environ``.
-        addresses: Host id -> the host's own address.
+        addresses: Host id -> the host's own address, by default those of
+            ``host_addresses()``.
 
     Returns:
         Names of variables and settings; none if ``can_pin`` is true, as it is for
@@ -403,7 +431,7 @@ def obstacles(
     # Not a redirect of the address, so redirects() does not list it.
     if environ.get(_HEADER_VARIABLE, "").strip():
         found.append(_HEADER_VARIABLE)
-    if host.id not in addresses:
+    if host.id not in (host_addresses() if addresses is None else addresses):
         return found
     return [
         name

@@ -1681,12 +1681,12 @@ def test_alternative_model_leaves_nothing_behind(
     """
     for var in ("ANTHROPIC_API_KEY", "MISTRAL_API_KEY", "MIRROR_API_KEY"):
         monkeypatch.setenv(var, "k")
-    google, policy = _with_google(monkeypatch, tmp_path)
+    xai, policy = _with_xai(monkeypatch, tmp_path)
 
     def load(cache_dir: Path, *, refresh: str, **kwargs: Any) -> Catalogue:
         if refresh not in ("auto", "never"):
             raise ValueError(refresh)
-        return replace(google, layer="snapshot" if refresh == "never" else "cache")
+        return replace(xai, layer="snapshot" if refresh == "never" else "cache")
 
     monkeypatch.setattr(llm, "load_catalogue", load)
     monkeypatch.setattr(llm, "load_scores", lambda *args, **kwargs: sample_scores())
@@ -1697,7 +1697,7 @@ def test_alternative_model_leaves_nothing_behind(
     shown   = (dict(models.model_info), models.describe_selection(), models.selected, models.get_config())
     assert shown[1]["catalogue"]["layer"] == "snapshot"
 
-    monkeypatch.setenv("GEMINI_API_BASE", ELSEWHERE)  # a strict look leaves this host out
+    monkeypatch.setenv("XAI_API_BASE", ELSEWHERE)  # a strict look leaves this host out
     look = {"only_local_models": False, "allow_local_models": False, **overrides}
     if error is None:
         assert models.alternative_model(strategy=strategy, **look).host == "mistral"
@@ -1951,11 +1951,10 @@ def test_a_deprecated_model_named_in_a_call_is_sent_with_its_row(name: str, capl
     assert "openai/old" not in models.model_info
 
 
-def test_a_deprecated_model_is_asked_for_under_the_litellm_name_of_its_host(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+def test_a_deprecated_model_is_asked_for_under_the_litellm_name_of_its_host(monkeypatch: pytest.MonkeyPatch) -> None:
     """Fails if LiteLLM is given `google/...`, a provider that it does not know."""
-    cat, _ = _with_google(monkeypatch, tmp_path)
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    cat = _google_catalogue(lab="google", context=100_000)
     old = replace(cat.entries["google/gemini-x"], model_id="gemini-old", status="deprecated")
     asked: list[str] = []
 
@@ -2197,33 +2196,63 @@ def _google_catalogue(**fields: Any) -> Catalogue:
     return sample_catalogue().extended([host], [row])
 
 
-def _with_google(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> tuple[Catalogue, Path]:
-    """Set a Google key; return the sample with a Google model, and a policy file that clears it.
+def _with_xai(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> tuple[Catalogue, Path]:
+    """Set an xAI key; return the sample with an xAI model, and a policy file that clears it.
 
-    Google's own address is not among those that strict mode knows.
+    xAI's own address is not among those that strict mode knows.
     """
-    monkeypatch.setenv("GEMINI_API_KEY", "k")
-    catalogue = _google_catalogue(lab="google", context=100_000)
-    return catalogue, _policy_file(tmp_path, '"google/gemini-x" = true')
+    monkeypatch.setenv("XAI_API_KEY", "k")
+    host = HostInfo(id="xai", name="xAI", env=("XAI_API_KEY",))
+    row = CatalogueEntry(host="xai", model_id="grok-x", display_name="Grok X", price_input=1e-6, price_output=1e-6,
+                         lab="xai", context=100_000)
+    return sample_catalogue().extended([host], [row]), _policy_file(tmp_path, '"xai/grok-x" = true')
+
+
+def test_the_policy_is_named_if_it_leaves_no_model(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Fails if somebody with a key for an uncleared host alone is not told why nothing is left."""
+    catalogue, _ = _with_xai(monkeypatch, tmp_path)
+    models = LLMs(catalogue=catalogue)
+    with pytest.raises(RuntimeError, match="^No candidates available") as caught:
+        models.apply_config(LLMConfig(**STRICT, hosts=["xai"], policy_path=DEFAULT_POLICY_PATH))
+    assert f"The cleared policy in {DEFAULT_POLICY_PATH} clears no model of xai" in str(caught.value)
+    assert "only_cleared_models" in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        {**STRICT, "hosts": ["openai"], "min_context_tokens": 10**9},  # cleared, but too small
+        {**STRICT, "hosts": ["anthropic"]},  # cleared, but without a key
+        {**LENIENT, "hosts": ["xai"], "min_context_tokens": 10**9},  # nothing has to be cleared
+    ],
+)
+def test_the_policy_is_not_blamed_for_what_it_did_not_do(
+    config: dict[str, Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Fails if the policy is named whenever no model is left."""
+    catalogue, _ = _with_xai(monkeypatch, tmp_path)
+    with pytest.raises(RuntimeError, match="^No candidates available") as caught:
+        LLMs(catalogue=catalogue).apply_config(LLMConfig(**config, policy_path=DEFAULT_POLICY_PATH))
+    assert "policy" not in str(caught.value)
 
 
 def test_strict_mode_leaves_out_a_host_that_a_variable_redirects(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, tmp_path: Path
 ) -> None:
     """Fails if cleared rows are loaded although LiteLLM would send them elsewhere, or the URL is logged."""
-    catalogue, policy = _with_google(monkeypatch, tmp_path)
+    catalogue, policy = _with_xai(monkeypatch, tmp_path)
     models = LLMs(catalogue=catalogue)
     models.apply_config(LLMConfig(**STRICT, policy_path=policy))
-    assert "google/gemini-x" in models.model_info
+    assert "xai/grok-x" in models.model_info
 
-    monkeypatch.setenv("GEMINI_API_BASE", ELSEWHERE)
-    monkeypatch.setenv("GOOGLE_BASE_URL", ELSEWHERE)
+    monkeypatch.setenv("XAI_API_BASE", ELSEWHERE)
+    monkeypatch.setenv("XAI_BASE_URL", ELSEWHERE)
     models.apply_config(LLMConfig(**STRICT, policy_path=policy))
     assert {entry["host"] for entry in models.model_info.values()} == {"openai"}
     assert {row.host for row in models._entries.values()} == {"openai"}
-    [warning] = [r.getMessage() for r in caplog.records if "GEMINI_API_BASE" in r.getMessage()]
-    assert warning == ("Host google is left out: its requests cannot be kept to the cleared host and its own key, "
-                       "because GEMINI_API_BASE, GOOGLE_BASE_URL is set")
+    [warning] = [r.getMessage() for r in caplog.records if "XAI_API_BASE" in r.getMessage()]
+    assert warning == ("Host xai is left out: its requests cannot be kept to the cleared host and its own key, "
+                       "because XAI_API_BASE, XAI_BASE_URL is set")
     assert "hunter2" not in caplog.text
 
 
@@ -2321,12 +2350,12 @@ def test_strict_mode_refuses_a_host_redirected_after_loading(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, when: str
 ) -> None:
     """Fails if the variables are read only when the models are loaded, or only before the throttle."""
-    catalogue, policy = _with_google(monkeypatch, tmp_path)
+    catalogue, policy = _with_xai(monkeypatch, tmp_path)
     models = LLMs(catalogue=catalogue, transports=[ScriptedTransport(otherwise=_refuse)])
     models.apply_config(LLMConfig(**STRICT, policy_path=policy))
 
     def redirect(**kwargs: object) -> tuple[float, None]:
-        monkeypatch.setenv("GEMINI_API_BASE", ELSEWHERE)
+        monkeypatch.setenv("XAI_API_BASE", ELSEWHERE)
         return 0.0, None
 
     if when == "before":
@@ -2334,8 +2363,8 @@ def test_strict_mode_refuses_a_host_redirected_after_loading(
         monkeypatch.setattr(models, "_throttle_if_needed", lambda **kwargs: pytest.fail("refused too late"))
     else:
         monkeypatch.setattr(models, "_throttle_if_needed", redirect)
-    with pytest.raises(NotClearedError, match="because GEMINI_API_BASE is set") as excinfo:
-        models.send_prompt("hi", "sys", model="gemini-x", temperature=0.0)
+    with pytest.raises(NotClearedError, match="because XAI_API_BASE is set") as excinfo:
+        models.send_prompt("hi", "sys", model="grok-x", temperature=0.0)
     assert "hunter2" not in str(excinfo.value)
 
 
@@ -2344,13 +2373,13 @@ def test_strict_mode_refuses_remote_models_while_litellm_has_a_global_address(
 ) -> None:
     """Fails if `litellm.api_base` is ignored for a host of unknown address, or blocks a local one."""
     fake = ScriptedTransport()
-    catalogue, policy = _with_google(monkeypatch, tmp_path)
+    catalogue, policy = _with_xai(monkeypatch, tmp_path)
     models = LLMs(catalogue=catalogue, transports=[fake])
     monkeypatch.setattr(models, "_http_get_json", _serving("llama-local"))
     models.apply_config(LLMConfig(**STRICT, rate_throttle=False, policy_path=policy, local_endpoints=[LLAMACPP]))
     _module(monkeypatch, api_base=ELSEWHERE)
     with pytest.raises(NotClearedError, match=r"litellm\.api_base") as excinfo:
-        models.send_prompt("hi", "sys", model="google/gemini-x", temperature=0.0)
+        models.send_prompt("hi", "sys", model="xai/grok-x", temperature=0.0)
     assert "hunter2" not in str(excinfo.value)
     assert fake.requests == []
     assert models.send_prompt("hi", "sys", model="llama-local", temperature=0.0) == "ok"
@@ -2482,13 +2511,13 @@ def test_strict_mode_loads_no_remote_row_that_an_address_cannot_keep(
     assert "hunter2" not in caplog.text
 
 
-@pytest.mark.parametrize("name", ["google/gemini-x", "gemini-x"])
+@pytest.mark.parametrize("name", ["xai/grok-x", "grok-x"])
 def test_the_refusal_for_a_host_left_out_at_loading_says_what_is_in_the_way(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, name: str
 ) -> None:
     """Fails if only the log has the reason, a value is shown, or the message is untrue once the variable is gone."""
-    catalogue, policy = _with_google(monkeypatch, tmp_path)
-    monkeypatch.setenv("GEMINI_API_BASE", ELSEWHERE)
+    catalogue, policy = _with_xai(monkeypatch, tmp_path)
+    monkeypatch.setenv("XAI_API_BASE", ELSEWHERE)
     fake = ScriptedTransport()
     models = LLMs(catalogue=catalogue, transports=[fake])
     models.apply_config(LLMConfig(**STRICT, rate_throttle=False, policy_path=policy))
@@ -2497,9 +2526,9 @@ def test_the_refusal_for_a_host_left_out_at_loading_says_what_is_in_the_way(
             models.send_prompt("hi", "sys", model=name, temperature=0.0)
         assert str(excinfo.value) == (
             f"Requests for {name!r} could not be kept to its cleared host and that host's own key when the config was "
-            "applied, because GEMINI_API_BASE was set, and only_cleared_models is set; nothing was sent to it. "
+            "applied, because XAI_API_BASE was set, and only_cleared_models is set; nothing was sent to it. "
             "Once that is changed, apply the config again")
-        monkeypatch.delenv("GEMINI_API_BASE", raising=False)
+        monkeypatch.delenv("XAI_API_BASE", raising=False)
     assert fake.requests == []
 
     models.refresh_selection()

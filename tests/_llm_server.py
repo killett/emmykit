@@ -91,12 +91,14 @@ class Server(ThreadingHTTPServer):
         """Give the address in the form LiteLLM wants for a provider.
 
         Args:
-            provider: ``"openai"``, ``"anthropic"`` or ``"mistral"``.
+            provider: ``"openai"``, ``"anthropic"``, ``"mistral"`` or ``"google"``.
 
         Returns:
-            The address, with ``/v1`` except for Anthropic.
+            The address, with ``/v1beta`` for Google and ``/v1`` for the others,
+            except for Anthropic.
         """
-        return self.url if provider == "anthropic" else f"{self.url}/v1"
+        path = {"anthropic": "", "google": "/v1beta"}.get(provider, "/v1")
+        return self.url + path
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -203,7 +205,8 @@ def reply(provider: str, text: str = "pong", *, finish: str = "stop") -> Answer:
         finish: ``"stop"`` or ``"length"``.
 
     Returns:
-        The answer, with one rate-limit header under the provider's own name.
+        The answer, with one rate-limit header under the provider's own name, but
+        for Google, which sends none.
     """
     if provider == "anthropic":
         return Answer(
@@ -217,6 +220,26 @@ def reply(provider: str, text: str = "pong", *, finish: str = "stop") -> Answer:
                 "usage": {"input_tokens": 3, "output_tokens": 2},
             },
             headers={"Anthropic-RateLimit-Requests-Remaining": "41"},
+        )
+    if provider == "google":
+        return Answer(
+            body={
+                "candidates": [
+                    {
+                        "index": 0,
+                        "content": {"role": "model", "parts": [{"text": text}]},
+                        "finishReason": {"stop": "STOP", "length": "MAX_TOKENS"}[
+                            finish
+                        ],
+                    }
+                ],
+                "usageMetadata": {
+                    "promptTokenCount": 3,
+                    "candidatesTokenCount": 2,
+                    "totalTokenCount": 5,
+                },
+                "modelVersion": "gemini",
+            }
         )
     name = "requests" if provider == "openai" else "req-minute"
     return Answer(
@@ -524,6 +547,8 @@ GOOGLE_MINUTE_LIMIT: Final = _google(
 # A prompt about money, a refusal that quotes it, and what a provider says in its
 # own words when an account has run out: the tests of both transports tell a
 # quoted prompt from the provider's words with them.
-CREDIT_PROMPT: Final = "Explain what a negative credit balance on a card statement means."
+CREDIT_PROMPT: Final = (
+    "Explain what a negative credit balance on a card statement means."
+)
 QUOTED: Final = f"Invalid input: '{CREDIT_PROMPT}'"
 OWN_WORDS: Final = "Your credit balance is too low to access the API."

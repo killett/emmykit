@@ -603,24 +603,61 @@ def test_check_reports_a_redirect_that_strict_mode_ignores(
 
 
 def test_check_reports_an_ignored_redirect_beside_a_problem(
-    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Fails if a host that strict mode can use and one that it cannot read alike."""
-    catalogue = sample_catalogue().extended([HostInfo(id="google", name="Google")], [])
+    catalogue, policy = _clearing_xai(tmp_path)  # one model of a host not cleared
     environ = {
         "OPENAI_BASE_URL": "http://secret",
-        "GEMINI_API_BASE": "http://secret",
+        "XAI_API_BASE": "http://secret",
     }
 
-    argv = ["check", "--all-hosts"]
+    argv = ["check", "--all-hosts", "--policy", str(policy)]
     assert main(argv, catalogue=catalogue, environ=environ, now=NOW) == 1
 
     lines = capsys.readouterr().out.splitlines()
     assert [line for line in lines if "_BASE" in line] == [
         "redirected host: openai (OPENAI_BASE_URL is set; strict mode ignores it)",
-        "not usable in strict mode: google (GEMINI_API_BASE is set)",
+        "not usable in strict mode: xai (XAI_API_BASE is set)",
     ]
     assert "ok" not in lines
+
+
+@pytest.mark.parametrize("variable", ["XAI_API_BASE", "OPENAI_CUSTOM_HEADERS"])
+def test_check_blames_no_variable_for_a_host_that_is_not_cleared(
+    variable: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Fails if a user unsets a variable, and the policy still keeps the host out."""
+    catalogue, _ = _clearing_xai(tmp_path)
+    environ = {**ENV, "XAI_API_KEY": "k", variable: "secret"}
+
+    main(["check"], catalogue=catalogue, environ=environ, now=NOW)
+
+    lines = capsys.readouterr().out.splitlines()
+    blamed = {line.split()[5] for line in lines if line.startswith("not usable")}
+    assert blamed == (
+        set() if variable == "XAI_API_BASE" else {"openai", "mistral"}
+    )
+    assert any("xai" in line for line in lines if line.startswith("checked"))
+
+
+def test_check_names_no_redirect_of_a_host_that_a_policy_leaves_out(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Fails if it says that strict mode ignores a redirect of a host it never uses."""
+    policy = tmp_path / "policy.toml"
+    policy.write_text(
+        'cleared_hosts = ["mistral"]\ncleared_labs = ["mistral"]\n', encoding="utf-8"
+    )
+    environ = dict.fromkeys(("OPENAI_BASE_URL", "MISTRAL_BASE_URL"), "http://secret")
+
+    argv = ["check", "--all-hosts", "--policy", str(policy)]
+    main(argv, catalogue=sample_catalogue(), environ=environ, now=NOW)
+
+    lines = capsys.readouterr().out.splitlines()
+    assert [line for line in lines if "_BASE" in line] == [
+        "redirected host: mistral (MISTRAL_BASE_URL is set; strict mode ignores it)"
+    ]
 
 
 @pytest.mark.parametrize("redirect", [{}, {"OPENAI_BASE_URL": "http://secret"}])
@@ -651,14 +688,14 @@ def test_check_reports_what_strict_mode_cannot_overrule(
 @pytest.mark.parametrize(
     ("variables", "expected"),
     [
-        (["GEMINI_API_BASE"], {"google": "GEMINI_API_BASE"}),
+        (["XAI_API_BASE"], {"xai": "XAI_API_BASE"}),
         (["OPENAI_BASE_URL"], {}),
         (
-            ["OPENAI_BASE_URL", "GEMINI_API_BASE", "OPENAI_CUSTOM_HEADERS"],
+            ["OPENAI_BASE_URL", "XAI_API_BASE", "OPENAI_CUSTOM_HEADERS"],
             {
-                "google": "GEMINI_API_BASE, OPENAI_CUSTOM_HEADERS",
                 "mistral": "OPENAI_CUSTOM_HEADERS",
                 "openai": "OPENAI_CUSTOM_HEADERS",
+                "xai": "XAI_API_BASE, OPENAI_CUSTOM_HEADERS",
             },
         ),
     ],
@@ -670,10 +707,10 @@ def test_check_and_show_strict_say_the_same_of_a_host(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Fails if a user reads of two problems, or two causes, where there is one."""
-    catalogue, policy = _clearing_google(tmp_path)
+    catalogue, policy = _clearing_xai(tmp_path)
     environ = {
         **ENV,
-        "GEMINI_API_KEY": "k",
+        "XAI_API_KEY": "k",
         **dict.fromkeys(variables, "http://secret"),
     }
     lines = [
@@ -1100,23 +1137,28 @@ def test_show_without_scores_prints_question_marks(
 
     assert code == 0
     out = capsys.readouterr().out
-    assert _row_of(out, "openai/gpt-6-sol")[SKILL_CELLS] == ["?", "none", "?", "none", "-"]
+    assert _row_of(out, "openai/gpt-6-sol")[SKILL_CELLS] == [
+        "?",
+        "none",
+        "?",
+        "none",
+        "-",
+    ]
     assert "epoch index: none\nbenchmarks: none\n" in out
 
 
-def _clearing_google(tmp_path: Path) -> tuple[Catalogue, Path]:
-    """Return the sample with a Google model, and a policy file that clears it.
+def _clearing_xai(tmp_path: Path) -> tuple[Catalogue, Path]:
+    """Return the sample with an xAI model, and a policy file that clears it.
 
-    Google's own address is not among those that strict mode knows.
+    xAI's own address is not among those that strict mode knows.
     """
-    host = HostInfo(id="google", name="Google", env=("GEMINI_API_KEY",))
+    host = HostInfo(id="xai", name="xAI", env=("XAI_API_KEY",))
     row = CatalogueEntry(
-        host="google", model_id="gemini-x", display_name="Gemini X", lab="google"
+        host="xai", model_id="grok-x", display_name="Grok X", lab="xai"
     )
-    policy = tmp_path / "with-google.toml"
+    policy = tmp_path / "with-xai.toml"
     policy.write_text(
-        DEFAULT_POLICY_PATH.read_text(encoding="utf-8")
-        + '\n"google/gemini-x" = true\n',
+        DEFAULT_POLICY_PATH.read_text(encoding="utf-8") + '\n"xai/grok-x" = true\n',
         encoding="utf-8",
     )
     return sample_catalogue().extended([host], [row]), policy
@@ -1126,22 +1168,20 @@ def test_show_strict_leaves_out_a_redirected_host(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Fails if show lists rows that LLMs would not load for a redirect."""
-    catalogue, policy = _clearing_google(tmp_path)
-    environ = {**ENV, "GEMINI_API_KEY": "k"}
+    catalogue, policy = _clearing_xai(tmp_path)
+    environ = {**ENV, "XAI_API_KEY": "k"}
     argv = ["show", "--strict", "--policy", str(policy)]
     main(argv, catalogue=catalogue, environ=environ, now=NOW)
-    assert "google/gemini-x" in capsys.readouterr().out
+    assert "xai/grok-x" in capsys.readouterr().out
 
-    environ["GEMINI_API_BASE"] = "http://secret"
+    environ["XAI_API_BASE"] = "http://secret"
     assert main(argv, catalogue=catalogue, environ=environ, now=NOW) == 0
 
     captured = capsys.readouterr()
-    assert "google/" not in captured.out.split("catalogue:")[0]
+    assert "xai/" not in captured.out.split("catalogue:")[0]
     assert "mistral/mistral-large-4" in captured.out
     assert "secret" not in captured.out + captured.err
-    assert (
-        captured.err == "not usable in strict mode: google (GEMINI_API_BASE is set)\n"
-    )
+    assert captured.err == "not usable in strict mode: xai (XAI_API_BASE is set)\n"
 
 
 def test_show_strict_lists_a_host_whose_redirect_is_ignored(
@@ -1188,9 +1228,9 @@ def test_show_does_not_blame_credentials_for_a_host_left_out(
 @pytest.mark.parametrize(
     ("variable", "hosts"),
     [
-        (None, {"openai", "anthropic", "mistral", "google"}),
-        ("MISTRAL_BASE_URL", {"openai", "anthropic", "mistral", "google"}),
-        ("GEMINI_API_BASE", {"openai", "anthropic", "mistral"}),
+        (None, {"openai", "anthropic", "mistral", "xai"}),
+        ("MISTRAL_BASE_URL", {"openai", "anthropic", "mistral", "xai"}),
+        ("XAI_API_BASE", {"openai", "anthropic", "mistral"}),
         ("OPENAI_CUSTOM_HEADERS", set()),
     ],
 )
@@ -1213,11 +1253,11 @@ def test_show_and_llms_agree(
             monkeypatch.delenv(name)
     for name in ("USE_LITELLM_PROXY", "OPENAI_CUSTOM_HEADERS"):
         monkeypatch.delenv(name, raising=False)
-    for host in ("OPENAI", "ANTHROPIC", "MISTRAL", "GEMINI"):
+    for host in ("OPENAI", "ANTHROPIC", "MISTRAL", "XAI"):
         monkeypatch.setenv(f"{host}_API_KEY", "k")
     if variable is not None:
         monkeypatch.setenv(variable, "http://elsewhere")
-    catalogue, policy = _clearing_google(tmp_path)
+    catalogue, policy = _clearing_xai(tmp_path)
     models = LLMs(catalogue=catalogue, scores=sample_scores())
     config = LLMConfig(
         only_cleared_models=True,
@@ -1317,7 +1357,9 @@ def test_check_reports_rule_problems(capsys: pytest.CaptureFixture[str]) -> None
     code = main(
         ["check"],
         catalogue=sample_catalogue(),
-        scores=sample_scores(metrics=sample_rule().code_metrics[:1], fetched_at=FETCHED),
+        scores=sample_scores(
+            metrics=sample_rule().code_metrics[:1], fetched_at=FETCHED
+        ),
         environ=OPENAI_ONLY,
         now=NOW,
     )
@@ -1461,7 +1503,9 @@ def test_scores_are_downloaded_again_after_a_week(
 
 
 @pytest.mark.parametrize("command", ["show", "check"])
-def test_no_scores_are_downloaded_after_the_catalogue_failed(command: str, tmp_path: Path) -> None:
+def test_no_scores_are_downloaded_after_the_catalogue_failed(
+    command: str, tmp_path: Path
+) -> None:
     """Fails if someone who is offline waits for two more downloads, as they don't with LLMs."""
     asked: list[str] = []
 
@@ -1469,7 +1513,13 @@ def test_no_scores_are_downloaded_after_the_catalogue_failed(command: str, tmp_p
         asked.append(url)
         raise OSError("server unreachable")
 
-    main([command, "--cache-dir", str(tmp_path)], scores=None, environ=ENV, fetch=failing, now=NOW)
+    main(
+        [command, "--cache-dir", str(tmp_path)],
+        scores=None,
+        environ=ENV,
+        fetch=failing,
+        now=NOW,
+    )
 
     assert asked == [MODELS_DEV_URL]
 

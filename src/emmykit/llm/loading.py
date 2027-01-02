@@ -35,6 +35,8 @@ class LoadedRows:
         left_out: The hosts that strict mode has left out because their requests
             cannot be kept to the host's own address and key, each with the
             names of what is in the way. Empty outside strict mode.
+        uncleared: The hosts in use that strict mode has left without a row because
+            the policy clears none of theirs, sorted. Empty outside strict mode.
     """
 
     catalogue: Catalogue
@@ -42,6 +44,7 @@ class LoadedRows:
     scores: Mapping[str, RowScores]
     redirected: Mapping[str, Sequence[str]]
     left_out: Mapping[str, Sequence[str]]
+    uncleared: Sequence[str]
 
 
 def refresh_mode(
@@ -145,6 +148,11 @@ def load_rows(
         replace(policy, overrides=overrides),
         strict=strict,
     )
+    # In strict mode a row is kept only if it is cleared.
+    uncleared = sorted(
+        {row.host for row in candidates.values()}
+        - {row.host for row in kept.entries.values()}
+    )
     found = {
         host_id: names
         for host_id in sorted({row.host for row in kept.entries.values()})
@@ -160,4 +168,5 @@ def load_rows(
         scores={name: skills[name] for name in kept.entries},
         redirected={} if strict else found,
         left_out=found if strict else {},
+        uncleared=uncleared,
     )
