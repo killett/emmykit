@@ -13,7 +13,13 @@ import pytest
 from emmykit import llm
 from emmykit.llm import LLMConfig, LLMs
 from emmykit.llm.models_dev import parse_catalogue_file, validate_catalogue_file
-from emmykit.llm.policy import DEFAULT_POLICY_PATH, apply_policy, judge, load_policy
+from emmykit.llm.policy import (
+    DEFAULT_POLICY_PATH,
+    NotClearedError,
+    apply_policy,
+    judge,
+    load_policy,
+)
 from emmykit.llm.refresh import (
     BENCHMARKS_SNAPSHOT_PATH,
     EPOCH_SNAPSHOT_PATH,
@@ -29,8 +35,10 @@ from emmykit.llm.scores_data import (
     validate_epoch_index_file,
 )
 from tests._helpers import clear_llm_settings
+from tests._llm_server import reply, serve
 
 _MAIN_HOSTS = {"openai", "anthropic", "mistral"}
+_CLEARED_HOSTS = _MAIN_HOSTS | {"google"}
 
 
 def _snapshot() -> dict[str, Any]:
@@ -47,7 +55,7 @@ def test_the_bundled_snapshot_is_valid_and_has_the_three_hosts() -> None:
 
 
 def test_strict_policy_leaves_only_cleared_rows_in_the_snapshot() -> None:
-    """Fails if new data conflicts with the policy or empties a main host.
+    """Fails if new data conflicts with the policy or empties a cleared host.
 
     Also fails if strict mode lets through a row whose host or lab is not
     allowlisted, or whose name is denied.
@@ -56,7 +64,7 @@ def test_strict_policy_leaves_only_cleared_rows_in_the_snapshot() -> None:
     cat, _ = apply_policy(
         parse_catalogue_file(_snapshot(), layer="snapshot"), policy, strict=True
     )
-    assert _MAIN_HOSTS <= {entry.host for entry in cat.entries.values()}
+    assert {entry.host for entry in cat.entries.values()} == _CLEARED_HOSTS
     for entry in cat.entries.values():
         assert entry.host in policy.cleared_hosts
         assert entry.lab in policy.cleared_labs
@@ -113,13 +121,44 @@ def test_llms_selects_a_usable_model_from_the_snapshot(
     assert chosen is not None
     loaded_hosts = {facts["host"] for facts in models.model_info.values()}
     if strict:
-        assert loaded_hosts == _MAIN_HOSTS
+        assert loaded_hosts == _CLEARED_HOSTS
         assert chosen.cleared
     else:
         assert loaded_hosts == set(SNAPSHOT_HOSTS)
         assert "price_unknown" not in chosen.meta
         assert min(chosen.input_cost_per_token, chosen.output_cost_per_token) > 0
         assert chosen.context_window >= 2_000
+
+
+def test_strict_mode_sends_nothing_for_google_to_another_address(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fails if a prompt for Google, now cleared, goes where a variable points.
+
+    Its address is not pinned, as those of the main hosts are, so it must be refused.
+    """
+    monkeypatch.setattr(llm, "is_internet_available", lambda: True)
+    clear_llm_settings(monkeypatch)
+    monkeypatch.setenv("GEMINI_API_KEY", "not-a-key")
+    models = LLMs()
+    models.apply_config(
+        LLMConfig(
+            only_cleared_models=True,
+            allow_local_models=False,
+            availability_probe=False,
+            catalogue_refresh="never",
+            cache_dir=tmp_path / "empty",
+            policy_path=DEFAULT_POLICY_PATH,
+            rate_throttle=False,
+        )
+    )
+    assert {facts["host"] for facts in models.model_info.values()} == {"google"}
+
+    with serve(reply("openai", "DECOY")) as decoy:
+        monkeypatch.setenv("GEMINI_API_BASE", decoy.url)
+        with pytest.raises(NotClearedError, match="GEMINI_API_BASE"):
+            models.complete("ping")
+    assert decoy.received == []
 
 
 def test_the_snapshot_ships_with_its_licence_notice() -> None:

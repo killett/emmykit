@@ -8,7 +8,7 @@
 # keys; it replaces this one entirely.
 
 # Who may be called. "local" covers every local endpoint.
-cleared_hosts = ["openai", "anthropic", "mistral", "local"]
+cleared_hosts = ["openai", "anthropic", "mistral", "google", "local"]
 
 # Originating labs whose models may be used (models.dev lab ids).
 cleared_labs = ["openai", "anthropic", "mistral", "google", "meta", "microsoft", "ibm", "bigcode"]
