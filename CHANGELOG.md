@@ -6,6 +6,21 @@ All notable changes to `emmykit` are documented here. Format follows
 
 ## [Unreleased]
 
+### Changed
+
+- With `only_cleared_models`, a request to Google carries Google's own address and key,
+  as one to OpenAI, Anthropic or Mistral does. So `GEMINI_API_BASE` and
+  `litellm.api_base` have no effect on it, where they made `LLMs` leave Google out.
+  This needs LiteLLM 1.112.0 or later, as the `llm` extra does; with an older one,
+  Google is still left out if it is redirected.
+
+### Fixed
+
+- If the cleared policy leaves no model, as with a key for xAI alone, the error now
+  names the policy file and the hosts. It only said that no candidates were available.
+- `python -m emmykit.llm check` no longer blames a variable such as `XAI_API_BASE` for a
+  host that the policy does not clear: without the variable, that host is still not used.
+
 ## [0.14.0] - 2027-01-01
 
 Google's own API can now be used where only cleared models are allowed.

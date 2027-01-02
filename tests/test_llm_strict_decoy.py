@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import socket
 from collections import Counter
+from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 
@@ -20,7 +21,7 @@ from emmykit.llm.litellm_transport import LiteLLMTransport
 from tests._helpers import clear_llm_settings
 from tests._llm_server import reply, responses_reply, serve
 
-HOSTS = ("openai", "anthropic", "mistral")
+HOSTS = ("openai", "anthropic", "mistral", "google")
 
 # Variables that can hold an address, and settings of LiteLLM that do.
 REDIRECTS = (
@@ -32,6 +33,12 @@ REDIRECTS = (
     "MISTRAL_BASE_URL",
     "MISTRAL_API_BASE",
     "MISTRAL_AZURE_API_BASE",
+    "GEMINI_API_BASE",
+    "GEMINI_BASE_URL",
+    "GOOGLE_API_BASE",
+    "GOOGLE_GEMINI_BASE_URL",
+    "VERTEX_API_BASE",
+    "VERTEXAI_API_BASE",
     "AZURE_API_BASE",
     "LITELLM_PROXY_API_BASE",
     "OPENAI_LIKE_API_BASE",
@@ -45,6 +52,7 @@ FOREIGN_KEYS = (
     "MISTRAL_AZURE_API_KEY",
     "AZURE_API_KEY",
     "ANTHROPIC_AUTH_TOKEN",
+    "PALM_API_KEY",
     "OPENAI_LIKE_API_KEY",
 )
 FOREIGN_SETTINGS = ("api_key", "openai_key", "anthropic_key")
@@ -55,8 +63,9 @@ def test_every_cleared_model_is_asked_at_its_own_host_with_its_own_key(
 ) -> None:
     """Fails if any model's prompt, or a key, goes to an address that a redirect names.
 
-    The models are those of the bundled catalogue. Three servers stand in for the
-    hosts, and the decoy answers whoever asks it. LiteLLM asks for some OpenAI models
+    The models are those of the bundled catalogue. Four servers stand in for the
+    hosts, and the decoy answers whoever asks it. An old LiteLLM cannot be given
+    Google's address, so there Google must be left out. LiteLLM asks for some OpenAI models
     through the Responses API, and newer versions for more of them, so the stand-in
     answers there too. Fails as well if the reply of any model cannot be read.
     """
@@ -79,10 +88,11 @@ def test_every_cleared_model_is_asked_at_its_own_host_with_its_own_key(
         serve(reply("openai")) as openai,
         serve(reply("anthropic")) as anthropic,
         serve(reply("mistral")) as mistral,
+        serve(reply("google")) as google,
         serve(reply("openai", "DECOY")) as decoy,
     ):
         openai.at["/v1/responses"] = responses_reply()
-        servers = dict(zip(HOSTS, (openai, anthropic, mistral), strict=True))
+        servers = dict(zip(HOSTS, (openai, anthropic, mistral, google), strict=True))
         for host in HOSTS:
             monkeypatch.setenv(f"{host.upper()}_API_KEY", f"own-key-of-{host}")
         for name in REDIRECTS:
@@ -117,7 +127,8 @@ def test_every_cleared_model_is_asked_at_its_own_host_with_its_own_key(
                 assert (done.text, done.model) == ("pong", name)
 
     assert decoy.received == []
-    assert set(asked) == set(HOSTS)
+    is_old = tuple(int(n) for n in version("litellm").split(".")[:3]) < (1, 112, 0)
+    assert set(asked) == set(HOSTS) - ({"google"} if is_old else set())
     assert unanswered == []
     for host, server in servers.items():
         assert len(server.received) == asked[host]

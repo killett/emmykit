@@ -58,6 +58,12 @@ was merged on 2026-12-27 (pull request #4) and released as 0.10.0.
   "model unavailable". Not seen: a real rate limit, the Gemini 4 models, a long
   prompt. The results are in the git-ignored `llm_live_google.json` and
   `llm_live_google2.json`; the same care applies.
+- **Live check of Google's pinned address (owner, 2027-01-01):** the code of the branch
+  `feat/pin-google-address`, in the same surroundings. `gemini-3.5-flash-lite` answered
+  through `LLMs` at `/v1beta`: its tokens were counted, a speed was measured, and
+  failover with a wrong key worked from Google to Mistral and back. The requests that
+  the script sends without `LLMs` still went to `/v1alpha`. Not seen: as above. The
+  results are in the git-ignored `llm_live_google3.json`; the same care applies.
 - Inputs: `src/emmykit/llm/`; `old_conversation/` (untracked, the owner's
   material — read, do not commit or edit without being asked).
 - Plan for stage 3 (transport and client), approved by the owner on
@@ -87,7 +93,10 @@ which also settle the last entries of the notes. Nothing is open there. All of i
 in 0.13.0; CHANGELOG.md lists what changed.
 
 **Google's API** — tried live and cleared on 2027-01-01, merged the same day (pull
-request #19) and released as 0.14.0. Nothing is open.
+request #19) and released as 0.14.0. Then, on the branch `feat/pin-google-address`:
+Google's address is pinned in strict mode, and two messages about the policy are
+clearer. Tried live on 2027-01-01, see above. Next action: merge it, and release it
+when the owner wants to.
 
 ## Deferred items
 
@@ -193,10 +202,6 @@ Found in the live check of Google (2027-01-01):
   and costs a refused request before the next one is asked. An override of `false` in
   the policy file leaves it out, in cleared-only mode. Left as it is (owner,
   2027-01-01): "We can ignore it". An `LLMs` object asks such a model only once.
-- If the cleared policy leaves out every model of the hosts that have a key, the
-  error ("No candidates available after filtering. candidates=0") does not name the
-  policy; only an INFO message does. `scripts/llm_live_check.py` then asks whether the
-  key is set, even if it is.
 
 Found while writing the live check (2026-12-26), for stage 3:
 
@@ -336,14 +341,12 @@ Gaps, none of them urgent:
   obstacle for strict mode from then on. So repeat
   `tests/test_llm_strict_decoy.py` with each new LiteLLM at release time, and
   look for new ones in its release notes (`RELEASING.md` step 1).
-- By hand, too: the three addresses in `HOST_ADDRESS`, `PROVIDER_PREFIX`, the
+- By hand, too: the four addresses in `HOST_ADDRESS`, `PROVIDER_PREFIX`, the
   words by which refusals are told apart, and the lowest LiteLLM. Changed words
   degrade gently, to "request rejected" with the provider's text. A changed
   address breaks strict mode only, and reads as a lost connection.
-- `python -m emmykit.llm check` blames a variable for a host that is not cleared
-  in the first place, and a deprecated model that is refused is told to "apply
-  the config again", where only the next refusal says what to do. For the next
-  edit of `__main__.py` and of `_assert_sendable()`.
+- A deprecated model that is refused is told to "apply the config again", where only
+  the next refusal says what to do. For the next edit of `_assert_sendable()`.
 - A `LiteLLMTransport` made with other `addresses` can disagree with `LLMs`: a
   redirected host is then loaded and shown, but every send to it fails.
 - A cooldown learnt while a gateway was in use, such as ten minutes for a
@@ -387,11 +390,12 @@ Deferred by the limiter plan (stage 4) and its reviews:
 - **Google's API is cleared (owner, 2027-01-01):** "yes it's cleared" — the reply to
   whether it is cleared for NASA work and `google` should join `cleared_hosts` of the
   bundled policy. It covers the host `google` only, not Vertex AI or a reseller.
-  Google's address is not pinned, as those of OpenAI, Anthropic and Mistral are: in
-  strict mode a redirect makes emmykit refuse Google instead. For Gemini, LiteLLM
-  1.73.6, 1.112.0, 1.114.2 and 1.116.0 read an address only from `GEMINI_API_BASE` and
-  `litellm.api_base`, and both are noticed. Look again with each new LiteLLM: the
-  decoy test does not cover Google.
+  In 0.14.0 a redirect made strict mode refuse Google. Since then its address is pinned
+  like the others (owner, 2027-01-01: "yes, lock Google's address and fix the two
+  messages"), and the decoy test covers it. The address ends in `/v1beta`, as in
+  Google's documentation. Left to itself, LiteLLM 1.112.0 and 1.116.0 ask for 19 of the
+  24 text models at `/v1alpha`. Given an address, LiteLLM 1.73.6 loses the model's name
+  and sends the key as a token, so before 1.112.0 a redirect still refuses Google.
 
 - **Stage 5 of the LLM work is shelved (owner, 2026-12-28):** "Shelve stage 5" —
   the reply to Claude's recommendation. Its parts (design section 5.12) are calling

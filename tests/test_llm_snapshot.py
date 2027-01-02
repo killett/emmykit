@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from emmykit import llm
-from emmykit.llm import LLMConfig, LLMs
+from emmykit.llm import LLMConfig, LLMs, litellm_transport
 from emmykit.llm.models_dev import parse_catalogue_file, validate_catalogue_file
 from emmykit.llm.policy import (
     DEFAULT_POLICY_PATH,
@@ -130,13 +130,14 @@ def test_llms_selects_a_usable_model_from_the_snapshot(
         assert chosen.context_window >= 2_000
 
 
-def test_strict_mode_sends_nothing_for_google_to_another_address(
+def test_strict_mode_with_an_old_litellm_refuses_google_if_it_is_redirected(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Fails if a prompt for Google, now cleared, goes where a variable points.
+    """Fails if a prompt for Google goes where a variable points.
 
-    Its address is not pinned, as those of the main hosts are, so it must be refused.
+    An old LiteLLM cannot be given Google's own address, so it must be refused.
     """
+    monkeypatch.setattr(litellm_transport, "version", lambda name: "1.73.6")
     monkeypatch.setattr(llm, "is_internet_available", lambda: True)
     clear_llm_settings(monkeypatch)
     monkeypatch.setenv("GEMINI_API_KEY", "not-a-key")
