@@ -47,6 +47,46 @@ class HostInfo:
 
 
 @dataclass(frozen=True)
+class PriceTier:
+    """What a whole request costs if its prompt is longer than a limit.
+
+    Attributes:
+        above: The limit: the prices hold for a prompt of more tokens than this.
+        input: Input price in USD per token.
+        output: Output price in USD per token.
+    """
+
+    above: int
+    input: float
+    output: float
+
+
+def prices_at(
+    tokens_in: int,
+    price_input: float,
+    price_output: float,
+    tiers: Iterable[PriceTier],
+) -> tuple[float, float]:
+    """Return the prices of a request whose prompt has a given length.
+
+    Args:
+        tokens_in: Tokens of the prompt.
+        price_input: Base input price in USD per token.
+        price_output: Base output price in USD per token.
+        tiers: Prices for long prompts. The highest limit that the prompt passes
+            decides, and its prices hold for every token of the request.
+
+    Returns:
+        The input and the output price in USD per token.
+    """
+    passed = [tier for tier in tiers if tokens_in > tier.above]
+    if not passed:
+        return price_input, price_output
+    tier = max(passed, key=lambda tier: tier.above)
+    return tier.input, tier.output
+
+
+@dataclass(frozen=True)
 class CatalogueEntry:
     """One model as offered by one host.
 
@@ -65,6 +105,7 @@ class CatalogueEntry:
         max_output: Output limit in tokens.
         price_input: Input price in USD per token.
         price_output: Output price in USD per token.
+        price_tiers: Prices that replace those two for a long prompt.
         type: Kind of model; ``None`` or ``"chat"`` means chat.
         status: ``"deprecated"``, ``"beta"``, ``"alpha"`` or ``None``.
         accepts_temperature: Whether the model accepts a temperature.
@@ -87,6 +128,7 @@ class CatalogueEntry:
     max_output: int | None = None
     price_input: float | None = None
     price_output: float | None = None
+    price_tiers: tuple[PriceTier, ...] = ()
     type: str | None = None
     status: str | None = None
     accepts_temperature: bool | None = None
@@ -103,6 +145,10 @@ class CatalogueEntry:
     @property
     def is_chat(self) -> bool:
         """Whether this is a chat model that produces text."""
+        # Google's research agents have no type in the source, and answer only
+        # through its Interactions API.
+        if self.host == "google" and self.model_id.startswith("deep-research-"):
+            return False
         return self.type in (None, "chat") and "text" in self.output_modalities
 
     @property
@@ -122,6 +168,13 @@ class CatalogueEntry:
         if self.price_input is None or self.price_output is None:
             return False
         return self.price_input > 0 and self.price_output > 0
+
+    def cost_of(self, tokens_in: int, tokens_out: int) -> float:
+        """Return what a request costs in USD; a price that is not known counts as 0."""
+        price_in, price_out = prices_at(
+            tokens_in, self.price_input or 0.0, self.price_output or 0.0, self.price_tiers
+        )
+        return tokens_in * price_in + tokens_out * price_out
 
 
 @dataclass(frozen=True)

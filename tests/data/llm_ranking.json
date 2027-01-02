@@ -128,22 +128,6 @@
   "code_metric": "Terminal-Bench / 4.1 / max effort"
  },
  {
-  "name": "google/deep-research-max-preview-04-2026",
-  "general_skill": null,
-  "general_source": "none",
-  "code_skill": null,
-  "code_source": "none",
-  "code_metric": null
- },
- {
-  "name": "google/deep-research-preview-04-2026",
-  "general_skill": null,
-  "general_source": "none",
-  "code_skill": null,
-  "code_source": "none",
-  "code_metric": null
- },
- {
   "name": "google/gemini-2.5-flash-lite",
   "general_skill": null,
   "general_source": "none",

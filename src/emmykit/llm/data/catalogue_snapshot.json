@@ -1,5 +1,5 @@
 {
- "etag": "\"06e60e44432fde1d9494a0b56acbb030\"",
+ "etag": "\"d8723f9f33a8db03a9ebf7acb3fcd219\"",
  "family_labs": {
   "affine": "affine",
   "aion": "aion-labs",
@@ -362,8 +362,8 @@
   "wizardlm": "microsoft",
   "xiaomi-ocr": "xiaomi"
  },
- "fetched_at": "2027-01-02T00:13:46.264944+00:00",
- "format": 2,
+ "fetched_at": "2027-01-02T05:47:38.931821+00:00",
+ "format": 3,
  "hosts": {
   "anthropic": {
    "api": null,
@@ -384,6 +384,7 @@
      ],
      "price_input": 1e-05,
      "price_output": 5e-05,
+     "price_tiers": [],
      "release_date": "2026-06-07",
      "status": null,
      "temperature": false,
@@ -402,6 +403,7 @@
      ],
      "price_input": 1e-05,
      "price_output": 5e-05,
+     "price_tiers": [],
      "release_date": "2026-09-01",
      "status": null,
      "temperature": false,
@@ -420,6 +422,7 @@
      ],
      "price_input": 8e-06,
      "price_output": 4e-05,
+     "price_tiers": [],
      "release_date": "2026-11-09",
      "status": null,
      "temperature": false,
@@ -438,6 +441,7 @@
      ],
      "price_input": 1e-06,
      "price_output": 5e-06,
+     "price_tiers": [],
      "release_date": "2025-10-15",
      "status": null,
      "temperature": true,
@@ -456,6 +460,7 @@
      ],
      "price_input": 1e-06,
      "price_output": 5e-06,
+     "price_tiers": [],
      "release_date": "2025-10-15",
      "status": null,
      "temperature": true,
@@ -474,6 +479,13 @@
      ],
      "price_input": 1.0000000000000001e-07,
      "price_output": 5e-07,
+     "price_tiers": [
+      {
+       "above": 100000,
+       "input": 5e-07,
+       "output": 2.5e-06
+      }
+     ],
      "release_date": "2026-10-07",
      "status": null,
      "temperature": false,
@@ -492,6 +504,7 @@
      ],
      "price_input": 5e-06,
      "price_output": 2.5e-05,
+     "price_tiers": [],
      "release_date": "2025-11-24",
      "status": "deprecated",
      "temperature": true,
@@ -510,6 +523,7 @@
      ],
      "price_input": 5e-06,
      "price_output": 2.5e-05,
+     "price_tiers": [],
      "release_date": "2025-11-24",
      "status": "deprecated",
      "temperature": true,
@@ -528,6 +542,7 @@
      ],
      "price_input": 5e-06,
      "price_output": 2.5e-05,
+     "price_tiers": [],
      "release_date": "2026-02-04",
      "status": null,
      "temperature": true,
@@ -546,6 +561,7 @@
      ],
      "price_input": 5e-06,
      "price_output": 2.5e-05,
+     "price_tiers": [],
      "release_date": "2026-04-14",
      "status": null,
      "temperature": false,
@@ -564,6 +580,7 @@
      ],
      "price_input": 5e-06,
      "price_output": 2.5e-05,
+     "price_tiers": [],
      "release_date": "2026-05-28",
      "status": null,
      "temperature": false,
@@ -582,6 +599,7 @@
      ],
      "price_input": 5e-06,
      "price_output": 2.5e-05,
+     "price_tiers": [],
      "release_date": "2026-07-24",
      "status": null,
      "temperature": false,
@@ -600,6 +618,7 @@
      ],
      "price_input": 4e-06,
      "price_output": 2e-05,
+     "price_tiers": [],
      "release_date": "2026-09-22",
      "status": null,
      "temperature": false,
@@ -618,6 +637,7 @@
      ],
      "price_input": 4e-06,
      "price_output": 2e-05,
+     "price_tiers": [],
      "release_date": "2026-12-21",
      "status": null,
      "temperature": false,
@@ -636,6 +656,7 @@
      ],
      "price_input": 3e-06,
      "price_output": 1.5e-05,
+     "price_tiers": [],
      "release_date": "2026-02-17",
      "status": null,
      "temperature": true,
@@ -654,6 +675,7 @@
      ],
      "price_input": 2e-06,
      "price_output": 1e-05,
+     "price_tiers": [],
      "release_date": "2026-06-29",
      "status": null,
      "temperature": false,
@@ -672,6 +694,7 @@
      ],
      "price_input": 2e-06,
      "price_output": 1e-05,
+     "price_tiers": [],
      "release_date": "2026-09-28",
      "status": null,
      "temperature": false,
@@ -690,6 +713,7 @@
      ],
      "price_input": 2e-06,
      "price_output": 1e-05,
+     "price_tiers": [],
      "release_date": "2026-12-21",
      "status": null,
      "temperature": false,
@@ -721,6 +745,13 @@
      ],
      "price_input": 2e-06,
      "price_output": 1.2e-05,
+     "price_tiers": [
+      {
+       "above": 200000,
+       "input": 4e-06,
+       "output": 1.8e-05
+      }
+     ],
      "release_date": "2026-04-21",
      "status": "beta",
      "temperature": true,
@@ -740,6 +771,13 @@
      ],
      "price_input": 2e-06,
      "price_output": 1.2e-05,
+     "price_tiers": [
+      {
+       "above": 200000,
+       "input": 4e-06,
+       "output": 1.8e-05
+      }
+     ],
      "release_date": "2026-04-21",
      "status": "beta",
      "temperature": true,
@@ -758,6 +796,7 @@
      ],
      "price_input": 3e-07,
      "price_output": 2.5e-06,
+     "price_tiers": [],
      "release_date": "2025-06-17",
      "status": "deprecated",
      "temperature": true,
@@ -777,6 +816,7 @@
      ],
      "price_input": 3e-07,
      "price_output": 2.5e-06,
+     "price_tiers": [],
      "release_date": "2025-10-02",
      "status": "deprecated",
      "temperature": true,
@@ -795,6 +835,7 @@
      ],
      "price_input": 1.0000000000000001e-07,
      "price_output": 4.0000000000000003e-07,
+     "price_tiers": [],
      "release_date": "2025-07-22",
      "status": null,
      "temperature": true,
@@ -813,6 +854,7 @@
      ],
      "price_input": 5e-07,
      "price_output": 1e-05,
+     "price_tiers": [],
      "release_date": "2025-05-20",
      "status": "beta",
      "temperature": true,
@@ -831,6 +873,7 @@
      ],
      "price_input": 1.5e-06,
      "price_output": 7.5e-06,
+     "price_tiers": [],
      "release_date": "2025-06-17",
      "status": "deprecated",
      "temperature": true,
@@ -849,6 +892,7 @@
      ],
      "price_input": 1e-06,
      "price_output": 2e-05,
+     "price_tiers": [],
      "release_date": "2025-05-20",
      "status": "beta",
      "temperature": true,
@@ -867,6 +911,7 @@
      ],
      "price_input": 5e-07,
      "price_output": 3e-06,
+     "price_tiers": [],
      "release_date": "2025-12-17",
      "status": "beta",
      "temperature": true,
@@ -886,6 +931,7 @@
      ],
      "price_input": 2e-06,
      "price_output": 1.2e-05,
+     "price_tiers": [],
      "release_date": "2026-05-28",
      "status": null,
      "temperature": true,
@@ -905,6 +951,7 @@
      ],
      "price_input": 5e-07,
      "price_output": 3e-06,
+     "price_tiers": [],
      "release_date": "2026-05-28",
      "status": "deprecated",
      "temperature": true,
@@ -923,6 +970,7 @@
      ],
      "price_input": 2.5e-07,
      "price_output": 1.5e-06,
+     "price_tiers": [],
      "release_date": "2026-05-07",
      "status": null,
      "temperature": true,
@@ -942,6 +990,7 @@
      ],
      "price_input": 2.5e-07,
      "price_output": 1.5e-06,
+     "price_tiers": [],
      "release_date": "2026-06-30",
      "status": null,
      "temperature": true,
@@ -961,6 +1010,7 @@
      ],
      "price_input": 7.5e-07,
      "price_output": 4.5e-06,
+     "price_tiers": [],
      "release_date": "2026-03-26",
      "status": "beta",
      "temperature": true,
@@ -979,6 +1029,7 @@
      ],
      "price_input": 1e-06,
      "price_output": 2e-05,
+     "price_tiers": [],
      "release_date": "2026-04-15",
      "status": "beta",
      "temperature": true,
@@ -997,6 +1048,13 @@
      ],
      "price_input": 2e-06,
      "price_output": 1.2e-05,
+     "price_tiers": [
+      {
+       "above": 200000,
+       "input": 4e-06,
+       "output": 1.8e-05
+      }
+     ],
      "release_date": "2026-02-19",
      "status": "beta",
      "temperature": true,
@@ -1015,6 +1073,13 @@
      ],
      "price_input": 2e-06,
      "price_output": 1.2e-05,
+     "price_tiers": [
+      {
+       "above": 200000,
+       "input": 4e-06,
+       "output": 1.8e-05
+      }
+     ],
      "release_date": "2026-02-19",
      "status": "beta",
      "temperature": true,
@@ -1033,6 +1098,7 @@
      ],
      "price_input": 1.5e-06,
      "price_output": 7.5e-06,
+     "price_tiers": [],
      "release_date": "2026-05-19",
      "status": "deprecated",
      "temperature": true,
@@ -1051,6 +1117,7 @@
      ],
      "price_input": 3e-07,
      "price_output": 2.5e-06,
+     "price_tiers": [],
      "release_date": "2026-07-21",
      "status": null,
      "temperature": true,
@@ -1070,6 +1137,7 @@
      ],
      "price_input": 3.5e-06,
      "price_output": 2.1e-05,
+     "price_tiers": [],
      "release_date": "2026-06-09",
      "status": "beta",
      "temperature": true,
@@ -1088,6 +1156,7 @@
      ],
      "price_input": 1.5e-06,
      "price_output": 7.5e-06,
+     "price_tiers": [],
      "release_date": "2026-07-21",
      "status": null,
      "temperature": true,
@@ -1106,6 +1175,7 @@
      ],
      "price_input": 1.5e-06,
      "price_output": 7.5e-06,
+     "price_tiers": [],
      "release_date": "2026-08-13",
      "status": "deprecated",
      "temperature": true,
@@ -1124,6 +1194,7 @@
      ],
      "price_input": 1.5e-06,
      "price_output": 7.5e-06,
+     "price_tiers": [],
      "release_date": "2026-09-02",
      "status": null,
      "temperature": true,
@@ -1142,6 +1213,7 @@
      ],
      "price_input": 4e-06,
      "price_output": 2e-05,
+     "price_tiers": [],
      "release_date": "2026-10-13",
      "status": "deprecated",
      "temperature": true,
@@ -1160,6 +1232,7 @@
      ],
      "price_input": 4e-06,
      "price_output": 2e-05,
+     "price_tiers": [],
      "release_date": "2026-11-10",
      "status": null,
      "temperature": true,
@@ -1178,6 +1251,7 @@
      ],
      "price_input": 1.5e-06,
      "price_output": 7.5e-06,
+     "price_tiers": [],
      "release_date": "2026-11-12",
      "status": null,
      "temperature": true,
@@ -1196,6 +1270,7 @@
      ],
      "price_input": 3e-06,
      "price_output": 1.5e-05,
+     "price_tiers": [],
      "release_date": "2026-11-18",
      "status": null,
      "temperature": true,
@@ -1214,6 +1289,7 @@
      ],
      "price_input": 1.5e-07,
      "price_output": 0.0,
+     "price_tiers": [],
      "release_date": "2025-07-14",
      "status": null,
      "temperature": false,
@@ -1232,6 +1308,7 @@
      ],
      "price_input": 2.0000000000000002e-07,
      "price_output": 0.0,
+     "price_tiers": [],
      "release_date": "2026-04-22",
      "status": null,
      "temperature": false,
@@ -1250,6 +1327,7 @@
      ],
      "price_input": 1.5e-06,
      "price_output": 7.5e-06,
+     "price_tiers": [],
      "release_date": "2026-09-02",
      "status": null,
      "temperature": true,
@@ -1268,6 +1346,7 @@
      ],
      "price_input": 3e-07,
      "price_output": 2.5e-06,
+     "price_tiers": [],
      "release_date": "2026-07-21",
      "status": null,
      "temperature": true,
@@ -1286,6 +1365,7 @@
      ],
      "price_input": 1.5e-06,
      "price_output": 7.5e-06,
+     "price_tiers": [],
      "release_date": "2026-12-18",
      "status": null,
      "temperature": true,
@@ -1304,6 +1384,13 @@
      ],
      "price_input": 2e-06,
      "price_output": 1.2e-05,
+     "price_tiers": [
+      {
+       "above": 200000,
+       "input": 4e-06,
+       "output": 1.8e-05
+      }
+     ],
      "release_date": "2026-02-19",
      "status": null,
      "temperature": true,
@@ -1322,6 +1409,7 @@
      ],
      "price_input": 0.0,
      "price_output": 0.0,
+     "price_tiers": [],
      "release_date": "2026-04-02",
      "status": null,
      "temperature": true,
@@ -1340,6 +1428,7 @@
      ],
      "price_input": 0.0,
      "price_output": 0.0,
+     "price_tiers": [],
      "release_date": "2026-04-02",
      "status": null,
      "temperature": true,
@@ -1359,6 +1448,7 @@
      ],
      "price_input": null,
      "price_output": null,
+     "price_tiers": [],
      "release_date": "2026-03-25",
      "status": "beta",
      "temperature": true,
@@ -1378,6 +1468,7 @@
      ],
      "price_input": null,
      "price_output": null,
+     "price_tiers": [],
      "release_date": "2026-03-25",
      "status": "beta",
      "temperature": true,
@@ -1406,6 +1497,7 @@
      ],
      "price_input": 0.0,
      "price_output": 0.0,
+     "price_tiers": [],
      "release_date": "2025-01-23",
      "status": null,
      "temperature": true,
@@ -1424,6 +1516,7 @@
      ],
      "price_input": null,
      "price_output": null,
+     "price_tiers": [],
      "release_date": "2025-12-16",
      "status": "beta",
      "temperature": false,
@@ -1442,6 +1535,7 @@
      ],
      "price_input": null,
      "price_output": null,
+     "price_tiers": [],
      "release_date": "2025-12-19",
      "status": "beta",
      "temperature": false,
@@ -1460,6 +1554,7 @@
      ],
      "price_input": 3e-08,
      "price_output": 3e-08,
+     "price_tiers": [],
      "release_date": "2025-04-29",
      "status": "beta",
      "temperature": false,
@@ -1478,6 +1573,7 @@
      ],
      "price_input": 4e-08,
      "price_output": 4e-08,
+     "price_tiers": [],
      "release_date": "2025-04-29",
      "status": "beta",
      "temperature": false,
@@ -1496,6 +1592,7 @@
      ],
      "price_input": 3.3e-07,
      "price_output": 7.1e-07,
+     "price_tiers": [],
      "release_date": "2025-08-05",
      "status": null,
      "temperature": true,
@@ -1514,6 +1611,7 @@
      ],
      "price_input": 1.7000000000000001e-07,
      "price_output": 3.6e-07,
+     "price_tiers": [],
      "release_date": "2025-08-05",
      "status": null,
      "temperature": true,
@@ -1532,6 +1630,7 @@
      ],
      "price_input": 1.7000000000000001e-07,
      "price_output": 3.6e-07,
+     "price_tiers": [],
      "release_date": "2025-10-29",
      "status": "beta",
      "temperature": true,
@@ -1550,6 +1649,7 @@
      ],
      "price_input": 8.000000000000001e-07,
      "price_output": 4e-06,
+     "price_tiers": [],
      "release_date": "2026-08-14",
      "status": "beta",
      "temperature": true,
@@ -1568,6 +1668,7 @@
      ],
      "price_input": null,
      "price_output": null,
+     "price_tiers": [],
      "release_date": "2023-11-06",
      "status": null,
      "temperature": true,
@@ -1586,6 +1687,7 @@
      ],
      "price_input": null,
      "price_output": null,
+     "price_tiers": [],
      "release_date": "2024-10-01",
      "status": null,
      "temperature": true,
@@ -1614,6 +1716,7 @@
      ],
      "price_input": 3e-07,
      "price_output": 9.000000000000001e-07,
+     "price_tiers": [],
      "release_date": "2025-07-30",
      "status": "deprecated",
      "temperature": true,
@@ -1632,6 +1735,7 @@
      ],
      "price_input": 3e-07,
      "price_output": 9.000000000000001e-07,
+     "price_tiers": [],
      "release_date": "2024-05-29",
      "status": "deprecated",
      "temperature": true,
@@ -1650,6 +1754,7 @@
      ],
      "price_input": 3e-07,
      "price_output": 1.2e-06,
+     "price_tiers": [],
      "release_date": "2026-10-17",
      "status": "beta",
      "temperature": true,
@@ -1668,6 +1773,7 @@
      ],
      "price_input": 1.5e-06,
      "price_output": 7.5e-06,
+     "price_tiers": [],
      "release_date": "2026-04-28",
      "status": "deprecated",
      "temperature": true,
@@ -1686,6 +1792,7 @@
      ],
      "price_input": 2.0000000000000002e-07,
      "price_output": 2.0000000000000002e-07,
+     "price_tiers": [],
      "release_date": "2025-12-02",
      "status": null,
      "temperature": true,
@@ -1704,6 +1811,7 @@
      ],
      "price_input": 2.0000000000000002e-07,
      "price_output": 2.0000000000000002e-07,
+     "price_tiers": [],
      "release_date": "2025-12-02",
      "status": null,
      "temperature": true,
@@ -1722,6 +1830,7 @@
      ],
      "price_input": 1.0000000000000001e-07,
      "price_output": 1.0000000000000001e-07,
+     "price_tiers": [],
      "release_date": "2025-12-02",
      "status": null,
      "temperature": true,
@@ -1740,6 +1849,7 @@
      ],
      "price_input": 1.0000000000000001e-07,
      "price_output": 1.0000000000000001e-07,
+     "price_tiers": [],
      "release_date": "2025-12-02",
      "status": null,
      "temperature": true,
@@ -1758,6 +1868,7 @@
      ],
      "price_input": 1.5e-07,
      "price_output": 1.5e-07,
+     "price_tiers": [],
      "release_date": "2025-12-02",
      "status": null,
      "temperature": true,
@@ -1776,6 +1887,7 @@
      ],
      "price_input": 1.5e-07,
      "price_output": 1.5e-07,
+     "price_tiers": [],
      "release_date": "2025-12-02",
      "status": null,
      "temperature": true,
@@ -1794,6 +1906,7 @@
      ],
      "price_input": 2.1e-07,
      "price_output": 6e-07,
+     "price_tiers": [],
      "release_date": "2026-12-17",
      "status": "beta",
      "temperature": true,
@@ -1812,6 +1925,7 @@
      ],
      "price_input": 1.05e-07,
      "price_output": 3e-07,
+     "price_tiers": [],
      "release_date": "2026-12-17",
      "status": "beta",
      "temperature": true,
@@ -1830,6 +1944,7 @@
      ],
      "price_input": 1.0000000000000001e-07,
      "price_output": 0.0,
+     "price_tiers": [],
      "release_date": "2023-12-11",
      "status": null,
      "temperature": false,
@@ -1848,6 +1963,7 @@
      ],
      "price_input": 5e-07,
      "price_output": 1.5e-06,
+     "price_tiers": [],
      "release_date": "2025-12-02",
      "status": "deprecated",
      "temperature": true,
@@ -1866,6 +1982,7 @@
      ],
      "price_input": 7e-07,
      "price_output": 2.1000000000000002e-06,
+     "price_tiers": [],
      "release_date": "2026-10-05",
      "status": null,
      "temperature": true,
@@ -1884,6 +2001,7 @@
      ],
      "price_input": 7e-07,
      "price_output": 2.1000000000000002e-06,
+     "price_tiers": [],
      "release_date": "2026-10-05",
      "status": null,
      "temperature": true,
@@ -1902,6 +2020,7 @@
      ],
      "price_input": 1.5e-06,
      "price_output": 7.5e-06,
+     "price_tiers": [],
      "release_date": "2026-04-28",
      "status": "deprecated",
      "temperature": true,
@@ -1920,6 +2039,7 @@
      ],
      "price_input": 1.5e-06,
      "price_output": 7.5e-06,
+     "price_tiers": [],
      "release_date": "2026-04-28",
      "status": "deprecated",
      "temperature": true,
@@ -1938,6 +2058,7 @@
      ],
      "price_input": 1.5e-07,
      "price_output": 6e-07,
+     "price_tiers": [],
      "release_date": "2026-03-16",
      "status": null,
      "temperature": true,
@@ -1956,6 +2077,7 @@
      ],
      "price_input": 1.5e-07,
      "price_output": 6e-07,
+     "price_tiers": [],
      "release_date": "2026-03-16",
      "status": null,
      "temperature": true,
@@ -1974,6 +2096,7 @@
      ],
      "price_input": null,
      "price_output": null,
+     "price_tiers": [],
      "release_date": "2026-02-04",
      "status": "deprecated",
      "temperature": false,
@@ -1992,6 +2115,7 @@
      ],
      "price_input": null,
      "price_output": null,
+     "price_tiers": [],
      "release_date": "2026-03-23",
      "status": "deprecated",
      "temperature": false,
@@ -2010,6 +2134,7 @@
      ],
      "price_input": 1.0000000000000001e-07,
      "price_output": 3e-07,
+     "price_tiers": [],
      "release_date": "2025-07-15",
      "status": null,
      "temperature": true,
@@ -2028,6 +2153,7 @@
      ],
      "price_input": 1.0000000000000001e-07,
      "price_output": 3e-07,
+     "price_tiers": [],
      "release_date": "2025-07-15",
      "status": null,
      "temperature": true,
@@ -2046,6 +2172,7 @@
      ],
      "price_input": 1.4e-06,
      "price_output": 4.4e-06,
+     "price_tiers": [],
      "release_date": "2026-08-14",
      "status": null,
      "temperature": true,
@@ -2064,6 +2191,7 @@
      ],
      "price_input": 1.5e-07,
      "price_output": 5e-07,
+     "price_tiers": [],
      "release_date": "2026-08-26",
      "status": null,
      "temperature": true,
@@ -2082,6 +2210,7 @@
      ],
      "price_input": 1.4e-06,
      "price_output": 4.4e-06,
+     "price_tiers": [],
      "release_date": "2026-11-23",
      "status": null,
      "temperature": true,
@@ -2110,6 +2239,7 @@
      ],
      "price_input": 2e-06,
      "price_output": 8e-06,
+     "price_tiers": [],
      "release_date": "2025-04-14",
      "status": "deprecated",
      "temperature": true,
@@ -2128,6 +2258,7 @@
      ],
      "price_input": 4.0000000000000003e-07,
      "price_output": 1.6000000000000001e-06,
+     "price_tiers": [],
      "release_date": "2025-04-14",
      "status": "deprecated",
      "temperature": true,
@@ -2146,6 +2277,7 @@
      ],
      "price_input": 2.5e-06,
      "price_output": 1e-05,
+     "price_tiers": [],
      "release_date": "2024-05-13",
      "status": "deprecated",
      "temperature": true,
@@ -2164,6 +2296,7 @@
      ],
      "price_input": 2.5e-06,
      "price_output": 1e-05,
+     "price_tiers": [],
      "release_date": "2024-08-06",
      "status": "deprecated",
      "temperature": true,
@@ -2182,6 +2315,7 @@
      ],
      "price_input": 2.5e-06,
      "price_output": 1e-05,
+     "price_tiers": [],
      "release_date": "2024-11-20",
      "status": "deprecated",
      "temperature": true,
@@ -2200,6 +2334,7 @@
      ],
      "price_input": 1.5e-07,
      "price_output": 6e-07,
+     "price_tiers": [],
      "release_date": "2024-07-18",
      "status": "deprecated",
      "temperature": true,
@@ -2218,6 +2353,7 @@
      ],
      "price_input": 1.25e-06,
      "price_output": 1e-05,
+     "price_tiers": [],
      "release_date": "2025-11-13",
      "status": "deprecated",
      "temperature": true,
@@ -2236,6 +2372,7 @@
      ],
      "price_input": 1.75e-06,
      "price_output": 1.4e-05,
+     "price_tiers": [],
      "release_date": "2025-12-11",
      "status": null,
      "temperature": true,
@@ -2254,6 +2391,7 @@
      ],
      "price_input": 2.1e-05,
      "price_output": 0.000168,
+     "price_tiers": [],
      "release_date": "2025-12-11",
      "status": null,
      "temperature": false,
@@ -2272,6 +2410,7 @@
      ],
      "price_input": 1.75e-06,
      "price_output": 1.4e-05,
+     "price_tiers": [],
      "release_date": "2026-02-05",
      "status": "deprecated",
      "temperature": true,
@@ -2290,6 +2429,13 @@
      ],
      "price_input": 2.5e-06,
      "price_output": 1.5e-05,
+     "price_tiers": [
+      {
+       "above": 272000,
+       "input": 5e-06,
+       "output": 2.25e-05
+      }
+     ],
      "release_date": "2026-03-05",
      "status": null,
      "temperature": true,
@@ -2308,6 +2454,7 @@
      ],
      "price_input": 7.5e-07,
      "price_output": 4.5e-06,
+     "price_tiers": [],
      "release_date": "2026-03-17",
      "status": null,
      "temperature": true,
@@ -2326,6 +2473,7 @@
      ],
      "price_input": 2.0000000000000002e-07,
      "price_output": 1.25e-06,
+     "price_tiers": [],
      "release_date": "2026-03-17",
      "status": "deprecated",
      "temperature": true,
@@ -2344,6 +2492,13 @@
      ],
      "price_input": 3e-05,
      "price_output": 0.00018,
+     "price_tiers": [
+      {
+       "above": 272000,
+       "input": 6e-05,
+       "output": 0.00027
+      }
+     ],
      "release_date": "2026-03-05",
      "status": null,
      "temperature": false,
@@ -2362,6 +2517,13 @@
      ],
      "price_input": 5e-06,
      "price_output": 3e-05,
+     "price_tiers": [
+      {
+       "above": 272000,
+       "input": 1e-05,
+       "output": 4.5e-05
+      }
+     ],
      "release_date": "2026-04-23",
      "status": null,
      "temperature": true,
@@ -2380,6 +2542,13 @@
      ],
      "price_input": 3e-05,
      "price_output": 0.00018,
+     "price_tiers": [
+      {
+       "above": 272000,
+       "input": 6e-05,
+       "output": 0.00027
+      }
+     ],
      "release_date": "2026-04-23",
      "status": null,
      "temperature": false,
@@ -2398,6 +2567,13 @@
      ],
      "price_input": 5e-06,
      "price_output": 3e-05,
+     "price_tiers": [
+      {
+       "above": 272000,
+       "input": 1e-05,
+       "output": 4.5e-05
+      }
+     ],
      "release_date": "2026-07-09",
      "status": null,
      "temperature": true,
@@ -2416,6 +2592,13 @@
      ],
      "price_input": 2.0000000000000002e-07,
      "price_output": 1.2e-06,
+     "price_tiers": [
+      {
+       "above": 272000,
+       "input": 4.0000000000000003e-07,
+       "output": 1.8000000000000001e-06
+      }
+     ],
      "release_date": "2026-07-09",
      "status": null,
      "temperature": true,
@@ -2434,6 +2617,13 @@
      ],
      "price_input": 5e-06,
      "price_output": 3e-05,
+     "price_tiers": [
+      {
+       "above": 272000,
+       "input": 1e-05,
+       "output": 4.5e-05
+      }
+     ],
      "release_date": "2026-07-09",
      "status": null,
      "temperature": true,
@@ -2452,6 +2642,13 @@
      ],
      "price_input": 2e-06,
      "price_output": 1.2e-05,
+     "price_tiers": [
+      {
+       "above": 272000,
+       "input": 4e-06,
+       "output": 1.8e-05
+      }
+     ],
      "release_date": "2026-07-09",
      "status": null,
      "temperature": true,
@@ -2470,6 +2667,13 @@
      ],
      "price_input": 1e-05,
      "price_output": 5e-05,
+     "price_tiers": [
+      {
+       "above": 272000,
+       "input": 2e-05,
+       "output": 7.5e-05
+      }
+     ],
      "release_date": "2026-09-04",
      "status": null,
      "temperature": false,
@@ -2488,6 +2692,13 @@
      ],
      "price_input": 1e-05,
      "price_output": 5e-05,
+     "price_tiers": [
+      {
+       "above": 272000,
+       "input": 2e-05,
+       "output": 7.5e-05
+      }
+     ],
      "release_date": "2026-11-24",
      "status": null,
      "temperature": false,
@@ -2506,6 +2717,13 @@
      ],
      "price_input": 1.0000000000000001e-07,
      "price_output": 5e-07,
+     "price_tiers": [
+      {
+       "above": 272000,
+       "input": 2.0000000000000002e-07,
+       "output": 7.5e-07
+      }
+     ],
      "release_date": "2026-09-22",
      "status": null,
      "temperature": true,
@@ -2524,6 +2742,13 @@
      ],
      "price_input": 1.0000000000000001e-07,
      "price_output": 5e-07,
+     "price_tiers": [
+      {
+       "above": 272000,
+       "input": 2.0000000000000002e-07,
+       "output": 7.5e-07
+      }
+     ],
      "release_date": "2026-12-11",
      "status": null,
      "temperature": true,
@@ -2542,6 +2767,13 @@
      ],
      "price_input": 2e-06,
      "price_output": 1e-05,
+     "price_tiers": [
+      {
+       "above": 272000,
+       "input": 4e-06,
+       "output": 1.5e-05
+      }
+     ],
      "release_date": "2026-09-22",
      "status": null,
      "temperature": true,
@@ -2560,6 +2792,13 @@
      ],
      "price_input": 2e-06,
      "price_output": 1e-05,
+     "price_tiers": [
+      {
+       "above": 272000,
+       "input": 4e-06,
+       "output": 1.5e-05
+      }
+     ],
      "release_date": "2026-09-29",
      "status": null,
      "temperature": false,
@@ -2578,6 +2817,13 @@
      ],
      "price_input": 2e-06,
      "price_output": 1e-05,
+     "price_tiers": [
+      {
+       "above": 272000,
+       "input": 4e-06,
+       "output": 1.5e-05
+      }
+     ],
      "release_date": "2026-11-24",
      "status": null,
      "temperature": false,
@@ -2596,6 +2842,13 @@
      ],
      "price_input": 1e-06,
      "price_output": 5e-06,
+     "price_tiers": [
+      {
+       "above": 272000,
+       "input": 2e-06,
+       "output": 7.5e-06
+      }
+     ],
      "release_date": "2026-10-26",
      "status": null,
      "temperature": true,
@@ -2614,6 +2867,13 @@
      ],
      "price_input": 1e-06,
      "price_output": 5e-06,
+     "price_tiers": [
+      {
+       "above": 272000,
+       "input": 2e-06,
+       "output": 7.5e-06
+      }
+     ],
      "release_date": "2026-12-11",
      "status": null,
      "temperature": true,
@@ -2632,6 +2892,13 @@
      ],
      "price_input": 8e-06,
      "price_output": 4e-05,
+     "price_tiers": [
+      {
+       "above": 272000,
+       "input": 1.6e-05,
+       "output": 6e-05
+      }
+     ],
      "release_date": "2026-11-17",
      "status": null,
      "temperature": false,
@@ -2650,6 +2917,13 @@
      ],
      "price_input": 8e-06,
      "price_output": 4e-05,
+     "price_tiers": [
+      {
+       "above": 272000,
+       "input": 1.6e-05,
+       "output": 6e-05
+      }
+     ],
      "release_date": "2026-11-24",
      "status": null,
      "temperature": false,
@@ -2668,6 +2942,13 @@
      ],
      "price_input": 2e-06,
      "price_output": 1e-05,
+     "price_tiers": [
+      {
+       "above": 272000,
+       "input": 4e-06,
+       "output": 1.5e-05
+      }
+     ],
      "release_date": "2026-11-17",
      "status": null,
      "temperature": false,
@@ -2686,6 +2967,13 @@
      ],
      "price_input": 2e-06,
      "price_output": 1e-05,
+     "price_tiers": [
+      {
+       "above": 272000,
+       "input": 4e-06,
+       "output": 1.5e-05
+      }
+     ],
      "release_date": "2026-11-24",
      "status": null,
      "temperature": false,
@@ -2704,6 +2992,13 @@
      ],
      "price_input": 8e-06,
      "price_output": 4e-05,
+     "price_tiers": [
+      {
+       "above": 272000,
+       "input": 1.6e-05,
+       "output": 6e-05
+      }
+     ],
      "release_date": "2026-12-11",
      "status": null,
      "temperature": false,
@@ -2722,6 +3017,13 @@
      ],
      "price_input": 8e-06,
      "price_output": 4e-05,
+     "price_tiers": [
+      {
+       "above": 272000,
+       "input": 1.6e-05,
+       "output": 6e-05
+      }
+     ],
      "release_date": "2026-12-11",
      "status": null,
      "temperature": false,
@@ -2740,6 +3042,13 @@
      ],
      "price_input": 5e-06,
      "price_output": 3e-05,
+     "price_tiers": [
+      {
+       "above": 272000,
+       "input": 1e-05,
+       "output": 4.5e-05
+      }
+     ],
      "release_date": "2026-08-07",
      "status": "deprecated",
      "temperature": true,
@@ -2758,6 +3067,7 @@
      ],
      "price_input": 1.25e-05,
      "price_output": 7.5e-05,
+     "price_tiers": [],
      "release_date": "2026-08-07",
      "status": "deprecated",
      "temperature": false,
@@ -2776,6 +3086,7 @@
      ],
      "price_input": null,
      "price_output": null,
+     "price_tiers": [],
      "release_date": "2026-04-21",
      "status": "deprecated",
      "temperature": false,
@@ -2794,6 +3105,7 @@
      ],
      "price_input": 1.3e-07,
      "price_output": 0.0,
+     "price_tiers": [],
      "release_date": "2024-01-25",
      "status": null,
      "temperature": false,
@@ -2812,6 +3124,7 @@
      ],
      "price_input": 2e-08,
      "price_output": 0.0,
+     "price_tiers": [],
      "release_date": "2024-01-25",
      "status": null,
      "temperature": false,
@@ -2830,6 +3143,7 @@
      ],
      "price_input": 1.0000000000000001e-07,
      "price_output": 0.0,
+     "price_tiers": [],
      "release_date": "2022-12-15",
      "status": null,
      "temperature": false,
@@ -2858,6 +3172,13 @@
      ],
      "price_input": 1.25e-06,
      "price_output": 2.5e-06,
+     "price_tiers": [
+      {
+       "above": 200000,
+       "input": 2.5e-06,
+       "output": 5e-06
+      }
+     ],
      "release_date": "2026-03-09",
      "status": null,
      "temperature": true,
@@ -2876,6 +3197,13 @@
      ],
      "price_input": 1.25e-06,
      "price_output": 2.5e-06,
+     "price_tiers": [
+      {
+       "above": 200000,
+       "input": 2.5e-06,
+       "output": 5e-06
+      }
+     ],
      "release_date": "2026-03-09",
      "status": null,
      "temperature": true,
@@ -2894,6 +3222,13 @@
      ],
      "price_input": 1.25e-06,
      "price_output": 2.5e-06,
+     "price_tiers": [
+      {
+       "above": 200000,
+       "input": 2.5e-06,
+       "output": 5e-06
+      }
+     ],
      "release_date": "2026-03-09",
      "status": "beta",
      "temperature": true,
@@ -2912,6 +3247,13 @@
      ],
      "price_input": 1.25e-06,
      "price_output": 2.5e-06,
+     "price_tiers": [
+      {
+       "above": 200000,
+       "input": 2.5e-06,
+       "output": 5e-06
+      }
+     ],
      "release_date": "2026-04-17",
      "status": null,
      "temperature": true,
@@ -2930,6 +3272,13 @@
      ],
      "price_input": 2e-06,
      "price_output": 6e-06,
+     "price_tiers": [
+      {
+       "above": 200000,
+       "input": 4e-06,
+       "output": 1.2e-05
+      }
+     ],
      "release_date": "2026-07-08",
      "status": null,
      "temperature": true,
@@ -2948,6 +3297,13 @@
      ],
      "price_input": 2e-06,
      "price_output": 6e-06,
+     "price_tiers": [
+      {
+       "above": 200000,
+       "input": 4e-06,
+       "output": 1.2e-05
+      }
+     ],
      "release_date": "2026-08-12",
      "status": null,
      "temperature": true,
@@ -2966,6 +3322,13 @@
      ],
      "price_input": 2e-06,
      "price_output": 6e-06,
+     "price_tiers": [
+      {
+       "above": 200000,
+       "input": 4e-06,
+       "output": 1.2e-05
+      }
+     ],
      "release_date": "2026-09-21",
      "status": null,
      "temperature": true,
@@ -2984,6 +3347,7 @@
      ],
      "price_input": null,
      "price_output": null,
+     "price_tiers": [],
      "release_date": "2026-01-28",
      "status": null,
      "temperature": false,
@@ -3002,6 +3366,7 @@
      ],
      "price_input": null,
      "price_output": null,
+     "price_tiers": [],
      "release_date": "2026-01-28",
      "status": null,
      "temperature": false,
@@ -3020,6 +3385,7 @@
      ],
      "price_input": null,
      "price_output": null,
+     "price_tiers": [],
      "release_date": "2026-05-30",
      "status": null,
      "temperature": false,
@@ -3038,6 +3404,7 @@
      ],
      "price_input": null,
      "price_output": null,
+     "price_tiers": [],
      "release_date": "2026-10-01",
      "status": null,
      "temperature": false,

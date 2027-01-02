@@ -46,6 +46,8 @@ def test_the_ranking_has_the_current_chat_rows_of_every_default_host() -> None:
         if fields.get("type") in (None, "chat")
         and "text" in fields.get("output", ["text"])
         and fields.get("status") != "deprecated"
+        # Google's agents answer only through another API than the one for chat.
+        and not (host == "google" and "deep-research" in model_id)
     )
 
     assert [row["name"] for row in llm_ranking.compute_ranking()] == expected

@@ -20,9 +20,9 @@ from collections.abc import Collection, Mapping
 from datetime import datetime
 from typing import Any, Final
 
-from emmykit.llm.catalogue import Catalogue, CatalogueEntry, HostInfo
+from emmykit.llm.catalogue import Catalogue, CatalogueEntry, HostInfo, PriceTier
 
-FORMAT_VERSION: Final = 2
+FORMAT_VERSION: Final = 3
 REQUIRED_HOSTS: Final = ("openai", "anthropic", "mistral")
 
 _OPENAI_COMPATIBLE_NPM: Final = "@ai-sdk/openai-compatible"
@@ -84,6 +84,36 @@ def _per_token(value: object) -> float | None:
     return None if price is None else price / _TOKENS_PER_PRICE
 
 
+def _reduce_tiers(value: object) -> list[dict[str, Any]]:
+    """Reduce the prices that models.dev gives for prompts beyond a length."""
+    tiers = []
+    for item in value if isinstance(value, list) else []:
+        fields = _mapping(item)
+        limit = _mapping(fields.get("tier"))
+        if limit.get("type") == "context":
+            tiers.append(
+                {
+                    "above": _limit(limit.get("size")),
+                    "input": _per_token(fields.get("input")),
+                    "output": _per_token(fields.get("output")),
+                }
+            )
+    return tiers
+
+
+def _parse_tiers(value: object) -> tuple[PriceTier, ...]:
+    """Read the price tiers of a catalogue file, leaving out incomplete ones."""
+    tiers = []
+    for item in value if isinstance(value, list) else []:
+        fields = _mapping(item)
+        above = _limit(fields.get("above"))
+        price_in, price_out = _price(fields.get("input")), _price(fields.get("output"))
+        # As for the base prices, a zero means that the source does not know.
+        if above and price_in and price_out:
+            tiers.append(PriceTier(above, price_in, price_out))
+    return tuple(tiers)
+
+
 def _lab_prefix(canonical: str | None) -> str | None:
     """Return the lab in a ``"lab/model"`` id, or ``None`` if it is not one."""
     lab, _, model = (canonical or "").partition("/")
@@ -117,6 +147,7 @@ def _reduce_row(row: Mapping[str, Any]) -> dict[str, Any]:
         "max_output": _limit(limit.get("output")),
         "price_input": _per_token(cost.get("input")),
         "price_output": _per_token(cost.get("output")),
+        "price_tiers": _reduce_tiers(cost.get("tiers")),
         "type": _text_or_marker(row.get("type"), _UNREADABLE),
         "status": _text_or_marker(row.get("status"), _UNREADABLE_STATUS),
         "temperature": _flag(row.get("temperature")),
@@ -335,6 +366,7 @@ def _parse_row(
         max_output=_limit(fields.get("max_output")),
         price_input=_price(fields.get("price_input")),
         price_output=_price(fields.get("price_output")),
+        price_tiers=_parse_tiers(fields.get("price_tiers")),
         type=_text_or_marker(fields.get("type"), _UNREADABLE),
         status=_text_or_marker(fields.get("status"), _UNREADABLE_STATUS),
         accepts_temperature=_flag(fields.get("temperature")),

@@ -14,8 +14,21 @@ All notable changes to `emmykit` are documented here. Format follows
   This needs LiteLLM 1.112.0 or later, as the `llm` extra does; with an older one,
   Google is still left out if it is redirected.
 
+- The catalogue file has a new format, which holds the prices of long prompts. A file
+  cached by an earlier version is downloaded again; without internet, the bundled one
+  is used until then.
+
 ### Fixed
 
+- The cost of a long prompt is no longer too low. Many models charge more for the whole
+  request above some length: Claude Haiku 5.5 five times as much above 100,000 tokens,
+  and most OpenAI models twice the input and 1.5 times the output price above 272,000.
+  `answer.cost`,
+  `max_estimated_cost` and the choice by price used the prices of a short prompt. The
+  last two go by `assumed_prompt_tokens`, so raise it if your prompts are long.
+- Google's two research agents, `deep-research-preview-04-2026` and
+  `deep-research-max-preview-04-2026`, are no longer offered as chat models. Google
+  answers them only through another API, which `emmykit` does not use.
 - If the cleared policy leaves no model, as with a key for xAI alone, the error now
   names the policy file and the hosts. It only said that no candidates were available.
 - `python -m emmykit.llm check` no longer blames a variable such as `XAI_API_BASE` for a

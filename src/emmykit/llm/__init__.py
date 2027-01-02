@@ -94,6 +94,11 @@ that was made (attempts). send_prompt() returns only the text. Without an
 applied config, name a model; no other is asked then, and on NASA computers
 that one is refused too.
 
+Many models charge more for every token of a request once its prompt is long,
+such as Claude Haiku 5.5 above 100,000 tokens. The cost counts that. The model
+is chosen, and max_estimated_cost checked, for a prompt of assumed_prompt_tokens
+(1,000 by default), so raise that setting if your prompts are long.
+
 A call can come back from another model than the one you asked for: one of the
 next best candidates of the applied config, which can be much weaker. To limit
 the choice, name the models that will do in LLMConfig.candidate_models.
@@ -320,7 +325,8 @@ from typing import Any, Literal, TypeAlias, overload
 from emmykit.constants import DEFAULT_ENCODING
 from emmykit.hosts import IS_NASA_COMPUTER
 from emmykit.llm import rate_log
-from emmykit.llm.catalogue import AmbiguousModelError, Catalogue, CatalogueEntry, HostInfo, credentials_present
+from emmykit.llm.catalogue import (AmbiguousModelError, Catalogue, CatalogueEntry, HostInfo, PriceTier,
+                                    credentials_present, prices_at)
 from emmykit.llm.failover import Attempt, Cooldowns, NotReadyError, run_failover
 from emmykit.llm.litellm_transport import LiteLLMTransport, library_redirects, obstacles, redirects
 from emmykit.llm.loading import load_rows, refresh_mode
@@ -478,6 +484,7 @@ class ModelInfo:
     code_skill_source:       str = "none"  # "measured", "inherited:<lab/model>", "override" or "none"
     general_skill_source:    str = "none"  # likewise
     speed_source:            str = "none"  # "observed" or "none"
+    price_tiers: tuple[PriceTier, ...] = ()  # replace input_ and output_cost_per_token for a long prompt
 
     def __post_init__(self) -> None:
         """Post-initialization checks."""
@@ -487,7 +494,8 @@ class ModelInfo:
 
     def estimate_cost(self, tokens_in: int, tokens_out: int) -> float:
         """Estimate cost for a given input/output token count."""
-        return self.input_cost_per_token * tokens_in + self.output_cost_per_token * tokens_out
+        price_in, price_out = prices_at(tokens_in, self.input_cost_per_token, self.output_cost_per_token, self.price_tiers)
+        return price_in * tokens_in + price_out * tokens_out
 
 @dataclass
 class SelectionContext:
@@ -1035,9 +1043,12 @@ class LLMs:
         # known prices. A local model's zero price says nothing about what a remote one costs.
         priced = [m for m in eff if not m.is_local and not m.meta.get("price_unknown")]
         if cfg.allow_unknown_price and priced:
-            max_in   = max(m.input_cost_per_token  for m in priced)
-            max_out  = max(m.output_cost_per_token for m in priced)
-            eff      = [replace(m, input_cost_per_token=max_in, output_cost_per_token=max_out, meta=dict(m.meta))
+            # The prices that hold for a prompt of the assumed length.
+            prices   = [prices_at(cfg.assumed_prompt_tokens, m.input_cost_per_token, m.output_cost_per_token, m.price_tiers)
+                        for m in priced]
+            max_in   = max(price_in  for price_in, _  in prices)
+            max_out  = max(price_out for _, price_out in prices)
+            eff      = [replace(m, input_cost_per_token=max_in, output_cost_per_token=max_out, price_tiers=(), meta=dict(m.meta))
                         if m.meta.get("price_unknown") else m
                         for m in eff]
         else:
@@ -1651,7 +1662,7 @@ class LLMs:
         # A caller's own transport can give anything, and the reply is paid for.
         if not isinstance(reply.tokens_in, (int, float)) or not isinstance(reply.tokens_out, (int, float)):
             return None
-        return reply.tokens_in * (row.price_input or 0.0) + reply.tokens_out * (row.price_output or 0.0)
+        return row.cost_of(reply.tokens_in, reply.tokens_out)
 
     def _canonical(self, name: str) -> str:
         """
@@ -2321,8 +2332,7 @@ class LLMs:
                 and (self._verdicts[name].cleared  or not selecting.only_cleared_models)]
         if not rows:
             return True
-        model = min(rows, key=lambda row: (row.price_input  or 0.0) * cfg.assumed_prompt_tokens
-                                        + (row.price_output or 0.0) * cfg.assumed_output_tokens).name
+        model = min(rows, key=lambda row: row.cost_of(cfg.assumed_prompt_tokens, cfg.assumed_output_tokens)).name
 
         obstacle = self._obstacle_to(model) if strict else ""
         if obstacle:  # a probe is a request too; not cached, so clearing the setting takes effect at once
@@ -2417,6 +2427,7 @@ class LLMs:
             meta=meta,
             host=entry.get("host", ""),
             lab=entry.get("lab"),
+            price_tiers=row.price_tiers if row is not None else (),
             max_output_tokens=row.max_output if row else None,
             release_date=row.release_date if row else None,
             code_skill_source=code_source,
